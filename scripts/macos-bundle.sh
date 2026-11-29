@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build "dist/Rust Clean Browser.app" (release build + Info.plist + icon, ad-hoc signed).
+# Build "dist/Rust Clean Browser.app" (release build + Info.plist + icon).
 #   ./scripts/macos-bundle.sh
+# Signed with $MACOS_SIGN_IDENTITY (Developer ID, hardened runtime) when set, ad-hoc otherwise.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -33,6 +34,7 @@ cat > "${BUNDLE}/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>AI 에이전트 로그인을 위해 터미널을 엽니다.</string>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>CFBundleURLTypes</key>
   <array><dict>
@@ -43,6 +45,20 @@ cat > "${BUNDLE}/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad-hoc signature so Gatekeeper on Apple Silicon launches the locally built app.
-codesign --force --deep --sign - "${BUNDLE}" >/dev/null 2>&1 || true
+if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+  # Hardened runtime is required for notarization; apple-events lets the login button drive Terminal.
+  ENT="$(mktemp)"
+  cat > "${ENT}" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.security.automation.apple-events</key><true/>
+</dict></plist>
+XML
+  codesign --force --options runtime --timestamp --entitlements "${ENT}" --sign "${MACOS_SIGN_IDENTITY}" "${BUNDLE}"
+  codesign --verify --strict --verbose=2 "${BUNDLE}"
+else
+  # Ad-hoc signature so Gatekeeper on Apple Silicon launches the locally built app.
+  codesign --force --deep --sign - "${BUNDLE}" >/dev/null 2>&1 || true
+fi
 echo "${BUNDLE}"
