@@ -1,3 +1,8 @@
+# Code signing turns on by itself once these repo secrets exist; without them builds stay unsigned.
+#   Windows (Azure Artifact Signing): AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET,
+#     AZURE_SIGNING_ENDPOINT (e.g. https://eus.codesigning.azure.net/), AZURE_SIGNING_ACCOUNT, AZURE_CERT_PROFILE
+#   macOS (Developer ID + notarization): MACOS_CERT_P12 (base64 of the .p12), MACOS_CERT_PASSWORD,
+#     APPLE_ID, APPLE_APP_PASSWORD (app-specific password), APPLE_TEAM_ID
 name: Release
 
 on:
@@ -14,6 +19,8 @@ env:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      WIN_SIGN: ${{ secrets.AZURE_CLIENT_SECRET != '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -22,6 +29,19 @@ jobs:
         run: cargo test --release
       - name: Build
         run: cargo build --release
+      - name: Sign app exe
+        if: env.WIN_SIGN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
+          files: ${{ github.workspace }}\target\release\rust-browser.exe
+          file-digest: SHA256
+          timestamp-digest: SHA256
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
       - name: Package installer + portable zip
@@ -33,6 +53,20 @@ jobs:
           $files = @("target\release\rust-browser.exe", "LICENSE", "README.md") + (Get-ChildItem target\release\*.dll | ForEach-Object FullName)
           Compress-Archive -Path $files -DestinationPath "dist\RustCleanBrowser-$v-windows-x64-portable.zip"
           Get-ChildItem dist
+      - name: Sign installer
+        if: env.WIN_SIGN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-digest: SHA256
       - uses: actions/upload-artifact@v7
         with:
           name: windows
@@ -40,19 +74,51 @@ jobs:
 
   macos:
     runs-on: macos-latest
+    env:
+      MAC_SIGN: ${{ secrets.MACOS_CERT_P12 != '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --release
+      - name: Import Developer ID certificate
+        if: env.MAC_SIGN == 'true'
+        env:
+          P12: ${{ secrets.MACOS_CERT_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/sign.keychain-db"; KCPW="$(uuidgen)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KCPW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          ID="$(security find-identity -v -p codesigning "$KC" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)"
+          if [ -z "$ID" ]; then echo "No 'Developer ID Application' identity in MACOS_CERT_P12"; exit 1; fi
+          echo "MACOS_SIGN_IDENTITY=$ID" >> "$GITHUB_ENV"
       - name: Build app bundle + DMG
         run: |
           bash scripts/macos-bundle.sh
           V="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           mkdir -p dmg && cp -R "dist/Rust Clean Browser.app" dmg/ && ln -s /Applications dmg/Applications
           hdiutil create -volname "Rust Clean Browser" -srcfolder dmg -ov -format UDZO "dist/RustCleanBrowser-$V-macos-arm64.dmg"
+          if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" dist/*.dmg; fi
           ls -la dist
+      - name: Notarize + staple DMG
+        if: env.MAC_SIGN == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          DMG="$(ls dist/*.dmg)"
+          xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+          xcrun stapler staple "$DMG"
+          spctl -a -t open --context context:primary-signature -vv "$DMG"
       - uses: actions/upload-artifact@v7
         with:
           name: macos

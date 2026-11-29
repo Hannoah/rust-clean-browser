@@ -238,7 +238,7 @@
 
 이 빌드는 코드 서명이 되어 있지 않습니다.
 - **Windows SmartScreen**: "Windows의 PC 보호" 창에서 **추가 정보 → 실행**을 누르세요.
-- **macOS Gatekeeper**: 앱을 **우클릭 → 열기**를 선택하거나, 터미널에서
+- **macOS Gatekeeper**: **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 누르거나, 터미널에서
   `xattr -dr com.apple.quarantine "/Applications/Rust Clean Browser.app"` 를 실행하세요.
 
 License: MIT
