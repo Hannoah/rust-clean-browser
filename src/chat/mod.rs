@@ -191,9 +191,41 @@ pub fn open_cli_login_terminal(provider: ChatProvider) -> Result<(), String> {
             .map_err(|e| format!("로그인 터미널 실행 실패: {e}"))?;
         Ok(())
     }
-    #[cfg(not(windows))]
+    // Terminal.app runs the user's login shell, so PATH (brew/npm/nvm) is right there.
+    #[cfg(target_os = "macos")]
     {
-        let _ = cmd_str;
+        Command::new("osascript")
+            .args([
+                "-e",
+                &format!("tell application \"Terminal\" to do script \"{cmd_str}\""),
+                "-e",
+                "tell application \"Terminal\" to activate",
+            ])
+            .spawn()
+            .map_err(|e| format!("로그인 터미널 실행 실패: {e}"))?;
+        Ok(())
+    }
+    // ponytail: first terminal that spawns wins; add more emulators if someone's isn't listed.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let script = format!("{cmd_str}; exec \"${{SHELL:-sh}}\"");
+        for term in [
+            "x-terminal-emulator",
+            "gnome-terminal",
+            "konsole",
+            "xfce4-terminal",
+            "xterm",
+        ] {
+            let mut c = Command::new(term);
+            if term == "gnome-terminal" {
+                c.args(["--", "sh", "-c", &script]);
+            } else {
+                c.args(["-e", "sh", "-c", &script]);
+            }
+            if c.spawn().is_ok() {
+                return Ok(());
+            }
+        }
         Err(provider.login_hint().to_string())
     }
 }
@@ -1361,6 +1393,14 @@ mod tests {
         assert!(link_js.contains("extractLinks()"));
 
         assert!(build_agent_action_js(&AgentAction::Done { summary: "ok".into() }).is_none());
+    }
+
+    /// macOS CI: the login-shell probe must not clobber the base PATH and must find real binaries.
+    #[cfg(not(windows))]
+    #[test]
+    fn unix_cli_lookup_finds_shell_binaries() {
+        assert!(find_cli_binary("sh").is_some());
+        assert!(find_cli_binary("definitely-not-a-cli-xyz").is_none());
     }
 
     #[test]
