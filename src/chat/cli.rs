@@ -999,8 +999,72 @@ pub(super) fn run_claude_persistent(
     }
 }
 
+/// macOS apps launched from Finder/Dock get launchd's bare PATH (`/usr/bin:/bin:…`), not the one
+/// the user's shell builds, so `claude`/`codex`/`node` installed via Homebrew, npm or nvm are invisible.
+/// Ask the login shell for its PATH once and append the usual install dirs as a fallback.
+#[cfg(not(windows))]
+fn unix_cli_path() -> &'static std::ffi::OsString {
+    static PATH: OnceLock<std::ffi::OsString> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+            .map(|v| std::env::split_paths(&v).collect())
+            .unwrap_or_default();
+        if let Some(shell_path) = login_shell_path() {
+            dirs.extend(std::env::split_paths(&shell_path));
+        }
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            for sub in [
+                ".local/bin",
+                ".npm-global/bin",
+                ".bun/bin",
+                ".volta/bin",
+                ".cargo/bin",
+                "bin",
+            ] {
+                dirs.push(home.join(sub));
+            }
+        }
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+        let mut seen = std::collections::HashSet::new();
+        dirs.retain(|d| d.is_absolute() && seen.insert(d.clone()));
+        std::env::join_paths(dirs).unwrap_or_default()
+    })
+}
+
+/// `$SHELL -ilc` sources .zprofile/.zshrc (where nvm/brew add themselves). Capped at 3s so a
+/// slow or prompting rc file can't hang the app.
+#[cfg(not(windows))]
+fn login_shell_path() -> Option<std::ffi::OsString> {
+    use std::os::unix::ffi::OsStringExt as _;
+    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
+    let mut child = Command::new(shell)
+        .args(["-ilc", "printf '\\n__PATH__%s' \"$PATH\""])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while child.try_wait().ok()?.is_none() {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut out = Vec::new();
+    std::io::Read::read_to_end(&mut child.stdout.take()?, &mut out).ok()?;
+    // rc files may print banners; take only what follows our marker.
+    let pos = out.windows(8).rposition(|w| w == b"__PATH__")?;
+    let path = out[pos + 8..].to_vec();
+    (!path.is_empty()).then(|| std::ffi::OsString::from_vec(path))
+}
+
 pub(super) fn find_cli_binary(name: &str) -> Option<PathBuf> {
-    #[cfg_attr(not(windows), allow(unused_mut))] // only mutated by the Windows block below
+    #[cfg(not(windows))]
+    let dirs: Vec<PathBuf> = std::env::split_paths(unix_cli_path()).collect();
+    #[cfg(windows)]
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|v| std::env::split_paths(&v).collect())
         .unwrap_or_default();
@@ -1025,7 +1089,16 @@ pub(super) fn find_cli_binary(name: &str) -> Option<PathBuf> {
             }
         }
         let plain = dir.join(name);
-        if plain.is_file() {
+        #[cfg(not(windows))]
+        let runnable = {
+            use std::os::unix::fs::PermissionsExt as _;
+            plain
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        };
+        #[cfg(windows)]
+        let runnable = plain.is_file();
+        if runnable {
             return Some(plain);
         }
     }
@@ -1055,7 +1128,6 @@ pub(super) fn build_cli_command(bin_path: &Path, args: &[String]) -> Result<Comm
         return Err("CLI 인자에 cmd.exe가 해석하는 특수문자(\" % & | < > ^ ! ( ) ; , = 또는 줄바꿈)가 있어 실행하지 않았습니다. 모델 ID를 확인하세요.".to_string());
     }
 
-    #[cfg_attr(not(windows), allow(unused_mut))] // only mutated by the Windows block below
     let mut cmd = if cfg!(windows) && is_cmd_shim {
         let mut c = Command::new("cmd.exe");
         c.arg("/C").arg(bin_path).args(args);
@@ -1072,6 +1144,9 @@ pub(super) fn build_cli_command(bin_path: &Path, args: &[String]) -> Result<Comm
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
+    // npm CLIs are `#!/usr/bin/env node` scripts: the child needs the shell PATH too, not just us.
+    #[cfg(not(windows))]
+    cmd.env("PATH", unix_cli_path());
 
     Ok(cmd)
 }
