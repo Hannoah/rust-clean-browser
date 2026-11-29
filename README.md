@@ -11,7 +11,11 @@
 [**최신 릴리스 다운로드**](https://github.com/Hannoah/rust-clean-browser/releases/latest)
 
 - **Windows 10/11**: `RustCleanBrowser-Setup-<버전>-x64.exe` 실행 (관리자 권한 불필요, 시작 메뉴·바탕화면 아이콘·제거 프로그램 등록, 기본 브라우저 후보 등록 선택 가능). 설치 없이 쓰려면 `portable.zip`.
-- **macOS 11+ (Apple Silicon)**: `.dmg`를 열어 앱을 Applications로 드래그.
+- **macOS 11+ (Apple Silicon)**: 터미널에 아래 한 줄을 붙여 넣으면 보안 경고 없이 설치됩니다.
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/Hannoah/rust-clean-browser/main/scripts/install-mac.sh | bash
+  ```
+  또는 `.dmg`를 열어 앱을 Applications로 드래그.
 - 코드 서명이 없는 빌드라 첫 실행 시 SmartScreen에서는 **추가 정보 → 실행**, macOS에서는 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**(또는 터미널에서 `xattr -dr com.apple.quarantine "/Applications/Rust Clean Browser.app"`)를 선택하세요.
 
 ## 주요 기능
