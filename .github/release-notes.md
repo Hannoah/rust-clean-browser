@@ -1,7 +1,11 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.13)
+## 이번 버전 (v0.5.14)
+
+- **macOS에서 CLI 에이전트 로그인·실행 수정**: Finder/Dock으로 실행하면 Homebrew·npm·nvm으로 설치한 `claude`/`codex`/`gemini`/`agy`를 못 찾던 문제 해결(로그인 셸의 PATH 사용). '터미널 로그인' 버튼이 macOS에서는 Terminal.app, Linux에서는 터미널을 열어 로그인 명령 실행
+
+### v0.5.13
 
 - **페이지 위에 파일을 끌어다 놓아도 AI에 첨부(JS 모드 포함)**: JS 모드 페이지에 파일을 놓으면 WebView가 그 파일로 이동해 버리던 대신 AI 채팅에 첨부. AI 창이 닫혀 있으면 열림. Gmail처럼 페이지가 직접 받는 업로드 영역은 그대로 페이지로 감
 
