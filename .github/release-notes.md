@@ -1,7 +1,16 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.14)
+## 이번 버전 (v0.5.15)
+
+- **English · 简体中文 · 日本語 UI**: 화면 언어를 영어·중국어(간체)·일본어로도 사용 가능(기존 한국어 포함). 처음엔 OS 언어를 따르고, 명령 팔레트에서 `언어`/`language` 검색 또는 환영 페이지에서 바꿀 수 있음. 페이지 번역(`Alt+T`)은 화면 언어로 번역하고, AI는 사용자의 언어로 답함
+  *The UI now speaks English, Simplified Chinese and Japanese (follows your OS language; switch from the command palette or the welcome page).*
+- **설치할 때 Chrome 북마크 바로 가져오기**: Windows 설치 프로그램에 "Chrome 북마크 가져오기" 체크박스(Chrome이 있을 때만, 기본 켜짐), macOS 한 줄 설치도 자동으로 가져옴. 북마크가 가장 많은 Chrome 프로필을 가져오며 Chrome 자체는 건드리지 않음. 환영 페이지는 "Profile 1" 대신 Chrome에 설정된 프로필 이름을 표시
+  *Import your Chrome bookmarks right from the installer.*
+- **중국어 간체 글자가 □로 보이던 문제 수정**: 화면 언어에 맞는 CJK 글꼴을 먼저 사용
+- **README 영어로 새로 작성 + 스크린샷**
+
+### v0.5.14
 
 - **macOS에서 CLI 에이전트 로그인·실행 수정**: Finder/Dock으로 실행하면 Homebrew·npm·nvm으로 설치한 `claude`/`codex`/`gemini`/`agy`를 못 찾던 문제 해결(로그인 셸의 PATH 사용). '터미널 로그인' 버튼이 macOS에서는 Terminal.app, Linux에서는 터미널을 열어 로그인 명령 실행
 
