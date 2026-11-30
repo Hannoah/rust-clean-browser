@@ -30,7 +30,7 @@ pub(super) fn api_http_client() -> Result<&'static reqwest::Client, String> {
             .pool_idle_timeout(Duration::from_secs(90))
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .map_err(|e| format!("HTTP 클라이언트 생성 실패: {e}"))
+            .map_err(|e| tr!("HTTP 클라이언트 생성 실패: {e}", e = e))
     }) {
         Ok(client) => Ok(client),
         Err(err) => Err(err.clone()),
@@ -41,10 +41,10 @@ pub(super) fn validate_api_endpoint_url(endpoint: &str, api_key: &str) -> Result
     let parsed = url::Url::parse(endpoint)
         .ok()
         .filter(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
-        .ok_or_else(|| "API 엔드포인트는 http:// 또는 https://로 시작해야 합니다.".to_string())?;
+        .ok_or_else(|| tr!("API 엔드포인트는 http:// 또는 https://로 시작해야 합니다.").to_string())?;
     let is_local = is_loopback_endpoint(&parsed);
     if parsed.scheme() == "http" && !is_local && !api_key.is_empty() {
-        return Err("API 키는 암호화되지 않은 http:// 주소로 보내지 않습니다. https:// 엔드포인트를 쓰거나 로컬(localhost) 주소만 http로 사용하세요.".to_string());
+        return Err(tr!("API 키는 암호화되지 않은 http:// 주소로 보내지 않습니다. https:// 엔드포인트를 쓰거나 로컬(localhost) 주소만 http로 사용하세요.").to_string());
     }
     Ok((parsed, is_local))
 }
@@ -113,15 +113,15 @@ pub(super) async fn run_api_chat(
         config.selected_model(config.provider)
     };
     if !is_valid_model_id(&model) {
-        return Err("유효하지 않은 모델 ID입니다.".to_string());
+        return Err(tr!("유효하지 않은 모델 ID입니다.").to_string());
     }
     let api_key = config.effective_api_key().to_string();
 
     let (_parsed, is_local) = validate_api_endpoint_url(&endpoint, &api_key)?;
     if api_key.is_empty() && !is_local {
-        return Err(format!(
-            "{} 키가 설정되지 않았습니다. 우측 상단 설정(⚙)에서 API 키를 입력하세요.",
-            config.provider.label()
+        return Err(tr!(
+            "{p} 키가 설정되지 않았습니다. 우측 상단 설정(⚙)에서 API 키를 입력하세요.",
+            p = config.provider.label()
         ));
     }
 
@@ -181,7 +181,7 @@ pub(super) async fn run_api_chat(
                     json!({ "role": "user", "content": content })
                 });
                 let payload = json!({ "model": model.clone(), "messages": msgs.clone(), "stream": streamed });
-                let bytes = serde_json::to_vec(&payload).map_err(|e| format!("JSON 직렬화 실패: {e}"))?;
+                let bytes = serde_json::to_vec(&payload).map_err(|e| tr!("JSON 직렬화 실패: {e}", e = e))?;
                 let mut req = client.post(&endpoint).header("Content-Type", "application/json");
                 if !api_key.is_empty() {
                     req = req.header("Authorization", format!("Bearer {api_key}"));
@@ -207,7 +207,7 @@ pub(super) async fn run_api_chat(
                     }],
                     "messages": msgs
                 });
-                let bytes = serde_json::to_vec(&payload).map_err(|e| format!("JSON 직렬화 실패: {e}"))?;
+                let bytes = serde_json::to_vec(&payload).map_err(|e| tr!("JSON 직렬화 실패: {e}", e = e))?;
                 let req = client
                     .post(&endpoint)
                     .header("Content-Type", "application/json")
@@ -235,14 +235,14 @@ pub(super) async fn run_api_chat(
                     "system_instruction": { "parts": [{ "text": &system_prompt }] },
                     "contents": contents
                 });
-                let bytes = serde_json::to_vec(&payload).map_err(|e| format!("JSON 직렬화 실패: {e}"))?;
+                let bytes = serde_json::to_vec(&payload).map_err(|e| tr!("JSON 직렬화 실패: {e}", e = e))?;
                 let req = client
                     .post(&full_url)
                     .header("Content-Type", "application/json")
                     .header("x-goog-api-key", &api_key);
                 Ok((full_url.clone(), bytes, req))
             }
-            _ => Err("잘못된 API 제공자입니다.".to_string()),
+            _ => Err(tr!("잘못된 API 제공자입니다.").to_string()),
         }
     };
 
@@ -255,9 +255,9 @@ pub(super) async fn run_api_chat(
             .body(body_bytes)
             .send()
             .await
-            .map_err(|e| format!("API 연결 실패 ({target_url}): {e}"))?;
+            .map_err(|e| tr!("API 연결 실패 ({target_url}): {e}", target_url = target_url, e = e))?;
         if cancel.load(Ordering::Acquire) {
-            return Err("요청이 중지되었습니다.".to_string());
+            return Err(tr!("요청이 중지되었습니다.").to_string());
         }
         let (status, raw_body, full, got_delta) =
             read_response_body(config.provider, resp, cancel, stream_cb.as_deref()).await?;
@@ -269,21 +269,25 @@ pub(super) async fn run_api_chat(
     };
     if !status.is_success() {
         let preview: String = String::from_utf8_lossy(&raw_body).chars().take(360).collect();
-        return Err(format!("API 오류 HTTP {status}: {preview}"));
+        return Err(tr!(
+            "API 오류 HTTP {status}: {preview}",
+            status = status,
+            preview = preview
+        ));
     }
     if got_delta {
         return match full.trim().to_string().as_str() {
-            "" => Err("API 응답에서 텍스트를 추출하지 못했습니다.".to_string()),
+            "" => Err(tr!("API 응답에서 텍스트를 추출하지 못했습니다.").to_string()),
             text => Ok(text.to_string()),
         };
     }
-    let val: Value = serde_json::from_slice(&raw_body).map_err(|e| format!("JSON 파싱 실패: {e}"))?;
+    let val: Value = serde_json::from_slice(&raw_body).map_err(|e| tr!("JSON 파싱 실패: {e}", e = e))?;
 
     let reply = extract_buffered_reply(config.provider, &val);
 
     match reply.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         Some(text) => Ok(text),
-        None => Err("API 응답에서 텍스트를 추출하지 못했습니다.".to_string()),
+        None => Err(tr!("API 응답에서 텍스트를 추출하지 못했습니다.").to_string()),
     }
 }
 
@@ -351,9 +355,9 @@ async fn read_response_body(
     let mut raw_body: Vec<u8> = Vec::new();
     loop {
         if cancel.load(Ordering::Acquire) {
-            return Err("요청이 중지되었습니다.".to_string());
+            return Err(tr!("요청이 중지되었습니다.").to_string());
         }
-        match resp.chunk().await.map_err(|e| format!("응답 읽기 실패: {e}"))? {
+        match resp.chunk().await.map_err(|e| tr!("응답 읽기 실패: {e}", e = e))? {
             Some(bytes) => {
                 raw_body.extend_from_slice(&bytes);
                 for &b in bytes.iter() {
@@ -364,7 +368,7 @@ async fn read_response_body(
                     } else if b != b'\r' {
                         line_buf.push(b);
                         if line_buf.len() > 256 * 1024 {
-                            return Err("API 응답 한 줄이 너무 깁니다.".to_string());
+                            return Err(tr!("API 응답 한 줄이 너무 깁니다.").to_string());
                         }
                     }
                 }
@@ -413,23 +417,23 @@ pub async fn test_api_connection(config: &ChatConfig, cancel: &AtomicBool) -> Re
 
     let provider = config.provider;
     if provider.is_cli() {
-        return Err("CLI 에이전트는 연결 테스트가 필요 없습니다.".to_string());
+        return Err(tr!("CLI 에이전트는 연결 테스트가 필요 없습니다.").to_string());
     }
     if !matches!(
         provider,
         ChatProvider::OpenAiApi | ChatProvider::AnthropicApi | ChatProvider::GeminiApi
     ) {
-        return Err("잘못된 API 제공자입니다.".to_string());
+        return Err(tr!("잘못된 API 제공자입니다.").to_string());
     }
     let model = config.selected_model(provider);
     if !is_valid_model_id(&model) {
-        return Err("모델 ID를 입력하세요.".to_string());
+        return Err(tr!("모델 ID를 입력하세요.").to_string());
     }
     let api_key = config.effective_api_key().to_string();
     let endpoint = config.effective_endpoint().to_string();
     let (parsed, _is_local) = validate_api_endpoint_url(&endpoint, &api_key)?;
     if api_key.is_empty() && !is_loopback_endpoint(&parsed) {
-        return Err("API 키를 입력하세요.".to_string());
+        return Err(tr!("API 키를 입력하세요.").to_string());
     }
     let client = api_http_client()?;
 
@@ -440,7 +444,7 @@ pub async fn test_api_connection(config: &ChatConfig, cancel: &AtomicBool) -> Re
                 "messages": [{"role": "user", "content": "ping"}],
                 "max_tokens": 1,
             });
-            let bytes = serde_json::to_vec(&payload).map_err(|e| format!("JSON 직렬화 실패: {e}"))?;
+            let bytes = serde_json::to_vec(&payload).map_err(|e| tr!("JSON 직렬화 실패: {e}", e = e))?;
             let mut req = client.post(&endpoint).header("Content-Type", "application/json");
             if !api_key.is_empty() {
                 req = req.header("Authorization", format!("Bearer {api_key}"));
@@ -453,7 +457,7 @@ pub async fn test_api_connection(config: &ChatConfig, cancel: &AtomicBool) -> Re
                 "max_tokens": 1,
                 "messages": [{"role": "user", "content": "ping"}],
             });
-            let bytes = serde_json::to_vec(&payload).map_err(|e| format!("JSON 직렬화 실패: {e}"))?;
+            let bytes = serde_json::to_vec(&payload).map_err(|e| tr!("JSON 직렬화 실패: {e}", e = e))?;
             let req = client
                 .post(&endpoint)
                 .header("Content-Type", "application/json")
@@ -468,36 +472,44 @@ pub async fn test_api_connection(config: &ChatConfig, cancel: &AtomicBool) -> Re
                 "contents": [{"role": "user", "parts": [{"text": "ping"}]}],
                 "generationConfig": {"maxOutputTokens": 1},
             });
-            let bytes = serde_json::to_vec(&payload).map_err(|e| format!("JSON 직렬화 실패: {e}"))?;
+            let bytes = serde_json::to_vec(&payload).map_err(|e| tr!("JSON 직렬화 실패: {e}", e = e))?;
             let req = client
                 .post(&full_url)
                 .header("Content-Type", "application/json")
                 .header("x-goog-api-key", &api_key);
             (full_url, bytes, req)
         }
-        _ => return Err("잘못된 API 제공자입니다.".to_string()),
+        _ => return Err(tr!("잘못된 API 제공자입니다.").to_string()),
     };
     let _ = target_url;
 
     let started = Instant::now();
     let resp = tokio::time::timeout(Duration::from_secs(20), req.body(body_bytes).send())
         .await
-        .map_err(|_| "연결 시간 초과 (20초)".to_string())?
-        .map_err(|e| format!("API 연결 실패: {e}"))?;
+        .map_err(|_| tr!("연결 시간 초과 (20초)").to_string())?
+        .map_err(|e| tr!("API 연결 실패: {e}", e = e))?;
     if cancel.load(Ordering::Acquire) {
-        return Err("요청이 중지되었습니다.".to_string());
+        return Err(tr!("요청이 중지되었습니다.").to_string());
     }
     let status = resp.status();
-    let resp_bytes = resp.bytes().await.map_err(|e| format!("응답 읽기 실패: {e}"))?;
+    let resp_bytes = resp.bytes().await.map_err(|e| tr!("응답 읽기 실패: {e}", e = e))?;
     if !status.is_success() {
         let preview: String = String::from_utf8_lossy(&resp_bytes).chars().take(200).collect();
-        return Err(format!("연결 실패 HTTP {status}: {preview}"));
+        return Err(tr!(
+            "연결 실패 HTTP {status}: {preview}",
+            status = status,
+            preview = preview
+        ));
     }
-    let val: Value = serde_json::from_slice(&resp_bytes).map_err(|e| format!("JSON 파싱 실패: {e}"))?;
+    let val: Value = serde_json::from_slice(&resp_bytes).map_err(|e| tr!("JSON 파싱 실패: {e}", e = e))?;
     if extract_buffered_reply(provider, &val).is_none_or(|s| s.trim().is_empty()) {
-        return Err("응답은 왔으나 텍스트가 비어 있습니다.".to_string());
+        return Err(tr!("응답은 왔으나 텍스트가 비어 있습니다.").to_string());
     }
-    Ok(format!("연결됨 · {}ms · {model}", started.elapsed().as_millis()))
+    Ok(tr!(
+        "연결됨 · {ms}ms · {model}",
+        ms = started.elapsed().as_millis(),
+        model = model
+    ))
 }
 
 fn extract_buffered_reply(provider: ChatProvider, val: &Value) -> Option<String> {
@@ -603,10 +615,10 @@ pub async fn fetch_api_models(config: &ChatConfig) -> Result<Vec<ModelOption>, S
     let api_key = config.effective_api_key().to_string();
     let endpoint = config.effective_endpoint().to_string();
     let url = models_list_url(provider, &endpoint)
-        .ok_or_else(|| "이 엔드포인트는 모델 목록을 지원하지 않습니다.".to_string())?;
+        .ok_or_else(|| tr!("이 엔드포인트는 모델 목록을 지원하지 않습니다.").to_string())?;
     let (parsed, is_local) = validate_api_endpoint_url(&url, &api_key)?;
     if api_key.is_empty() && !is_local {
-        return Err("API 키를 먼저 저장하세요.".to_string());
+        return Err(tr!("API 키를 먼저 저장하세요.").to_string());
     }
     let client = api_http_client()?;
     let mut req = client.get(parsed.as_str());
@@ -620,19 +632,23 @@ pub async fn fetch_api_models(config: &ChatConfig) -> Result<Vec<ModelOption>, S
     };
     let resp = tokio::time::timeout(Duration::from_secs(20), req.send())
         .await
-        .map_err(|_| "모델 목록 시간 초과 (20초)".to_string())?
-        .map_err(|e| format!("모델 목록 요청 실패: {e}"))?;
+        .map_err(|_| tr!("모델 목록 시간 초과 (20초)").to_string())?
+        .map_err(|e| tr!("모델 목록 요청 실패: {e}", e = e))?;
     let status = resp.status();
-    let bytes = resp.bytes().await.map_err(|e| format!("응답 읽기 실패: {e}"))?;
+    let bytes = resp.bytes().await.map_err(|e| tr!("응답 읽기 실패: {e}", e = e))?;
     if !status.is_success() {
         let preview: String = String::from_utf8_lossy(&bytes).chars().take(160).collect();
-        return Err(format!("모델 목록 HTTP {status}: {preview}"));
+        return Err(tr!(
+            "모델 목록 HTTP {status}: {preview}",
+            status = status,
+            preview = preview
+        ));
     }
-    let val: Value = serde_json::from_slice(&bytes).map_err(|e| format!("JSON 파싱 실패: {e}"))?;
+    let val: Value = serde_json::from_slice(&bytes).map_err(|e| tr!("JSON 파싱 실패: {e}", e = e))?;
     let official = parsed.host_str() == Some("api.openai.com");
     let models = parse_models_listing(provider, &val, official);
     if models.is_empty() {
-        return Err("사용 가능한 모델이 없습니다.".to_string());
+        return Err(tr!("사용 가능한 모델이 없습니다.").to_string());
     }
     Ok(models)
 }

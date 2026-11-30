@@ -206,17 +206,17 @@ impl BrowserApp {
                 continue;
             }
             let status = if idx == self.active_tab {
-                "현재 탭"
+                tr!("현재 탭")
             } else if tab.js_mode {
-                "JS 모드"
+                tr!("JS 모드")
             } else if !tab.is_loaded() {
-                "절전 (0 MB)"
+                tr!("절전 (0 MB)")
             } else {
-                "활성"
+                tr!("활성")
             };
             out.push(PaletteEntry {
                 action: format!("tab:{idx}"),
-                category: "열린 탭",
+                category: tr!("열린 탭"),
                 title: tab.title.clone(),
                 subtitle: format!("{status} · {}", tab.url),
                 shortcut: "",
@@ -235,32 +235,32 @@ impl BrowserApp {
         )> = vec![
             (
                 "new-tab".into(),
-                "새 탭 열기",
-                "빈 대시보드 및 주소창 포커스",
+                tr!("새 탭 열기"),
+                tr!("빈 대시보드 및 주소창 포커스"),
                 if is_mac { "⌘T" } else { "Ctrl+T" },
                 PaletteIcon::Command,
                 "new tab",
             ),
             (
                 "new-window".into(),
-                "새 창 열기",
-                "독립된 새 브라우저 창 실행",
+                tr!("새 창 열기"),
+                tr!("독립된 새 브라우저 창 실행"),
                 if is_mac { "⌘N" } else { "Ctrl+N" },
                 PaletteIcon::Command,
                 "new window 새창",
             ),
             (
                 "open-find".into(),
-                "페이지 내 찾기",
-                "현재 페이지에서 텍스트 검색",
+                tr!("페이지 내 찾기"),
+                tr!("현재 페이지에서 텍스트 검색"),
                 if is_mac { "⌘F" } else { "Ctrl+F" },
                 PaletteIcon::Search,
                 "find search",
             ),
             (
                 "open-downloads".into(),
-                "다운로드 목록",
-                "최근 다운로드 파일 확인 및 열기",
+                tr!("다운로드 목록"),
+                tr!("최근 다운로드 파일 확인 및 열기"),
                 if is_mac { "⌘J" } else { "Ctrl+J" },
                 PaletteIcon::Command,
                 "download file 다운로드 파일 저장",
@@ -268,11 +268,11 @@ impl BrowserApp {
             (
                 "toggle-reader".into(),
                 if active.reader_mode {
-                    "리더 모드 끄기"
+                    tr!("리더 모드 끄기")
                 } else {
-                    "리더 모드 켜기"
+                    tr!("리더 모드 켜기")
                 },
-                "방해 요소 없는 읽기 화면으로 전환",
+                tr!("방해 요소 없는 읽기 화면으로 전환"),
                 "Alt+R",
                 PaletteIcon::Book,
                 "reader article",
@@ -280,11 +280,11 @@ impl BrowserApp {
             (
                 "translate".into(),
                 if active.translated.is_some() {
-                    "원문 보기 (번역 끄기)"
+                    tr!("원문 보기 (번역 끄기)")
                 } else {
-                    "한영 번역 (자동 방향 감지)"
+                    tr!("페이지 번역 (자동 방향 감지)")
                 },
-                "한글 페이지는 영어로, 그 외는 한국어로 · 본문이 Google로 전송됨",
+                tr!("화면 언어로 번역 (이미 같은 언어면 영어로) · 본문이 Google로 전송됨"),
                 "Alt+T",
                 PaletteIcon::Book,
                 "translate 번역 영어 한국어 korean english",
@@ -292,11 +292,11 @@ impl BrowserApp {
             (
                 "toggle-js".into(),
                 if active.js_mode {
-                    "순수 Rust Clean 모드로 전환"
+                    tr!("순수 Rust Clean 모드로 전환")
                 } else {
-                    "JS 호환 모드 (WebView2)로 전환"
+                    tr!("JS 호환 모드 (WebView2)로 전환")
                 },
-                "현재 탭의 렌더링 엔진 전환",
+                tr!("현재 탭의 렌더링 엔진 전환"),
                 "",
                 PaletteIcon::Zap,
                 "js webview blitz clean",
@@ -304,11 +304,11 @@ impl BrowserApp {
             (
                 "toggle-filter".into(),
                 if self.net_provider.is_filter_enabled() {
-                    "트래커 차단 끄기"
+                    tr!("트래커 차단 끄기")
                 } else {
-                    "트래커 차단 켜기"
+                    tr!("트래커 차단 켜기")
                 },
-                "광고·추적 스크립트 및 iframe 차단 전환",
+                tr!("광고·추적 스크립트 및 iframe 차단 전환"),
                 "",
                 PaletteIcon::Shield,
                 "adblock tracker shield",
@@ -316,11 +316,11 @@ impl BrowserApp {
             (
                 "toggle-https-only".into(),
                 if self.prefs.https_only {
-                    "HTTPS-Only 끄기"
+                    tr!("HTTPS-Only 끄기")
                 } else {
-                    "HTTPS-Only 켜기"
+                    tr!("HTTPS-Only 켜기")
                 },
-                "http 주소를 https로 자동 업그레이드",
+                tr!("http 주소를 https로 자동 업그레이드"),
                 "",
                 PaletteIcon::Shield,
                 "https tls secure upgrade",
@@ -328,11 +328,11 @@ impl BrowserApp {
             (
                 "toggle-bookmark".into(),
                 if self.bookmarks.contains_url(&active.url) {
-                    "현재 페이지 북마크 해제"
+                    tr!("현재 페이지 북마크 해제")
                 } else {
-                    "현재 페이지 북마크 추가"
+                    tr!("현재 페이지 북마크 추가")
                 },
-                "개인 북마크에 저장/삭제",
+                tr!("개인 북마크에 저장/삭제"),
                 if is_mac { "⌘D" } else { "Ctrl+D" },
                 PaletteIcon::Bookmark,
                 "bookmark star",
@@ -340,11 +340,11 @@ impl BrowserApp {
             (
                 "toggle-bm-bar".into(),
                 if self.prefs.show_bookmarks_bar {
-                    "북마크 바 숨기기"
+                    tr!("북마크 바 숨기기")
                 } else {
-                    "북마크 바 표시하기"
+                    tr!("북마크 바 표시하기")
                 },
-                "상단 북마크 툴바 공간 전환",
+                tr!("상단 북마크 툴바 공간 전환"),
                 if is_mac { "⌘⇧B" } else { "Ctrl+Shift+B" },
                 PaletteIcon::Command,
                 "bookmark bar toggle",
@@ -352,136 +352,148 @@ impl BrowserApp {
             (
                 "toggle-sidebar".into(),
                 if self.sidebar_open {
-                    "AI 어시스턴트 사이드바 닫기"
+                    tr!("AI 어시스턴트 사이드바 닫기")
                 } else {
-                    "AI 어시스턴트 사이드바 열기"
+                    tr!("AI 어시스턴트 사이드바 열기")
                 },
-                "Gemini · Claude · Codex · API 챗봇 패널",
+                tr!("Gemini · Claude · Codex · API 챗봇 패널"),
                 if is_mac { "⌘⇧I" } else { "Ctrl+Shift+I" },
                 PaletteIcon::Zap,
                 "ai chat copilot assistant claude agy gemini codex 사이드바 챗봇",
             ),
             (
                 "chat-summarize-page".into(),
-                "현재 페이지 AI 요약",
-                "열린 웹페이지의 핵심 내용을 AI 어시스턴트로 요약",
+                tr!("현재 페이지 AI 요약"),
+                tr!("열린 웹페이지의 핵심 내용을 AI 어시스턴트로 요약"),
                 "",
                 PaletteIcon::Zap,
                 "ai summarize summary copilot 요약 정리 챗봇",
             ),
             (
                 "cite:ieee".into(),
-                "출처 복사 · IEEE",
-                "현재 페이지 인용문을 클립보드로 복사",
+                tr!("출처 복사 · IEEE"),
+                tr!("현재 페이지 인용문을 클립보드로 복사"),
                 "",
                 PaletteIcon::Book,
                 "cite citation 출처 인용 reference ieee",
             ),
             (
                 "cite:apa".into(),
-                "출처 복사 · APA 7",
-                "저자. (연도, 월 일). 제목. 사이트. URL",
+                tr!("출처 복사 · APA 7"),
+                tr!("저자. (연도, 월 일). 제목. 사이트. URL"),
                 "",
                 PaletteIcon::Book,
                 "cite citation 출처 인용 reference apa",
             ),
             (
                 "cite:slide".into(),
-                "출처 복사 · 발표자료",
-                "출처: 사이트, \"제목\", URL (접속일)",
+                tr!("출처 복사 · 발표자료"),
+                tr!("출처: 사이트, \"제목\", URL (접속일)"),
                 "",
                 PaletteIcon::Book,
                 "cite citation 출처 인용 reference slide ppt 발표",
             ),
             (
                 "cite:mla".into(),
-                "출처 복사 · MLA 9",
-                "저자. \"제목.\" 사이트, 날짜, URL.",
+                tr!("출처 복사 · MLA 9"),
+                tr!("저자. \"제목.\" 사이트, 날짜, URL."),
                 "",
                 PaletteIcon::Book,
                 "cite citation 출처 인용 reference mla",
             ),
             (
                 "cycle-theme".into(),
-                "테마 모드 전환",
-                "시스템 / 라이트 / 다크 순환",
+                tr!("테마 모드 전환"),
+                tr!("시스템 / 라이트 / 다크 순환"),
                 "",
                 PaletteIcon::Theme,
                 "theme dark light mode",
             ),
             (
                 "nav:rust://history".into(),
-                "방문 기록 보기",
-                "최근 방문한 웹 페이지 타임라인",
+                tr!("방문 기록 보기"),
+                tr!("최근 방문한 웹 페이지 타임라인"),
                 if is_mac { "⌘H" } else { "Ctrl+H" },
                 PaletteIcon::History,
                 "history timeline",
             ),
             (
                 "nav:rust://bookmarks".into(),
-                "북마크 관리자 열기",
-                "폴더별 북마크 탐색 및 검색",
+                tr!("북마크 관리자 열기"),
+                tr!("폴더별 북마크 탐색 및 검색"),
                 if is_mac { "⌘⇧O" } else { "Ctrl+Shift+O" },
                 PaletteIcon::Bookmark,
                 "bookmarks manager",
             ),
             (
                 "sync-chrome".into(),
-                "Chrome 북마크 다시 동기화",
-                "로컬 Chrome 프로필 북마크 가져오기",
+                tr!("Chrome 북마크 다시 동기화"),
+                tr!("로컬 Chrome 프로필 북마크 가져오기"),
                 "",
                 PaletteIcon::Command,
                 "chrome sync import",
             ),
             (
                 "trim-memory".into(),
-                "메모리 즉시 회수 (Trim Working Set)",
-                "OS에 유휴 힙 메모리 반환",
+                tr!("메모리 즉시 회수 (Trim Working Set)"),
+                tr!("OS에 유휴 힙 메모리 반환"),
                 "",
                 PaletteIcon::Memory,
                 "memory ram trim gc",
             ),
             (
                 "check-updates".into(),
-                "업데이트 확인",
-                "새 버전이 있으면 상단에 설치 버튼 표시",
+                tr!("업데이트 확인"),
+                tr!("새 버전이 있으면 상단에 설치 버튼 표시"),
                 "",
                 PaletteIcon::Command,
                 "update upgrade version 최신",
             ),
             (
                 "reopen-tab".into(),
-                "닫은 탭 다시 열기",
-                "방금 닫은 페이지 복원",
+                tr!("닫은 탭 다시 열기"),
+                tr!("방금 닫은 페이지 복원"),
                 if is_mac { "⌘⇧T" } else { "Ctrl+Shift+T" },
                 PaletteIcon::Tab,
                 "reopen undo close",
             ),
             (
                 "close-current-tab".into(),
-                "현재 탭 닫기",
-                "현재 보고 있는 탭 닫기",
+                tr!("현재 탭 닫기"),
+                tr!("현재 보고 있는 탭 닫기"),
                 if is_mac { "⌘W" } else { "Ctrl+W" },
                 PaletteIcon::Tab,
                 "close tab",
             ),
             (
                 "zoom-reset".into(),
-                "화면 배율 100% 초기화",
-                "확대/축소 기본값으로 되돌리기",
+                tr!("화면 배율 100% 초기화"),
+                tr!("확대/축소 기본값으로 되돌리기"),
                 if is_mac { "⌘0" } else { "Ctrl+0" },
                 PaletteIcon::Command,
                 "zoom reset",
             ),
         ];
+        for lang in crate::i18n::Lang::ALL {
+            if lang != crate::i18n::current() {
+                commands.push((
+                    format!("lang:{}", lang.code()),
+                    lang.native_name(),
+                    tr!("화면 언어 변경"),
+                    "",
+                    PaletteIcon::Command,
+                    "language lang 언어 语言 言語 english chinese japanese korean 中文 日本語 한국어",
+                ));
+            }
+        }
 
         if self.update_info.is_some() {
             commands.insert(
                 0,
                 (
                     "skip-update".into(),
-                    "이 업데이트 건너뛰기",
-                    "다음 버전이 나올 때까지 알림 숨기기",
+                    tr!("이 업데이트 건너뛰기"),
+                    tr!("다음 버전이 나올 때까지 알림 숨기기"),
                     "",
                     PaletteIcon::Command,
                     "update skip later",
@@ -499,7 +511,7 @@ impl BrowserApp {
             }
             out.push(PaletteEntry {
                 action,
-                category: "빠른 명령",
+                category: tr!("빠른 명령"),
                 title: title.to_string(),
                 subtitle: subtitle.to_string(),
                 shortcut,
@@ -514,7 +526,7 @@ impl BrowserApp {
                 if seen.insert(bm.url.clone()) {
                     out.push(PaletteEntry {
                         action: format!("nav:{}", bm.url),
-                        category: "북마크",
+                        category: tr!("북마크"),
                         title: bm.title,
                         subtitle: bm.url,
                         shortcut: "",
@@ -531,7 +543,7 @@ impl BrowserApp {
                     };
                     out.push(PaletteEntry {
                         action: format!("nav:{}", hist.url),
-                        category: "방문 기록",
+                        category: tr!("방문 기록"),
                         title,
                         subtitle: hist.url,
                         shortcut: "",
@@ -543,11 +555,11 @@ impl BrowserApp {
             let target = normalize_url_input(raw_query);
             out.push(PaletteEntry {
                 action: format!("nav:{target}"),
-                category: "웹 이동",
+                category: tr!("웹 이동"),
                 title: if target.starts_with("https://www.google.com/search?") {
-                    format!("Google에서 \"{}\" 검색", raw_query.trim())
+                    tr!("Google에서 \"{q}\" 검색", q = raw_query.trim())
                 } else {
-                    format!("{target} 열기")
+                    tr!("{target} 열기", target = target)
                 },
                 subtitle: target,
                 shortcut: "Enter",

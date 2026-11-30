@@ -1,7 +1,8 @@
-//! Korean <-> English page translation. Visible text nodes of the page HTML are sent to Google's
-//! public `translate_a/t` endpoint (several `q` per request, one result each) and substituted back.
-//! Direction is automatic: mostly-Hangul pages become English, everything else Korean.
+//! Page translation. Visible text nodes of the page HTML are sent to Google's public
+//! `translate_a/t` endpoint (several `q` per request, one result each) and substituted back.
+//! Direction is automatic: pages go into the UI language; pages already in it go to English.
 
+use crate::i18n::Lang;
 use serde_json::Value;
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -111,14 +112,44 @@ pub fn segments(html: &str) -> Vec<Seg> {
     out
 }
 
-/// `"en"` when at least 30% of the letters are Hangul, else `"ko"`.
-pub fn target_lang(segs: &[Seg]) -> &'static str {
-    let (mut ko, mut all) = (0usize, 0usize);
+/// Rough page language from its script mix (Hangul / Kana / Han share of letters).
+fn page_lang(segs: &[Seg]) -> Lang {
+    let (mut ko, mut kana, mut han, mut all) = (0usize, 0usize, 0usize, 0usize);
     for c in segs.iter().flat_map(|s| s.text.chars()).filter(|c| c.is_alphabetic()) {
         all += 1;
         ko += ('\u{AC00}'..='\u{D7A3}').contains(&c) as usize;
+        kana += ('\u{3040}'..='\u{30FF}').contains(&c) as usize;
+        han += ('\u{4E00}'..='\u{9FFF}').contains(&c) as usize;
     }
-    if ko * 10 >= all * 3 { "en" } else { "ko" }
+    if ko * 10 >= all * 3 {
+        Lang::Ko
+    } else if kana * 10 >= all {
+        Lang::Ja
+    } else if han * 10 >= all * 3 {
+        Lang::Zh
+    } else {
+        Lang::En
+    }
+}
+
+/// Google target code: the UI language, or English when the page is already in it.
+/// `None` when both are English (nothing to do).
+pub fn target_lang(segs: &[Seg], ui: Lang) -> Option<&'static str> {
+    match (page_lang(segs), ui) {
+        (Lang::En, Lang::En) => None,
+        (page, ui) if page == ui => Some("en"),
+        (_, ui) => Some(ui.code()),
+    }
+}
+
+/// Name of a target code in the UI language.
+pub fn lang_name(code: &str) -> &'static str {
+    match code {
+        "ko" => tr!("한국어"),
+        "ja" => tr!("일본어"),
+        "zh-CN" => tr!("중국어"),
+        _ => tr!("영어"),
+    }
 }
 
 /// Substitute `translated[i]` for each segment (HTML-escaped).
@@ -156,19 +187,23 @@ fn chunk(texts: &[String]) -> Vec<Range<usize>> {
 fn parse_chunk(v: &Value, expected: usize) -> Result<Vec<String>, String> {
     let arr = v
         .as_array()
-        .ok_or_else(|| "번역 응답 형식이 올바르지 않습니다.".to_string())?;
+        .ok_or_else(|| tr!("번역 응답 형식이 올바르지 않습니다.").to_string())?;
     let mut out = Vec::with_capacity(arr.len());
     for item in arr {
         let txt = item
             .get(0)
             .and_then(Value::as_str)
-            .ok_or_else(|| "번역 응답 항목이 비정상입니다.".to_string())?;
+            .ok_or_else(|| tr!("번역 응답 항목이 비정상입니다.").to_string())?;
         out.push(txt.trim().to_string());
     }
     if out.len() == expected {
         Ok(out)
     } else {
-        Err(format!("응답 항목 수 불일치 ({}/{expected})", out.len()))
+        Err(tr!(
+            "응답 항목 수 불일치 ({n}/{expected})",
+            n = out.len(),
+            expected = expected
+        ))
     }
 }
 
@@ -209,13 +244,13 @@ async fn post(client: reqwest::Client, texts: Vec<String>, tl: &str) -> Result<V
     let mut bytes = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
         if bytes.len().saturating_add(chunk.len()) > MAX_RESP_BYTES {
-            return Err("번역 응답이 너무 큽니다.".to_string());
+            return Err(tr!("번역 응답이 너무 큽니다.").to_string());
         }
         bytes.extend_from_slice(&chunk);
     }
     // An HTML "Sorry..." page instead of JSON means Google rate-limited / blocked this client.
-    let json =
-        serde_json::from_slice(&bytes).map_err(|_| "번역 서버가 요청을 거부함(차단 또는 요청 제한)".to_string())?;
+    let json = serde_json::from_slice(&bytes)
+        .map_err(|_| tr!("번역 서버가 요청을 거부함(차단 또는 요청 제한)").to_string())?;
     parse_chunk(&json, texts.len())
 }
 
@@ -247,7 +282,7 @@ pub async fn translate(texts: Vec<String>, tl: &'static str) -> Result<Vec<Strin
         }
     }
     if ok == 0 {
-        Err(format!("번역 실패: {last_err}"))
+        Err(tr!("번역 실패: {last_err}", last_err = last_err))
     } else {
         Ok(out)
     }
@@ -267,8 +302,16 @@ mod tests {
         let out = apply(html, &segs, &tr);
         assert!(out.contains("<title>안녕</title>") && out.contains("세계 &lt;3"));
         assert!(out.contains("<pre>let x = 1;</pre>") && out.contains(r#"class="a>b""#));
-        assert_eq!(target_lang(&segs), "ko");
-        assert_eq!(target_lang(&segments("<p>안녕하세요 반갑습니다</p>")), "en");
+        assert_eq!(target_lang(&segs, Lang::Ko), Some("ko"));
+        let korean = segments("<p>안녕하세요 반갑습니다</p>");
+        assert_eq!(target_lang(&korean, Lang::Ko), Some("en"));
+        assert_eq!(target_lang(&korean, Lang::Ja), Some("ja"));
+        assert_eq!(target_lang(&segs, Lang::En), None);
+        assert_eq!(
+            target_lang(&segments("<p>これは日本語の文章です</p>"), Lang::Zh),
+            Some("zh-CN")
+        );
+        assert_eq!(target_lang(&segments("<p>这是中文网页内容</p>"), Lang::Zh), Some("en"));
     }
 
     #[test]

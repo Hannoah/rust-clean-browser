@@ -54,7 +54,7 @@ impl BrowserApp {
             AgentAction::BookmarksSearch { query } => {
                 let hits = self.bookmarks.search(query);
                 let data = if hits.is_empty() {
-                    format!("북마크에서 \"{query}\" 결과 없음")
+                    tr!("북마크에서 \"{query}\" 결과 없음", query = query)
                 } else {
                     hits.iter()
                         .take(15)
@@ -62,19 +62,24 @@ impl BrowserApp {
                         .collect::<Vec<_>>()
                         .join("\n")
                 };
-                self.agent_data(req_id, true, format!("{desc}: {}건", hits.len().min(15)), data);
+                self.agent_data(
+                    req_id,
+                    true,
+                    tr!("{desc}: {n}건", desc = desc, n = hits.len().min(15)),
+                    data,
+                );
             }
             AgentAction::HistorySearch { query } => {
                 let hits = self.history.search_history(query, 15);
                 let data = if hits.is_empty() {
-                    format!("방문 기록에서 \"{query}\" 결과 없음")
+                    tr!("방문 기록에서 \"{query}\" 결과 없음", query = query)
                 } else {
                     hits.iter()
                         .map(|h| format!("- {} — {} ({}회)", h.title, h.url, h.count))
                         .collect::<Vec<_>>()
                         .join("\n")
                 };
-                self.agent_data(req_id, true, format!("{desc}: {}건", hits.len()), data);
+                self.agent_data(req_id, true, tr!("{desc}: {n}건", desc = desc, n = hits.len()), data);
             }
             AgentAction::Cite { style } => {
                 let tab = &self.tabs[self.active_tab];
@@ -83,7 +88,7 @@ impl BrowserApp {
                     None => self.agent_data(
                         req_id,
                         false,
-                        format!("{desc} (이 페이지는 인용할 수 없습니다)"),
+                        tr!("{desc} (이 페이지는 인용할 수 없습니다)", desc = desc),
                         String::new(),
                     ),
                 }
@@ -98,7 +103,12 @@ impl BrowserApp {
     /// Runs a tool script in the active WebView. `{pending:true}` → re-run until `deadline`.
     pub(in crate::app) fn run_agent_data_js(&mut self, req_id: u64, js: String, desc: String, deadline: Instant) {
         let Some(wv) = &self.active_webview else {
-            self.on_agent_action_done(req_id, false, format!("{desc} (JS 모드 웹페이지가 필요합니다)"), 0);
+            self.on_agent_action_done(
+                req_id,
+                false,
+                tr!("{desc} (JS 모드 웹페이지가 필요합니다)", desc = desc),
+                0,
+            );
             return;
         };
         let bus = self.bus.clone();
@@ -118,7 +128,11 @@ impl BrowserApp {
             let msg: String = v
                 .get("msg")
                 .and_then(|x| x.as_str())
-                .unwrap_or(if ok { "" } else { "스크립트 응답 파싱 실패" })
+                .unwrap_or(if ok {
+                    ""
+                } else {
+                    tr!("스크립트 응답 파싱 실패")
+                })
                 .chars()
                 .take(200)
                 .collect();
@@ -137,7 +151,7 @@ impl BrowserApp {
             });
         });
         if res.is_err() {
-            self.on_agent_action_done(req_id, false, format!("{desc} (스크립트 실행 실패)"), 0);
+            self.on_agent_action_done(req_id, false, tr!("{desc} (스크립트 실행 실패)", desc = desc), 0);
         } else {
             self.arm_chat_script_timeout(req_id);
         }
@@ -148,7 +162,7 @@ impl BrowserApp {
             return;
         }
         if Instant::now() >= deadline {
-            self.on_agent_action_done(req_id, false, format!("{desc} (시간 초과)"), 0);
+            self.on_agent_action_done(req_id, false, tr!("{desc} (시간 초과)", desc = desc), 0);
             return;
         }
         let bus = self.bus.clone();
@@ -166,11 +180,16 @@ impl BrowserApp {
     /// Another tab's text without switching: its live DOM / cached HTML, else its parked WebView.
     fn agent_read_tab(&mut self, req_id: u64, idx: usize, desc: String) {
         if idx >= self.tabs.len() {
-            self.on_agent_action_done(req_id, false, format!("존재하지 않는 탭 인덱스 [{idx}]"), 0);
+            self.on_agent_action_done(req_id, false, tr!("존재하지 않는 탭 인덱스 [{idx}]", idx = idx), 0);
             return;
         }
         if idx == self.active_tab {
-            self.on_agent_action_done(req_id, false, format!("{desc} (현재 탭입니다: extract를 쓰세요)"), 0);
+            self.on_agent_action_done(
+                req_id,
+                false,
+                tr!("{desc} (현재 탭입니다: extract를 쓰세요)", desc = desc),
+                0,
+            );
             return;
         }
         let (title, url, id) = {
@@ -193,7 +212,10 @@ impl BrowserApp {
             self.on_agent_action_done(
                 req_id,
                 false,
-                format!("{desc} (아직 불러오지 않은 탭입니다: switch_tab 후 extract)"),
+                tr!(
+                    "{desc} (아직 불러오지 않은 탭입니다: switch_tab 후 extract)",
+                    desc = desc
+                ),
                 0,
             );
             return;
@@ -201,7 +223,7 @@ impl BrowserApp {
         // Parked WebViews are suspended; wake it so the script can run (it stays hidden).
         crate::app::helpers::resume_webview(wv);
         let bus = self.bus.clone();
-        let header = format!("[탭 {idx}] {title}\n{url}\n\n");
+        let header = tr!("[탭 {idx}] {title}\n{url}\n\n", idx = idx, title = title, url = url);
         let res = wv.evaluate_script_with_callback(
             "JSON.stringify({ok:true,data:(document.body?document.body.innerText:'').slice(0,12000)})",
             move |raw| {
@@ -217,7 +239,7 @@ impl BrowserApp {
             },
         );
         if res.is_err() {
-            self.on_agent_action_done(req_id, false, "탭 읽기 스크립트 실행 실패".to_string(), 0);
+            self.on_agent_action_done(req_id, false, tr!("탭 읽기 스크립트 실행 실패").to_string(), 0);
         } else {
             self.arm_chat_script_timeout(req_id);
         }
@@ -230,7 +252,7 @@ impl BrowserApp {
             .as_ref()
             .and_then(|w| crate::app::helpers::window_hwnd(&**w))
         else {
-            self.on_agent_action_done(req_id, false, format!("{desc} (창 핸들을 얻지 못했습니다)"), 0);
+            self.on_agent_action_done(req_id, false, tr!("{desc} (창 핸들을 얻지 못했습니다)", desc = desc), 0);
             return;
         };
         let (content_w, _) = self.content_phys_size();
@@ -242,7 +264,12 @@ impl BrowserApp {
                 if let Some(run) = self.agent_run.as_mut().filter(|r| r.req_id == req_id) {
                     run.screenshot = Some(crate::screenshot::base64(&png));
                 }
-                self.on_agent_action_done(req_id, true, format!("{desc} ({kb}KB, 다음 단계에 이미지로 전달)"), 0);
+                self.on_agent_action_done(
+                    req_id,
+                    true,
+                    tr!("{desc} ({kb}KB, 다음 단계에 이미지로 전달)", desc = desc, kb = kb),
+                    0,
+                );
             }
             Err(e) => self.on_agent_action_done(req_id, false, format!("{desc} ({e})"), 0),
         }

@@ -392,7 +392,7 @@ impl BrowserApp {
             self.toggle_sidebar();
         }
         self.submit_chat_message(
-            "현재 웹페이지의 핵심 내용을 이해하기 쉽게 요약해 주세요.".to_string(),
+            tr!("현재 웹페이지의 핵심 내용을 이해하기 쉽게 요약해 주세요.").to_string(),
             true,
             false,
         );
@@ -757,7 +757,7 @@ impl BrowserApp {
             if record_note {
                 self.chat_messages.push(ChatMessage {
                     role: ChatRole::Error,
-                    text: "생성이 중지되었습니다.".to_string(),
+                    text: tr!("생성이 중지되었습니다.").to_string(),
                     page_title: None,
                     provider_label: None,
                     activity: Vec::new(),
@@ -822,9 +822,9 @@ impl BrowserApp {
             crate::chat::reset_all_cli_workers();
         }
         self.set_status_note(if id.is_some() {
-            "대화 삭제됨"
+            tr!("대화 삭제됨")
         } else {
-            "대화 기록 전체 삭제됨"
+            tr!("대화 기록 전체 삭제됨")
         });
         self.rebuild_chrome();
         self.last_sidebar_html.clear();

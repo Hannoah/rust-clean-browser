@@ -142,7 +142,7 @@ pub(super) const THEME_CSS: &str = r#"
 }
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
 body {
-  font-family: "KoPubWorldDotum", "KoPubWorld돋움체", "KoPubWorldDotum Medium", "KoPub Dotum", "Pretendard Variable", "Pretendard", "Segoe UI Variable Text", "Segoe UI", -apple-system, "SF Pro Text", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  font-family: ⟦@font⟧"KoPubWorldDotum", "KoPubWorld돋움체", "KoPubWorldDotum Medium", "KoPub Dotum", "Pretendard Variable", "Pretendard", "Segoe UI Variable Text", "Segoe UI", -apple-system, "SF Pro Text", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Microsoft YaHei UI", "Yu Gothic UI", "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
   color: var(--text);
   cursor: default;
   line-height: 1.45;
@@ -234,7 +234,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
         }
     }
     h.push_str("</div></body></html>");
-    h
+    crate::i18n::localize(&h)
 }
 
 const CHROME_CSS: &str = r#"
@@ -634,8 +634,13 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         } else {
             favicon_html(&tab.title, &tab.url)
         };
+        let live_badge;
         let mode_badge = if tab.media_active {
-            r#"<span class="tab-badge live" title="카메라·마이크 또는 소리 사용 중 (탭을 옮겨도 계속 실행)">LIVE</span>"#
+            live_badge = format!(
+                r#"<span class="tab-badge live" title="{}">LIVE</span>"#,
+                tr!("카메라·마이크 또는 소리 사용 중 (탭을 옮겨도 계속 실행)")
+            );
+            live_badge.as_str()
         } else if tab.js_mode {
             r#"<span class="tab-badge js">JS</span>"#
         } else if tab.reader_mode {
@@ -672,13 +677,16 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     let palette_label = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" };
     let _ = write!(
         h,
-        r#"</div><div class="newtab" data-action="new-tab" title="새 탭 (Ctrl+T)">{plus_svg}</div><div class="drag" data-drag="1"></div>
+        r#"</div><div class="newtab" data-action="new-tab" title="{t_newtab}">{plus_svg}</div><div class="drag" data-drag="1"></div>
 <div class="title-tools">
-  <div class="tchip icon-only" data-action="cycle-theme" title="테마 전환 (시스템 · 라이트 · 다크)">{theme_svg}</div>
-  <div class="tchip" data-action="open-palette" title="명령 팔레트 ({palette_label})">{cmd_svg}<span>{palette_label}</span></div>
+  <div class="tchip icon-only" data-action="cycle-theme" title="{t_theme}">{theme_svg}</div>
+  <div class="tchip" data-action="open-palette" title="{t_palette} ({palette_label})">{cmd_svg}<span>{palette_label}</span></div>
 </div>"#,
         theme_svg = svg(theme_icon, 13),
         cmd_svg = svg(Icon::Command, 12),
+        t_newtab = tr!("새 탭 (Ctrl+T)"),
+        t_theme = tr!("테마 전환 (시스템 · 라이트 · 다크)"),
+        t_palette = tr!("명령 팔레트"),
     );
     if CUSTOM_WINDOW_CONTROLS {
         let max_svg = svg(if state.maximized { Icon::Restore } else { Icon::Maximize }, 11);
@@ -722,22 +730,22 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         "toolbar no-bm"
     };
     let reload_tip = if active.is_loading {
-        "로딩 중지 (Esc)"
+        tr!("로딩 중지 (Esc)")
     } else {
-        "새로고침 (Ctrl+R)"
+        tr!("새로고침 (Ctrl+R)")
     };
     let _ = write!(
         h,
         r#"<div class="{toolbar_cls}">
 <div class="nav-group">
-  <div class="ib{back_off}" data-action="back" title="뒤로 (Alt+←)">{back}</div>
-  <div class="ib{fwd_off}" data-action="forward" title="앞으로 (Alt+→)">{fwd}</div>
+  <div class="ib{back_off}" data-action="back" title="{t_back}">{back}</div>
+  <div class="ib{fwd_off}" data-action="forward" title="{t_fwd}">{fwd}</div>
   <div class="ib" data-action="reload" title="{reload_tip}">{reload}</div>
-  <div class="ib" data-action="nav:rust://home" title="새 탭 페이지 (Alt+Home)">{home}</div>
+  <div class="ib" data-action="nav:rust://home" title="{t_home}">{home}</div>
 </div>
 <div id="omni-box" class="omni">
   <span class="{lead_cls}"{lead_tip}>{lead_svg}</span>
-  <input id="url-bar" type="text" value="{url_val}" placeholder="검색어 또는 URL 입력 ({focus_key} · {palette_label} 명령)" />
+  <input id="url-bar" type="text" value="{url_val}" placeholder="{t_ph}" />
   <div class="omni-end">"#,
         back_off = if can_back { "" } else { " off" },
         fwd_off = if can_forward { "" } else { " off" },
@@ -746,21 +754,37 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         reload = svg(if active.is_loading { Icon::Stop } else { Icon::Reload }, 14),
         home = svg(Icon::Home, 14),
         url_val = html_escape(url_val),
-        lead_tip = if idn_suspicious {
-            " title=\"도메인에 서로 다른 문자 체계가 섞여 있습니다. 피싱 사이트일 수 있으니 주의하세요.\""
-        } else if loopback_http {
-            " title=\"로컬 서버 연결 (HTTP)\""
-        } else if active.url.starts_with("http://") {
-            " title=\"암호화되지 않은 HTTP 연결\""
-        } else {
-            ""
+        t_back = tr!("뒤로 (Alt+←)"),
+        t_fwd = tr!("앞으로 (Alt+→)"),
+        t_home = tr!("새 탭 페이지 (Alt+Home)"),
+        t_ph = tr!(
+            "검색어 또는 URL 입력 ({focus} · {palette} 명령)",
+            focus = focus_key,
+            palette = palette_label
+        ),
+        lead_tip = {
+            let tip = if idn_suspicious {
+                tr!("도메인에 서로 다른 문자 체계가 섞여 있습니다. 피싱 사이트일 수 있으니 주의하세요.")
+            } else if loopback_http {
+                tr!("로컬 서버 연결 (HTTP)")
+            } else if active.url.starts_with("http://") {
+                tr!("암호화되지 않은 HTTP 연결")
+            } else {
+                ""
+            };
+            if tip.is_empty() {
+                String::new()
+            } else {
+                format!(" title=\"{}\"", html_escape(tip))
+            }
         },
     );
 
     if (active.zoom - 1.0).abs() > 0.001 {
         let _ = write!(
             h,
-            r#"<div class="zoom-pill num" data-action="zoom-reset" title="확대/축소 초기화 (Ctrl+0)">{:.0}%</div>"#,
+            r#"<div class="zoom-pill num" data-action="zoom-reset" title="{}">{:.0}%</div>"#,
+            tr!("확대/축소 초기화 (Ctrl+0)"),
             active.zoom * 100.0
         );
     }
@@ -768,7 +792,8 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         let r_cls = if active.reader_mode { "omni-btn on" } else { "omni-btn" };
         let _ = write!(
             h,
-            r#"<div class="{r_cls}" data-action="toggle-reader" title="리더 모드 전환 (Alt+R)">{}</div>"#,
+            r#"<div class="{r_cls}" data-action="toggle-reader" title="{}">{}</div>"#,
+            tr!("리더 모드 전환 (Alt+R)"),
             svg(Icon::BookOpen, 14)
         );
     }
@@ -779,9 +804,9 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         svg(Icon::StarOutline, 14)
     };
     let star_tip = if is_bookmarked {
-        "북마크 해제 (Ctrl+D)"
+        tr!("북마크 해제 (Ctrl+D)")
     } else {
-        "북마크 추가 (Ctrl+D)"
+        tr!("북마크 추가 (Ctrl+D)")
     };
     let _ = write!(
         h,
@@ -794,7 +819,8 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     if let Some(note) = state.status_note {
         let _ = write!(
             h,
-            r#"<div class="pill toast hide-narrow" data-action="dismiss-toast" title="닫기">{}<span>{}</span></div>"#,
+            r#"<div class="pill toast hide-narrow" data-action="dismiss-toast" title="{}">{}<span>{}</span></div>"#,
+            tr!("닫기"),
             svg(Icon::Check, 12),
             html_escape(&truncate_chars(note, 26)),
         );
@@ -817,23 +843,24 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     let (shield_style, shield_title) = if active.js_mode {
         (
             r#" style="opacity:0.55""#,
-            "트래커·광고 차단 (Clean 모드 전용 · 현재 JS 모드)",
+            tr!("트래커·광고 차단 (Clean 모드 전용 · 현재 JS 모드)"),
         )
     } else {
-        ("", "트래커·광고 차단 전환")
+        ("", tr!("트래커·광고 차단 전환"))
     };
     let ram_label = if sleeping_count > 0 {
         format!(
-            r#"{:.0} MB<span class="hide-narrow"> · {sleeping_count}절전</span>"#,
-            state.working_set_mb
+            r#"{:.0} MB<span class="hide-narrow"> · {}</span>"#,
+            state.working_set_mb,
+            tr!("{n}절전", n = sleeping_count)
         )
     } else {
         format!("{:.0} MB", state.working_set_mb)
     };
     let ram_title = if state.js_webview_count > 0 {
-        "메인 프로세스 메모리 (WebView 프로세스 제외) · 클릭하여 회수"
+        tr!("메인 프로세스 메모리 (WebView 프로세스 제외) · 클릭하여 회수")
     } else {
-        "메모리 즉시 회수"
+        tr!("메모리 즉시 회수")
     };
 
     let (dl_cls, dl_dot) = if state.downloads_in_progress > 0 {
@@ -846,8 +873,10 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     let ai_cls = if state.sidebar_open { "ai-btn on" } else { "ai-btn" };
     let update_btn = if let Some(ver) = state.update_version {
         format!(
-            r#"<div class="pill js" data-action="apply-update" title="새 버전 {ver} 설치 — 설치 파일 내려받아 실행">{dl_svg}<span>업데이트 {ver}</span></div><div class="vsep"></div>"#,
+            r#"<div class="pill js" data-action="apply-update" title="{tip}">{dl_svg}<span>{label}</span></div><div class="vsep"></div>"#,
             dl_svg = svg(Icon::Download, 12),
+            tip = tr!("새 버전 {ver} 설치 — 설치 파일 내려받아 실행", ver = ver),
+            label = tr!("업데이트 {ver}", ver = ver),
         )
     } else {
         String::new()
@@ -856,18 +885,18 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     let _ = write!(
         h,
         r#"{update_btn}<div class="status-cluster">
-    <div class="{engine_cls}" data-action="toggle-js" title="렌더링 엔진 전환 (Clean / JS)">{engine_svg}<span>{engine_label}</span></div>
+    <div class="{engine_cls}" data-action="toggle-js" title="{t_engine}">{engine_svg}<span>{engine_label}</span></div>
     <div class="seg-sep"></div>
     <div class="{shield_cls}"{shield_style} data-action="toggle-filter" title="{shield_title}">{shield_svg}<span>{shield_label}</span></div>
     <div class="seg-sep"></div>
     <div class="seg num" data-action="trim-memory" title="{ram_title}">{cpu_svg}<span>{ram_label}</span></div>
   </div>
   <div class="vsep"></div>
-  <div class="{dl_cls}" data-action="open-downloads" title="다운로드 목록 (Ctrl+J)">{dl_svg}{dl_dot}</div>
-  <div class="ib hide-narrow" data-action="open-find" title="페이지 내 찾기 (Ctrl+F)">{find_svg}</div>
-  <div class="ib" data-action="nav:rust://history" title="방문 기록 (Ctrl+H)">{hist_svg}</div>
-  <div class="ib" data-action="nav:rust://bookmarks" title="북마크 관리자">{bm_svg}</div>
-  <div class="{ai_cls}" data-action="toggle-sidebar" title="AI 어시스턴트 (Ctrl+Shift+I)">{ai_svg}<span class="hide-narrow">AI</span></div>
+  <div class="{dl_cls}" data-action="open-downloads" title="{t_dl}">{dl_svg}{dl_dot}</div>
+  <div class="ib hide-narrow" data-action="open-find" title="{t_find}">{find_svg}</div>
+  <div class="ib" data-action="nav:rust://history" title="{t_hist}">{hist_svg}</div>
+  <div class="ib" data-action="nav:rust://bookmarks" title="{t_bm}">{bm_svg}</div>
+  <div class="{ai_cls}" data-action="toggle-sidebar" title="{t_ai}">{ai_svg}<span class="hide-narrow">AI</span></div>
 </div>"#,
         update_btn = update_btn,
         cpu_svg = svg(Icon::Cpu, 12),
@@ -876,6 +905,12 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         hist_svg = svg(Icon::History, 14),
         bm_svg = svg(Icon::Bookmark, 14),
         ai_svg = svg(Icon::Sparkles, 14),
+        t_engine = tr!("렌더링 엔진 전환 (Clean / JS)"),
+        t_dl = tr!("다운로드 목록 (Ctrl+J)"),
+        t_find = tr!("페이지 내 찾기 (Ctrl+F)"),
+        t_hist = tr!("방문 기록 (Ctrl+H)"),
+        t_bm = tr!("북마크 관리자"),
+        t_ai = tr!("AI 어시스턴트 (Ctrl+Shift+I)"),
     );
 
     if active.is_loading {
@@ -923,8 +958,10 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
             }
         }
         if rendered == 0 {
-            h.push_str(
-                r#"<span class="bm-empty">북마크를 추가하려면 주소창의 ☆를 누르세요 · Ctrl+Shift+B 숨기기</span>"#,
+            let _ = write!(
+                h,
+                r#"<span class="bm-empty">{}</span>"#,
+                tr!("북마크를 추가하려면 주소창의 ☆를 누르세요 · Ctrl+Shift+B 숨기기")
             );
         }
         h.push_str(r#"</div><div class="bm-right">"#);
@@ -944,18 +981,20 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
             };
             let _ = write!(
                 h,
-                r#"<div class="{other_cls}" data-action="bm-popup:other" data-bm-folder="other"><span class="fico">{folder_svg}</span><span>기타 북마크</span></div>"#
+                r#"<div class="{other_cls}" data-action="bm-popup:other" data-bm-folder="other"><span class="fico">{folder_svg}</span><span>{}</span></div>"#,
+                tr!("기타 북마크")
             );
         }
         let _ = write!(
             h,
-            r#"<div class="chip muted" data-action="toggle-bm-bar" title="북마크 바 숨기기 (Ctrl+Shift+B)">{}</div></div></div>"#,
+            r#"<div class="chip muted" data-action="toggle-bm-bar" title="{}">{}</div></div></div>"#,
+            tr!("북마크 바 숨기기 (Ctrl+Shift+B)"),
             svg(Icon::PanelTop, 12),
         );
     }
 
     h.push_str("</div></body></html>");
-    h
+    crate::i18n::localize(&h)
 }
 
 pub(super) fn push_url_chip(h: &mut String, item: &BookmarkItem, src_spec: &str) {
@@ -978,7 +1017,7 @@ pub fn render_link_preview_html(url: &str) -> String {
     } else {
         ("lp-ico", svg(Icon::ExternalLink, 12))
     };
-    format!(
+    let h = format!(
         r#"<!DOCTYPE html><html><head><meta charset="utf-8"><style>{THEME_CSS}
 html, body {{ width: 100%; height: 100%; overflow: hidden; background: transparent; padding: 4px 6px; }}
 .pill {{
@@ -995,11 +1034,12 @@ html, body {{ width: 100%; height: 100%; overflow: hidden; background: transpare
 </style></head><body><div class="pill"><span class="{ico_cls}">{ico}</span><span class="url">{u}</span><span class="hint">{hint}</span></div></body></html>"#,
         u = html_escape(&truncate_chars(url, 72)),
         hint = if cfg!(target_os = "macos") {
-            "⌘+클릭 새 탭"
+            tr!("⌘+클릭 새 탭")
         } else {
-            "Ctrl+클릭 새 탭"
+            tr!("Ctrl+클릭 새 탭")
         },
-    )
+    );
+    crate::i18n::localize(&h)
 }
 
 pub(super) fn strip_url_scheme(url: &str) -> &str {
@@ -1010,18 +1050,18 @@ pub(super) fn strip_url_scheme(url: &str) -> &str {
 
 pub(super) fn format_relative_time(ts: u64) -> String {
     if ts == 0 {
-        return "이전".to_string();
+        return tr!("이전").to_string();
     }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let diff = now.saturating_sub(ts);
     if diff < 60 {
-        "방금 전".to_string()
+        tr!("방금 전").to_string()
     } else if diff < 3600 {
-        format!("{}분 전", diff / 60)
+        tr!("{n}분 전", n = diff / 60)
     } else if diff < 86_400 {
-        format!("{}시간 전", diff / 3600)
+        tr!("{n}시간 전", n = diff / 3600)
     } else {
-        format!("{}일 전", diff / 86_400)
+        tr!("{n}일 전", n = diff / 86_400)
     }
 }
 

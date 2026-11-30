@@ -47,7 +47,7 @@ pub(super) fn flush_code_block(
     };
     code_lang.clear();
     out.push_str(&format!(
-        r#"<div class="chat-code"><div class="chat-code-hdr"><span>{lang_lbl}</span><span class="chat-copy" data-action="chat-copy-code:{idx}">복사</span></div><pre><code>{escaped_code}</code></pre></div>"#
+        r#"<div class="chat-code"><div class="chat-code-hdr"><span>{lang_lbl}</span><span class="chat-copy" data-action="chat-copy-code:{idx}">⟦복사⟧</span></div><pre><code>{escaped_code}</code></pre></div>"#
     ));
 }
 

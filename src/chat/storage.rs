@@ -424,7 +424,7 @@ impl ChatHistory {
             .find(|m| m.role == ChatRole::User)
             .map(|m| m.text.split_whitespace().collect::<Vec<_>>().join(" "))
             .map(|t| t.chars().take(48).collect::<String>())
-            .unwrap_or_else(|| "새 대화".to_string());
+            .unwrap_or_else(|| tr!("새 대화").to_string());
         self.sessions.retain(|s| s.id != id);
         self.sessions.insert(
             0,

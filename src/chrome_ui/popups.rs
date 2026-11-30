@@ -92,14 +92,14 @@ pub fn render_bookmark_popup_html(
         }
     }
     if nodes.is_empty() {
-        h.push_str(r#"<div class="empty">비어 있는 폴더입니다.</div>"#);
+        h.push_str(r#"<div class="empty">⟦비어 있는 폴더입니다.⟧</div>"#);
     }
     let _ = write!(
         h,
-        r#"</div><div class="ftr" data-action="popup-manager"><span>북마크 관리자 열기</span>{}</div></div></body></html>"#,
+        r#"</div><div class="ftr" data-action="popup-manager"><span>⟦북마크 관리자 열기⟧</span>{}</div></div></body></html>"#,
         svg(Icon::ExternalLink, 12),
     );
-    h
+    crate::i18n::localize(&h)
 }
 
 /// Address-bar suggestion dropdown height: 38px rows + padding + 30px footer hint.
@@ -155,16 +155,16 @@ pub fn render_suggest_popup_html(rows: &[Suggestion], selected: usize, query: &s
             SuggestKind::Typed if row.url.starts_with("https://www.google.com/search?") => (
                 format!(r#"<span class="sico">{}</span>"#, svg(Icon::Search, 14)),
                 html_escape(&truncate_chars(&row.title, 56)),
-                "Google에서 검색".to_string(),
+                tr!("Google에서 검색").to_string(),
                 "badge",
-                "검색",
+                tr!("검색"),
             ),
             SuggestKind::Typed => (
                 format!(r#"<span class="sico">{}</span>"#, svg(Icon::ArrowRight, 14)),
                 html_escape(&truncate_chars(&row.url, 64)),
-                "직접 이동".to_string(),
+                tr!("직접 이동").to_string(),
                 "badge",
-                "이동",
+                tr!("이동"),
             ),
             SuggestKind::OpenTab => {
                 let title = if row.title.trim().is_empty() {
@@ -177,7 +177,7 @@ pub fn render_suggest_popup_html(rows: &[Suggestion], selected: usize, query: &s
                     highlight_escaped(&truncate_chars(title, 46), query),
                     highlight_escaped(&truncate_chars(strip_url_scheme(&row.url), 64), query),
                     "badge tab",
-                    "열린 탭",
+                    tr!("열린 탭"),
                 )
             }
             SuggestKind::Bookmark => {
@@ -191,7 +191,7 @@ pub fn render_suggest_popup_html(rows: &[Suggestion], selected: usize, query: &s
                     highlight_escaped(&truncate_chars(title, 46), query),
                     highlight_escaped(&truncate_chars(strip_url_scheme(&row.url), 64), query),
                     "badge bm",
-                    "북마크",
+                    tr!("북마크"),
                 )
             }
             SuggestKind::History => {
@@ -205,7 +205,7 @@ pub fn render_suggest_popup_html(rows: &[Suggestion], selected: usize, query: &s
                     highlight_escaped(&truncate_chars(title, 46), query),
                     highlight_escaped(&truncate_chars(strip_url_scheme(&row.url), 64), query),
                     "badge",
-                    "방문 기록",
+                    tr!("방문 기록"),
                 )
             }
         };
@@ -216,9 +216,9 @@ pub fn render_suggest_popup_html(rows: &[Suggestion], selected: usize, query: &s
         );
     }
     h.push_str(
-        r#"</div><div class="ftr"><span><kbd>↑</kbd> <kbd>↓</kbd> 탐색 · <kbd>Enter</kbd> 열기 · <kbd>Alt+Enter</kbd> 새 탭</span><span><kbd>Esc</kbd> 닫기</span></div></div></body></html>"#,
+        r#"</div><div class="ftr"><span><kbd>↑</kbd> <kbd>↓</kbd> ⟦탐색 ·⟧ <kbd>Enter</kbd> ⟦열기 ·⟧ <kbd>Alt+Enter</kbd> ⟦새 탭⟧</span><span><kbd>Esc</kbd> ⟦닫기⟧</span></div></div></body></html>"#,
     );
-    h
+    crate::i18n::localize(&h)
 }
 
 // ── Command Palette (`Ctrl+K`) ──
@@ -301,19 +301,19 @@ pub fn render_command_palette_shell_html(query: &str, list_html: &str) -> String
     let _ = write!(
         h,
         r#"</style></head><body><div class="shell">
-<div class="search-row"><span class="search-ico">{search}</span><input id="palette-input" type="text" value="{q}" placeholder="열린 탭, 명령, 북마크, 방문 기록 검색..." /><kbd>Esc</kbd></div>
+<div class="search-row"><span class="search-ico">{search}</span><input id="palette-input" type="text" value="{q}" placeholder="⟦열린 탭, 명령, 북마크, 방문 기록 검색...⟧" /><kbd>Esc</kbd></div>
 <div id="palette-list" class="list">{list_html}</div>
-<div class="ftr"><span><kbd>↑</kbd> <kbd>↓</kbd> 이동 · <kbd>Enter</kbd> 실행</span><span>명령 팔레트</span></div>
+<div class="ftr"><span><kbd>↑</kbd> <kbd>↓</kbd> ⟦이동 ·⟧ <kbd>Enter</kbd> ⟦실행⟧</span><span>⟦명령 팔레트⟧</span></div>
 </div></body></html>"#,
         search = svg(Icon::Command, 16),
         q = html_escape(query),
     );
-    h
+    crate::i18n::localize(&h)
 }
 
 pub fn render_command_palette_list_html(items: &[PaletteEntry], selected: usize, query: &str) -> String {
     if items.is_empty() {
-        return r#"<div class="empty">일치하는 탭, 명령 또는 북마크가 없습니다.</div>"#.to_string();
+        return crate::i18n::localize(r#"<div class="empty">⟦일치하는 탭, 명령 또는 북마크가 없습니다.⟧</div>"#);
     }
     let mut h = String::with_capacity(items.len() * 320);
     let mut last_cat = "";
@@ -348,7 +348,7 @@ pub fn render_command_palette_list_html(items: &[PaletteEntry], selected: usize,
             sub = html_escape(&truncate_chars(&item.subtitle, 44)),
         );
     }
-    h
+    crate::i18n::localize(&h)
 }
 
 // ── Find in Page Bar (`Ctrl+F`) ──
@@ -389,7 +389,7 @@ pub fn render_find_bar_html(query: &str, count_label: &str, no_match: bool) -> S
         h,
         r#"</style></head><body><div class="find-shell">
 <span class="find-ico">{search}</span>
-<input id="find-input" type="text" value="{q}" placeholder="페이지 내 찾기..." />
+<input id="find-input" type="text" value="{q}" placeholder="⟦페이지 내 찾기...⟧" />
 <span id="find-count" class="{cnt_cls}">{cnt}</span>
 <div class="fbtn" data-action="find-prev">{up}</div>
 <div class="fbtn" data-action="find-next">{down}</div>
@@ -402,7 +402,7 @@ pub fn render_find_bar_html(query: &str, count_label: &str, no_match: bool) -> S
         down = svg(Icon::ChevronDown, 14),
         close = svg(Icon::Close, 13),
     );
-    h
+    crate::i18n::localize(&h)
 }
 
 // ── Downloads Popup (`Ctrl+J` / Toolbar Download Button) ──
@@ -515,7 +515,7 @@ pub fn render_downloads_popup_html(items: &[DownloadItem]) -> String {
         String::new()
     } else {
         format!(
-            r#"<div class="dl-hbtn" data-action="dl-clear">{}<span>지우기</span></div>"#,
+            r#"<div class="dl-hbtn" data-action="dl-clear">{}<span>⟦지우기⟧</span></div>"#,
             svg(Icon::Trash, 12)
         )
     };
@@ -523,7 +523,7 @@ pub fn render_downloads_popup_html(items: &[DownloadItem]) -> String {
         h,
         r#"</style></head><body><div class="dl-shell">
 <div class="dl-hdr">
-  <div class="dl-title"><span class="dl-title-ico">{dl_ico}</span><span>다운로드{count_badge}</span></div>
+  <div class="dl-title"><span class="dl-title-ico">{dl_ico}</span><span>⟦다운로드⟧{count_badge}</span></div>
   <div class="dl-hdr-acts">{clear_btn}<div class="dl-hbtn" data-action="dl-close">{close_ico}</div></div>
 </div>
 <div class="dl-list">"#,
@@ -533,7 +533,7 @@ pub fn render_downloads_popup_html(items: &[DownloadItem]) -> String {
     if items.is_empty() {
         let _ = write!(
             h,
-            r#"<div class="dl-empty"><div class="dl-empty-ico">{}</div><div>최근 다운로드한 파일이 없습니다.</div><div class="dl-empty-sub">파일을 다운로드하면 상태와 저장 위치가 여기에 표시됩니다.</div></div>"#,
+            r#"<div class="dl-empty"><div class="dl-empty-ico">{}</div><div>⟦최근 다운로드한 파일이 없습니다.⟧</div><div class="dl-empty-sub">⟦파일을 다운로드하면 상태와 저장 위치가 여기에 표시됩니다.⟧</div></div>"#,
             svg(Icon::Download, 18),
         );
     } else {
@@ -547,9 +547,9 @@ pub fn render_downloads_popup_html(items: &[DownloadItem]) -> String {
                     svg(Icon::Download, 15),
                     "dl-meta",
                     if host.is_empty() {
-                        "다운로드 중…".to_string()
+                        tr!("다운로드 중…").to_string()
                     } else {
-                        format!("다운로드 중… · {host}")
+                        tr!("다운로드 중… · {host}", host = host)
                     },
                 ),
                 DownloadStatus::Completed => {
@@ -561,7 +561,7 @@ pub fn render_downloads_popup_html(items: &[DownloadItem]) -> String {
                         "dl-ico done",
                         svg(Icon::Check, 15),
                         "dl-meta done num",
-                        format!("완료{sz} · {ago}"),
+                        tr!("완료{sz} · {ago}", sz = sz, ago = ago),
                     )
                 }
                 DownloadStatus::Failed => (
@@ -569,9 +569,9 @@ pub fn render_downloads_popup_html(items: &[DownloadItem]) -> String {
                     svg(Icon::AlertTriangle, 15),
                     "dl-meta fail",
                     if host.is_empty() {
-                        format!("저장 실패 · {ago}")
+                        tr!("저장 실패 · {ago}", ago = ago)
                     } else {
-                        format!("저장 실패 · {host}")
+                        tr!("저장 실패 · {host}", host = host)
                     },
                 ),
                 DownloadStatus::Blocked => (
@@ -579,15 +579,15 @@ pub fn render_downloads_popup_html(items: &[DownloadItem]) -> String {
                     svg(Icon::ShieldCheck, 15),
                     "dl-meta block",
                     if host.is_empty() {
-                        "보안상 차단됨 (실행 파일)".to_string()
+                        tr!("보안상 차단됨 (실행 파일)").to_string()
                     } else {
-                        format!("보안상 차단됨 (실행 파일) · {host}")
+                        tr!("보안상 차단됨 (실행 파일) · {host}", host = host)
                     },
                 ),
             };
             let acts = if item.status == DownloadStatus::Completed && item.path.is_some() {
                 format!(
-                    r#"<div class="dl-acts"><div class="dl-abtn" data-action="dl-open:{}">열기</div><div class="dl-abtn icon" data-action="dl-reveal:{}" title="폴더에서 보기">{folder_ico}</div></div>"#,
+                    r#"<div class="dl-acts"><div class="dl-abtn" data-action="dl-open:{}">⟦열기⟧</div><div class="dl-abtn icon" data-action="dl-reveal:{}" title="⟦폴더에서 보기⟧">{folder_ico}</div></div>"#,
                     item.id, item.id
                 )
             } else {
@@ -605,11 +605,11 @@ pub fn render_downloads_popup_html(items: &[DownloadItem]) -> String {
         h,
         r#"</div>
 <div class="dl-ftr">
-  <div class="dl-flink" data-action="dl-folder">{folder}<span>다운로드 폴더 열기</span></div>
+  <div class="dl-flink" data-action="dl-folder">{folder}<span>⟦다운로드 폴더 열기⟧</span></div>
   <span><kbd>Ctrl+J</kbd></span>
 </div>
 </div></body></html>"#,
         folder = svg(Icon::Folder, 13),
     );
-    h
+    crate::i18n::localize(&h)
 }

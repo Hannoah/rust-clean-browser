@@ -31,7 +31,7 @@ pub fn load_file(path: &Path) -> Result<Attachment, String> {
         .unwrap_or_default();
     let size = std::fs::metadata(path).map_err(|e| format!("{name}: {e}"))?.len();
     if size > MAX_FILE_BYTES {
-        return Err(format!("{name}: 20MB보다 큰 파일은 첨부할 수 없습니다"));
+        return Err(tr!("{name}: 20MB보다 큰 파일은 첨부할 수 없습니다", name = name));
     }
     let bytes = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
     load_bytes(&name, bytes)
@@ -41,27 +41,34 @@ pub fn load_file(path: &Path) -> Result<Attachment, String> {
 pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Attachment, String> {
     let name = clean_name(name);
     if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(format!("{name}: 20MB보다 큰 파일은 첨부할 수 없습니다"));
+        return Err(tr!("{name}: 20MB보다 큰 파일은 첨부할 수 없습니다", name = name));
     }
     let ext = Path::new(&name)
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
     let kind = if IMAGE_EXTS.contains(&ext.as_str()) {
-        let img = image::load_from_memory(&bytes).map_err(|e| format!("{name}: 이미지를 읽을 수 없습니다 ({e})"))?;
+        let img = image::load_from_memory(&bytes)
+            .map_err(|e| tr!("{name}: 이미지를 읽을 수 없습니다 ({e})", name = name, e = e))?;
         AttachKind::Image(to_png_b64(img)?)
     } else if ext == "pdf" {
         let text = crate::pdfjs::extract_pdf_text(&bytes, MAX_TEXT_CHARS).map_err(|e| format!("{name}: {e}"))?;
         if text.trim().is_empty() {
-            return Err(format!("{name}: 글자가 없는 PDF입니다(스캔본은 이미지로 첨부하세요)"));
+            return Err(tr!(
+                "{name}: 글자가 없는 PDF입니다(스캔본은 이미지로 첨부하세요)",
+                name = name
+            ));
         }
         AttachKind::Text(text)
     } else {
         // Anything that decodes as text (code, csv, json, md, logs…); binaries are refused.
-        let text =
-            String::from_utf8(bytes).map_err(|_| format!("{name}: 지원하지 않는 형식입니다(텍스트·PDF·이미지만)"))?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| tr!("{name}: 지원하지 않는 형식입니다(텍스트·PDF·이미지만)", name = name))?;
         if text.contains('\0') {
-            return Err(format!("{name}: 지원하지 않는 형식입니다(텍스트·PDF·이미지만)"));
+            return Err(tr!(
+                "{name}: 지원하지 않는 형식입니다(텍스트·PDF·이미지만)",
+                name = name
+            ));
         }
         AttachKind::Text(cap(&text))
     };
@@ -70,9 +77,9 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Attachment, String> {
 
 /// A pasted clipboard image (RGBA).
 pub fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Result<Attachment, String> {
-    let img = image::RgbaImage::from_raw(width, height, rgba).ok_or("클립보드 이미지 형식 오류")?;
+    let img = image::RgbaImage::from_raw(width, height, rgba).ok_or(tr!("클립보드 이미지 형식 오류"))?;
     Ok(Attachment {
-        name: "붙여넣은 이미지.png".into(),
+        name: tr!("붙여넣은 이미지.png").into(),
         kind: AttachKind::Image(to_png_b64(image::DynamicImage::ImageRgba8(img))?),
     })
 }
@@ -85,13 +92,13 @@ fn to_png_b64(img: image::DynamicImage) -> Result<String, String> {
     };
     let mut png = Vec::new();
     img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .map_err(|e| format!("PNG 변환 실패: {e}"))?;
+        .map_err(|e| tr!("PNG 변환 실패: {e}", e = e))?;
     Ok(crate::screenshot::base64(&png))
 }
 
 fn cap(text: &str) -> String {
     match text.char_indices().nth(MAX_TEXT_CHARS) {
-        Some((i, _)) => format!("{}\n…(이후 생략)", &text[..i]),
+        Some((i, _)) => format!("{}\n…({})", &text[..i], tr!("이후 생략")),
         None => text.to_string(),
     }
 }
@@ -103,7 +110,7 @@ fn clean_name(name: &str) -> String {
         .filter(|c| !matches!(c, '"' | '<' | '>' | '\r' | '\n'))
         .take(80)
         .collect();
-    if n.trim().is_empty() { "파일".into() } else { n }
+    if n.trim().is_empty() { tr!("파일").into() } else { n }
 }
 
 const MARK: &str = "\n\n<attached_";

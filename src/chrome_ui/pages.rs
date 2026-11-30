@@ -30,6 +30,9 @@ body { background: var(--surface-2); padding: 72px 24px; }
 .wbtn.primary:hover { opacity: 0.88; }
 .wskip { margin-top: 4px; font-size: 12px; color: var(--text-3); }
 .wskip a { color: var(--text-2); }
+.wlang { font-size: 12px; color: var(--text-3); }
+.wlang a { color: var(--text-2); text-decoration: none; }
+.wlang a.on { color: var(--text); font-weight: 600; }
 "#;
 
 /// First-run welcome (`rust://welcome`): offers importing bookmarks from the
@@ -39,27 +42,47 @@ pub fn render_welcome_page(sources: &[String], dark_mode: bool) -> String {
     for (i, label) in sources.iter().enumerate() {
         let _ = write!(
             buttons,
-            r#"<a class="wbtn primary" href="rust://welcome?import={i}">{ico}<span>{lbl} 북마크 가져오기</span></a>"#,
+            r#"<a class="wbtn primary" href="rust://welcome?import={i}">{ico}<span>{lbl}</span></a>"#,
             ico = svg(Icon::Bookmark, 14),
-            lbl = html_escape(&truncate_chars(label, 40)),
+            lbl = tr!(
+                "{label} 북마크 가져오기",
+                label = html_escape(&truncate_chars(label, 40))
+            ),
         );
     }
     let mut h = String::with_capacity(4096);
-    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>환영합니다</title><style>");
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>⟦환영합니다⟧</title><style>");
     h.push_str(THEME_CSS);
     h.push_str(WELCOME_CSS);
     let _ = write!(
         h,
         r#"</style></head><body><div class="wcard">
   <div class="wemblem">{emblem}</div>
-  <h1>빠르고 가벼운 브라우저에 오신 것을 환영합니다</h1>
-  <p>다른 브라우저의 북마크를 가져올까요? 지금 하지 않아도 나중에<br/>명령 팔레트에서 “Chrome 북마크 다시 동기화”로 가져올 수 있습니다.</p>
+  <h1>⟦빠르고 가벼운 브라우저에 오신 것을 환영합니다⟧</h1>
+  <p>⟦다른 브라우저의 북마크를 가져올까요? 지금 하지 않아도 나중에⟧<br/>⟦명령 팔레트에서 “Chrome 북마크 다시 동기화”로 가져올 수 있습니다.⟧</p>
   <div class="wsrcs">{buttons}</div>
-  <div class="wskip"><a href="rust://welcome?skip=1">건너뛰고 시작하기 →</a></div>
+  <div class="wlang">{langs}</div>
+  <div class="wskip"><a href="rust://welcome?skip=1">⟦건너뛰고 시작하기 →⟧</a></div>
 </div></body></html>"#,
         emblem = brand_emblem_svg(dark_mode),
+        langs = crate::i18n::Lang::ALL
+            .iter()
+            .map(|l| {
+                let cls = if *l == crate::i18n::current() {
+                    " class=\"on\""
+                } else {
+                    ""
+                };
+                format!(
+                    r#"<a{cls} href="rust://welcome?lang={}">{}</a>"#,
+                    l.code(),
+                    l.native_name()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" · "),
     );
-    h
+    crate::i18n::localize(&h)
 }
 
 // ── Built-in Page: Home Bento Dashboard (`rust://home`) ──
@@ -234,7 +257,7 @@ pub fn render_home_page(
     let recent_items = history.recent(5);
     let mut recent_html = String::new();
     if recent_items.is_empty() {
-        recent_html.push_str(r#"<div class="hempty">최근 방문한 페이지가 여기에 표시됩니다.</div>"#);
+        recent_html.push_str(r#"<div class="hempty">⟦최근 방문한 페이지가 여기에 표시됩니다.⟧</div>"#);
     } else {
         for item in &recent_items {
             let label = if item.title.trim().is_empty() {
@@ -257,13 +280,13 @@ pub fn render_home_page(
     let mem_pct = ((working_set_mb / 450.0) * 100.0).clamp(4.0, 100.0);
     let cmd_k = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" };
     let health_tag = if degraded_count > 0 {
-        format!(r#"<span class="status-tag warn num">불완전 로드 {degraded_count}</span>"#)
+        format!(r#"<span class="status-tag warn num">⟦불완전 로드⟧ {degraded_count}</span>"#)
     } else {
-        r#"<span class="status-tag">정상</span>"#.to_string()
+        r#"<span class="status-tag">⟦정상⟧</span>"#.to_string()
     };
 
     let mut h = String::with_capacity(14 * 1024);
-    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>새 탭</title><style>");
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>⟦새 탭⟧</title><style>");
     h.push_str(THEME_CSS);
     h.push_str(HOME_CSS);
     let _ = write!(
@@ -271,52 +294,52 @@ pub fn render_home_page(
         r#"</style></head><body><div class="wrap">
 <div class="hero">
   <div class="hero-brand">{emblem}<div class="brand-name">Rust <span>Clean</span></div></div>
-  <div class="hero-sub"><span class="hero-dot"></span><span class="num">Zero-JS · {working_set_mb:.0} MB 사용 중</span></div>
+  <div class="hero-sub"><span class="hero-dot"></span><span class="num">Zero-JS · {working_set_mb:.0} MB ⟦사용 중⟧</span></div>
 </div>
 <div class="search-wrap">
   <span class="search-ico">{search_ico}</span>
-  <input id="home-search" type="text" placeholder="Google 검색 또는 웹 주소 입력" />
+  <input id="home-search" type="text" placeholder="⟦Google 검색 또는 웹 주소 입력⟧" />
   <div class="search-kbds"><kbd>Enter</kbd></div>
 </div>
-<div class="hint">주소창 <kbd>Ctrl+L</kbd> · 명령 팔레트 <kbd>{cmd_k}</kbd> · 페이지 내 찾기 <kbd>Ctrl+F</kbd></div>
+<div class="hint">⟦주소창⟧ <kbd>Ctrl+L</kbd> ⟦· 명령 팔레트⟧ <kbd>{cmd_k}</kbd> ⟦· 페이지 내 찾기⟧ <kbd>Ctrl+F</kbd></div>
 
 <div class="section-hdr">
-  <span class="section-t">빠른 실행</span>
-  <a class="section-link" href="rust://bookmarks">북마크 관리 →</a>
+  <span class="section-t">⟦빠른 실행⟧</span>
+  <a class="section-link" href="rust://bookmarks">⟦북마크 관리 →⟧</a>
 </div>
 <div class="dial-grid">{tiles}</div>
 
 <div class="bento">
   <div class="bcard">
     <div class="bcard-hdr">
-      <div class="bcard-title"><span class="bcard-ico">{cpu_ico}</span><span>메모리 및 프라이버시</span></div>
-      <div class="bcard-meta">{health_tag}<span class="section-t num">북마크 {bm_count}</span></div>
+      <div class="bcard-title"><span class="bcard-ico">{cpu_ico}</span><span>⟦메모리 및 프라이버시⟧</span></div>
+      <div class="bcard-meta">{health_tag}<span class="section-t num">⟦북마크⟧ {bm_count}</span></div>
     </div>
     <div class="stat-grid">
-      <div class="stat-box"><div class="stat-k">현재 메모리</div><div class="stat-v green num">{working_set_mb:.0} MB</div></div>
-      <div class="stat-box"><div class="stat-k">절전 / 전체 탭</div><div class="stat-v num">{unloaded_count} / {tab_count}</div></div>
-      <div class="stat-box"><div class="stat-k">차단된 트래커</div><div class="stat-v num">{blocked_count}</div></div>
-      <div class="stat-box"><div class="stat-k">방문 기록</div><div class="stat-v num">{hist_count}</div></div>
+      <div class="stat-box"><div class="stat-k">⟦현재 메모리⟧</div><div class="stat-v green num">{working_set_mb:.0} MB</div></div>
+      <div class="stat-box"><div class="stat-k">⟦절전 / 전체 탭⟧</div><div class="stat-v num">{unloaded_count} / {tab_count}</div></div>
+      <div class="stat-box"><div class="stat-k">⟦차단된 트래커⟧</div><div class="stat-v num">{blocked_count}</div></div>
+      <div class="stat-box"><div class="stat-k">⟦방문 기록⟧</div><div class="stat-v num">{hist_count}</div></div>
     </div>
     <div class="mem-meter">
-      <div class="mem-top"><span>일반 브라우저(450 MB) 대비</span><span class="num">{working_set_mb:.0} MB 사용 중</span></div>
+      <div class="mem-top"><span>⟦일반 브라우저(450 MB) 대비⟧</span><span class="num">{working_set_mb:.0} MB ⟦사용 중⟧</span></div>
       <div class="mem-track"><div class="mem-fill" style="width:{mem_pct:.0}%"></div></div>
     </div>
   </div>
   <div class="bcard">
     <div class="bcard-hdr">
-      <div class="bcard-title"><span class="bcard-ico">{hist_ico}</span><span>최근 방문 기록</span></div>
-      <a class="section-link" href="rust://history">전체 보기 →</a>
+      <div class="bcard-title"><span class="bcard-ico">{hist_ico}</span><span>⟦최근 방문 기록⟧</span></div>
+      <a class="section-link" href="rust://history">⟦전체 보기 →⟧</a>
     </div>
     <div class="hist-list">{recent_html}</div>
   </div>
 </div>
 
 <div class="keys">
-  <span class="key-item"><kbd>{mod_k}T</kbd> 새 탭</span>
-  <span class="key-item"><kbd>{mod_k}K</kbd> 명령 팔레트</span>
-  <span class="key-item"><kbd>{mod_k}F</kbd> 찾기</span>
-  <span class="key-item"><kbd>{alt_k}R</kbd> 리더 모드</span>
+  <span class="key-item"><kbd>{mod_k}T</kbd> ⟦새 탭⟧</span>
+  <span class="key-item"><kbd>{mod_k}K</kbd> ⟦명령 팔레트⟧</span>
+  <span class="key-item"><kbd>{mod_k}F</kbd> ⟦찾기⟧</span>
+  <span class="key-item"><kbd>{alt_k}R</kbd> ⟦리더 모드⟧</span>
   <span class="key-item"><kbd>{mod_k}Shift+I</kbd> AI</span>
 </div>
 </div></body></html>"#,
@@ -329,7 +352,7 @@ pub fn render_home_page(
         bm_count = bookmarks.total_count(),
         hist_count = history.len(),
     );
-    h
+    crate::i18n::localize(&h)
 }
 
 // ── Built-in Page: Bookmark Manager (`rust://bookmarks`) ──
@@ -445,13 +468,13 @@ pub fn render_bookmarks_page(bookmarks: &BookmarkStore, current_url: &str, drop_
     let star_svg = svg(Icon::StarOutline, 14);
     let _ = write!(
         side,
-        r#"<a class="{}" data-bm-folder="custom" href="rust://bookmarks?folder=custom"><span class="sb-l"><span class="ico-f">{star_svg}</span><span>이 브라우저에서 추가</span></span><span class="sb-n num">{}</span></a>"#,
+        r#"<a class="{}" data-bm-folder="custom" href="rust://bookmarks?folder=custom"><span class="sb-l"><span class="ico-f">{star_svg}</span><span>⟦이 브라우저에서 추가⟧</span></span><span class="sb-n num">{}</span></a>"#,
         sb_cls("custom"),
         bookmarks.custom.len(),
     );
     let _ = write!(
         side,
-        r#"<a class="{}" data-bm-folder="bar" href="rust://bookmarks?folder=bar"><span class="sb-l"><span class="ico-f">{folder_svg}</span><span>북마크바</span></span><span class="sb-n num">{}</span></a>"#,
+        r#"<a class="{}" data-bm-folder="bar" href="rust://bookmarks?folder=bar"><span class="sb-l"><span class="ico-f">{folder_svg}</span><span>⟦북마크바⟧</span></span><span class="sb-n num">{}</span></a>"#,
         sb_cls("bar"),
         count_urls(&bookmarks.bar),
     );
@@ -459,7 +482,7 @@ pub fn render_bookmarks_page(bookmarks: &BookmarkStore, current_url: &str, drop_
     if !bookmarks.other.is_empty() {
         let _ = write!(
             side,
-            r#"<a class="{}" data-bm-folder="other" href="rust://bookmarks?folder=other"><span class="sb-l"><span class="ico-f">{folder_svg}</span><span>기타 북마크</span></span><span class="sb-n num">{}</span></a>"#,
+            r#"<a class="{}" data-bm-folder="other" href="rust://bookmarks?folder=other"><span class="sb-l"><span class="ico-f">{folder_svg}</span><span>⟦기타 북마크⟧</span></span><span class="sb-n num">{}</span></a>"#,
             sb_cls("other"),
             count_urls(&bookmarks.other),
         );
@@ -474,13 +497,13 @@ pub fn render_bookmarks_page(bookmarks: &BookmarkStore, current_url: &str, drop_
             let src = format!("url:{}", item.url);
             append_manager_url_row(&mut rows, item, &src);
         }
-        format!("검색: \"{q}\" ({}개)", matches.len())
+        tr!("검색: \"{q}\" ({n}개)", q = q, n = matches.len())
     } else {
         let (kind, path) = parse_folder_spec(&active_key);
         let canon_key = canonical_folder_key(kind, &path);
         let (title, nodes) = bookmarks
             .resolve_folder(kind, &path)
-            .unwrap_or_else(|| ("북마크바".to_string(), (&bookmarks.bar[..]).into()));
+            .unwrap_or_else(|| (tr!("북마크바").to_string(), (&bookmarks.bar[..]).into()));
         for (i, node) in nodes.iter().enumerate() {
             match node {
                 BookmarkNode::Folder(f) => {
@@ -508,7 +531,7 @@ pub fn render_bookmarks_page(bookmarks: &BookmarkStore, current_url: &str, drop_
 
     let mut body = String::new();
     if folders.is_empty() && rows.is_empty() {
-        body.push_str(r#"<div class="empty">표시할 북마크가 없습니다.</div>"#);
+        body.push_str(r#"<div class="empty">⟦표시할 북마크가 없습니다.⟧</div>"#);
     } else {
         if !folders.is_empty() {
             let _ = write!(body, r#"<div class="folders">{folders}</div>"#);
@@ -519,14 +542,14 @@ pub fn render_bookmarks_page(bookmarks: &BookmarkStore, current_url: &str, drop_
     }
 
     let mut h = String::with_capacity(10 * 1024 + side.len() + body.len());
-    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>북마크</title><style>");
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>⟦북마크⟧</title><style>");
     h.push_str(THEME_CSS);
     h.push_str(BOOKMARKS_CSS);
     let _ = write!(
         h,
         r#"</style></head><body>
-<div class="top"><div class="brand"><span class="brand-ico">{bm_ico}</span><span class="num">북마크 ({total})</span></div>
-<div class="search"><input id="bm-search" type="text" value="{search_val}" placeholder="북마크 제목 또는 URL 검색 (Enter)" /><a class="btn" href="rust://bookmarks">전체</a><a class="btn" href="rust://bookmarks?sync=1">{sync_ico}<span>Chrome 동기화</span></a></div></div>
+<div class="top"><div class="brand"><span class="brand-ico">{bm_ico}</span><span class="num">⟦북마크⟧ ({total})</span></div>
+<div class="search"><input id="bm-search" type="text" value="{search_val}" placeholder="⟦북마크 제목 또는 URL 검색 (Enter)⟧" /><a class="btn" href="rust://bookmarks">⟦전체⟧</a><a class="btn" href="rust://bookmarks?sync=1">{sync_ico}<span>⟦Chrome 동기화⟧</span></a></div></div>
 <div class="layout"><div class="side">{side}</div><div class="main"><h2 class="ptitle">{heading}</h2>{body}</div></div>
 </body></html>"#,
         bm_ico = svg(Icon::Bookmark, 18),
@@ -535,7 +558,7 @@ pub fn render_bookmarks_page(bookmarks: &BookmarkStore, current_url: &str, drop_
         search_val = html_escape(query.as_deref().unwrap_or("")),
         heading = html_escape(&heading),
     );
-    h
+    crate::i18n::localize(&h)
 }
 
 pub(super) fn render_sidebar_folders(
@@ -634,10 +657,10 @@ pub fn render_history_page(history: &History, current_url: &str) -> String {
     let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
 
     let mut groups: [(&'static str, Vec<&HistoryItem>); 4] = [
-        ("오늘", Vec::new()),
-        ("어제", Vec::new()),
-        ("이번 주", Vec::new()),
-        ("이전 기록", Vec::new()),
+        (tr!("오늘"), Vec::new()),
+        (tr!("어제"), Vec::new()),
+        (tr!("이번 주"), Vec::new()),
+        (tr!("이전 기록"), Vec::new()),
     ];
     for item in &items {
         let age = now_secs.saturating_sub(item.last);
@@ -669,7 +692,7 @@ pub fn render_history_page(history: &History, current_url: &str) -> String {
             let del_q: String = url::form_urlencoded::byte_serialize(item.url.as_bytes()).collect();
             let _ = write!(
                 body,
-                r#"<div class="row-wrap"><a class="row" href="{url}">{fav}<span class="htitle">{title}</span><span class="hurl">{url_short}</span><span class="hcnt num">{cnt}회</span><span class="htime num">{ago}</span></a><a class="rdel" href="rust://history?del={del_q}">{trash_svg}</a></div>"#,
+                r#"<div class="row-wrap"><a class="row" href="{url}">{fav}<span class="htitle">{title}</span><span class="hurl">{url_short}</span><span class="hcnt num">{cnt}⟦회⟧</span><span class="htime num">{ago}</span></a><a class="rdel" href="rust://history?del={del_q}">{trash_svg}</a></div>"#,
                 url = html_escape(&item.url),
                 fav = favicon_html(&item.title, &item.url),
                 title = html_escape(&truncate_chars(title, 44)),
@@ -681,22 +704,22 @@ pub fn render_history_page(history: &History, current_url: &str) -> String {
         body.push_str("</div>");
     }
     if body.is_empty() {
-        body.push_str(r#"<div class="empty">표시할 방문 기록이 없습니다.</div>"#);
+        body.push_str(r#"<div class="empty">⟦표시할 방문 기록이 없습니다.⟧</div>"#);
     }
 
     let mut h = String::with_capacity(6144 + body.len());
-    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>방문 기록</title><style>");
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>⟦방문 기록⟧</title><style>");
     h.push_str(THEME_CSS);
     h.push_str(HISTORY_CSS);
     let _ = write!(
         h,
         r#"</style></head><body>
 <div class="top">
-  <div class="brand"><span class="brand-ico">{hist_ico}</span><span class="num">방문 기록 ({total})</span></div>
+  <div class="brand"><span class="brand-ico">{hist_ico}</span><span class="num">⟦방문 기록⟧ ({total})</span></div>
   <div class="search">
-    <input id="hist-search" type="text" value="{search_val}" placeholder="방문 기록 제목 또는 URL 검색 (Enter)" />
-    <a class="btn" href="rust://history">전체</a>
-    <a class="btn danger" href="rust://history?clear=1">{trash_all}<span>기록 지우기</span></a>
+    <input id="hist-search" type="text" value="{search_val}" placeholder="⟦방문 기록 제목 또는 URL 검색 (Enter)⟧" />
+    <a class="btn" href="rust://history">⟦전체⟧</a>
+    <a class="btn danger" href="rust://history?clear=1">{trash_all}<span>⟦기록 지우기⟧</span></a>
   </div>
 </div>
 <div class="wrap">{body}</div>
@@ -706,7 +729,7 @@ pub fn render_history_page(history: &History, current_url: &str) -> String {
         total = history.len(),
         search_val = html_escape(query.as_deref().unwrap_or("")),
     );
-    h
+    crate::i18n::localize(&h)
 }
 
 pub(super) fn kind_prefix(kind: BookmarkRootKind) -> &'static str {
@@ -770,7 +793,7 @@ pub fn parse_query_param(url: &str, key: &str) -> Option<String> {
 
 pub fn render_error_page(url: &str, message: &str, dark_mode: bool) -> String {
     let mut h = String::with_capacity(4096);
-    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>오류</title><style>");
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>⟦오류⟧</title><style>");
     h.push_str(THEME_CSS);
     h.push_str(
         r#"body { background: var(--surface-2); padding: 80px 24px; }
@@ -805,13 +828,13 @@ p { color: var(--text-2); font-size: 14px; line-height: 1.6; margin-bottom: 12px
         h,
         r#"</style></head><body><div class="card">
   <div class="ic">{emblem}</div>
-  <h1>페이지를 열 수 없습니다</h1>
+  <h1>⟦페이지를 열 수 없습니다⟧</h1>
   <p>{message}</p>
   <div class="url-chip">{url}</div>
   <div class="actions">
-    <a class="btn primary" href="{url}">{reload_ico}<span>다시 시도</span></a>
-    <a class="btn" href="rust://open-js?url={open_js_q}">{js_ico}<span>JS 모드로 열기</span></a>
-    <a class="btn" href="rust://home">{home_ico}<span>새 탭으로</span></a>
+    <a class="btn primary" href="{url}">{reload_ico}<span>⟦다시 시도⟧</span></a>
+    <a class="btn" href="rust://open-js?url={open_js_q}">{js_ico}<span>⟦JS 모드로 열기⟧</span></a>
+    <a class="btn" href="rust://home">{home_ico}<span>⟦새 탭으로⟧</span></a>
   </div>
 </div></body></html>"#,
         emblem = error_emblem_svg(dark_mode),
@@ -821,7 +844,7 @@ p { color: var(--text-2); font-size: 14px; line-height: 1.6; margin-bottom: 12px
         js_ico = svg(Icon::Code, 14),
         home_ico = svg(Icon::Home, 14),
     );
-    h
+    crate::i18n::localize(&h)
 }
 
 /// Highlights case-insensitive occurrences of `query` in `text` while HTML-escaping safely.

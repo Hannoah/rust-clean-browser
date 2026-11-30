@@ -27,9 +27,9 @@ impl ThemePreference {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::System => "시스템",
-            Self::Light => "라이트",
-            Self::Dark => "다크",
+            Self::System => tr!("시스템"),
+            Self::Light => tr!("라이트"),
+            Self::Dark => tr!("다크"),
         }
     }
 }
@@ -54,6 +54,8 @@ pub struct UiPrefs {
     pub update_skipped: String,
     /// First-run welcome (browser import offer) was shown.
     pub onboarded: bool,
+    /// UI language; `None` follows the OS language.
+    pub language: Option<crate::i18n::Lang>,
 }
 
 pub const DEFAULT_CHAT_FONT: u32 = 13;
@@ -71,6 +73,7 @@ impl Default for UiPrefs {
             update_last_check: 0,
             update_skipped: String::new(),
             onboarded: false,
+            language: None,
         }
     }
 }

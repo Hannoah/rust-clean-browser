@@ -156,7 +156,7 @@ fn pdf_http_client(cookies: Arc<PersistentCookieJar>) -> Result<&'static reqwest
 
 fn append_bounded(out: &mut Vec<u8>, chunk: &[u8], limit: u64) -> Result<(), String> {
     if (out.len() as u64).saturating_add(chunk.len() as u64) > limit {
-        return Err("PDF가 너무 큼 (256MB 초과)".to_string());
+        return Err(tr!("PDF가 너무 큼 (256MB 초과)").to_string());
     }
     out.extend_from_slice(chunk);
     Ok(())
@@ -167,7 +167,7 @@ pub async fn load_pdf_bytes(src: &str, cookies: Arc<PersistentCookieJar>) -> Res
     let url = url::Url::parse(src).map_err(|e| e.to_string())?;
     match url.scheme() {
         "file" => {
-            let path = url.to_file_path().map_err(|()| "잘못된 파일 경로".to_string())?;
+            let path = url.to_file_path().map_err(|()| tr!("잘못된 파일 경로").to_string())?;
             tokio::task::spawn_blocking(move || {
                 let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
                 let mut out = Vec::new();
@@ -175,7 +175,7 @@ pub async fn load_pdf_bytes(src: &str, cookies: Arc<PersistentCookieJar>) -> Res
                     .read_to_end(&mut out)
                     .map_err(|e| e.to_string())?;
                 if out.len() as u64 > MAX_PDF_BYTES {
-                    return Err("PDF가 너무 큼 (256MB 초과)".to_string());
+                    return Err(tr!("PDF가 너무 큼 (256MB 초과)").to_string());
                 }
                 Ok(out)
             })
@@ -191,7 +191,7 @@ pub async fn load_pdf_bytes(src: &str, cookies: Arc<PersistentCookieJar>) -> Res
                 .and_then(|r| r.error_for_status())
                 .map_err(|e| e.to_string())?;
             if resp.content_length().is_some_and(|n| n > MAX_PDF_BYTES) {
-                return Err("PDF가 너무 큼 (256MB 초과)".to_string());
+                return Err(tr!("PDF가 너무 큼 (256MB 초과)").to_string());
             }
             // Stream in chunks so chunked responses without Content-Length also honor MAX_PDF_BYTES.
             let initial_cap = resp.content_length().unwrap_or(0).min(16 * 1024 * 1024) as usize;
@@ -201,7 +201,7 @@ pub async fn load_pdf_bytes(src: &str, cookies: Arc<PersistentCookieJar>) -> Res
             }
             Ok(out)
         }
-        other => Err(format!("지원하지 않는 주소: {other}")),
+        other => Err(tr!("지원하지 않는 주소: {other}", other = other)),
     }
 }
 
@@ -276,8 +276,8 @@ pub fn extract_pdf_text(bytes: &[u8], max_chars: usize) -> Result<String, String
     ));
     let pages = match res {
         Ok(Ok(pages)) => pages,
-        Ok(Err(e)) => return Err(format!("PDF 텍스트 추출 실패: {e}")),
-        Err(_) => return Err("손상되었거나 지원하지 않는 PDF 형식입니다.".to_string()),
+        Ok(Err(e)) => return Err(tr!("PDF 텍스트 추출 실패: {e}", e = e)),
+        Err(_) => return Err(tr!("손상되었거나 지원하지 않는 PDF 형식입니다.").to_string()),
     };
     let total = pages.len();
     let mut out = String::new();
@@ -308,7 +308,7 @@ pub fn extract_pdf_text(bytes: &[u8], max_chars: usize) -> Result<String, String
     }
     let out = out.trim_end().to_string();
     if truncated && total > 1 {
-        Ok(format!("{out}\n\n…(총 {total}쪽 중 앞부분 발췌)"))
+        Ok(tr!("{out}\n\n…(총 {total}쪽 중 앞부분 발췌)", out = out, total = total))
     } else {
         Ok(out)
     }
@@ -347,9 +347,9 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       if (!hlBtn || !inkBtn || !txtBtn) return;
 
       var tools = [
-        { key: 'hl', btn: hlBtn, bar: hlBar, label: '형광펜' },
-        { key: 'ink', btn: inkBtn, bar: inkBar, label: '그리기' },
-        { key: 'txt', btn: txtBtn, bar: txtBar, label: '텍스트' }
+        { key: 'hl', btn: hlBtn, bar: hlBar, label: '⟦형광펜⟧' },
+        { key: 'ink', btn: inkBtn, bar: inkBar, label: '⟦그리기⟧' },
+        { key: 'txt', btn: txtBtn, bar: txtBar, label: '⟦텍스트⟧' }
       ];
 
       function hideBar(t) {
@@ -443,7 +443,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
             b.type = 'button';
             b.className = 'rcb-btn' + (Math.round(curW) === w ? ' on' : '');
             b.textContent = String(w);
-            b.title = '두께 ' + w;
+            b.title = '⟦두께⟧ ' + w;
             b.addEventListener('click', function () { setInputVal(inkThick, w); renderPill(); });
             pill.appendChild(b);
           });
@@ -457,7 +457,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         gear.type = 'button';
         gear.className = 'rcb-btn';
         gear.textContent = '⚙';
-        gear.title = '상세 설정 열기/닫기';
+        gear.title = '⟦상세 설정 열기/닫기⟧';
         gear.addEventListener('click', function () {
           if (!act.bar) return;
           var willShow = act.bar.classList.contains('hidden');
@@ -470,7 +470,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         close.type = 'button';
         close.className = 'rcb-btn';
         close.textContent = '✕';
-        close.title = '도구 끄기 (Esc)';
+        close.title = '⟦도구 끄기 (Esc)⟧';
         close.addEventListener('click', function () { act.btn.click(); });
         pill.appendChild(close);
       }

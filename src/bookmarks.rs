@@ -156,16 +156,16 @@ impl BookmarkStore {
                 }
             }
         }
-        Err("Chrome 북마크 파일을 찾지 못했습니다.".to_string())
+        Err(tr!("Chrome 북마크 파일을 찾지 못했습니다.").to_string())
     }
 
     /// Imports one chosen browser bookmark file (first-run welcome page).
     pub fn import_from_path(&mut self, path: &Path, label: &str) -> Result<usize, String> {
         let (mut bar, mut other) =
-            parse_chrome_bookmarks(path).map_err(|_| format!("{label} 북마크를 읽지 못했습니다."))?;
+            parse_chrome_bookmarks(path).map_err(|_| tr!("{label} 북마크를 읽지 못했습니다.", label = label))?;
         let total = count_urls(&bar) + count_urls(&other);
         if total == 0 {
-            return Err(format!("{label}에 가져올 북마크가 없습니다."));
+            return Err(tr!("{label}에 가져올 북마크가 없습니다.", label = label));
         }
         merge_extra_urls(&self.bar, &mut bar);
         merge_extra_urls(&self.other, &mut other);
@@ -183,10 +183,10 @@ impl BookmarkStore {
     /// Borrows the folder contents instead of cloning the whole bookmark tree.
     pub fn resolve_folder(&self, kind: BookmarkRootKind, path: &[usize]) -> Option<(String, Cow<'_, [BookmarkNode]>)> {
         let (root_title, mut cur): (&str, Cow<'_, [BookmarkNode]>) = match kind {
-            BookmarkRootKind::Bar => ("북마크바", Cow::Borrowed(&self.bar[..])),
-            BookmarkRootKind::Other => ("기타 북마크", Cow::Borrowed(&self.other[..])),
+            BookmarkRootKind::Bar => (tr!("북마크바"), Cow::Borrowed(&self.bar[..])),
+            BookmarkRootKind::Other => (tr!("기타 북마크"), Cow::Borrowed(&self.other[..])),
             BookmarkRootKind::Custom => (
-                "이 브라우저에서 추가",
+                tr!("이 브라우저에서 추가"),
                 Cow::Owned(self.custom.iter().cloned().map(BookmarkNode::Url).collect()),
             ),
         };
@@ -283,16 +283,16 @@ impl BookmarkStore {
     ) -> Result<(String, String), String> {
         let (dst_kind, dst_path) = parse_folder_spec(dst_folder_spec);
         if dst_kind == BookmarkRootKind::Custom && !dst_path.is_empty() {
-            return Err("잘못된 대상 폴더입니다.".to_string());
+            return Err(tr!("잘못된 대상 폴더입니다.").to_string());
         }
         let folder_title = self
             .resolve_folder(dst_kind, &dst_path)
             .map(|(t, _)| t)
-            .ok_or_else(|| "대상 폴더를 찾을 수 없습니다.".to_string())?;
+            .ok_or_else(|| tr!("대상 폴더를 찾을 수 없습니다.").to_string())?;
 
         if let Some(url) = src_spec.strip_prefix("url:") {
             if !is_allowed_bookmark_url(url) {
-                return Err("허용되지 않은 북마크 주소 형식입니다.".to_string());
+                return Err(tr!("허용되지 않은 북마크 주소 형식입니다.").to_string());
             }
             let clean_title = if fallback_title.trim().is_empty() {
                 url
@@ -314,7 +314,7 @@ impl BookmarkStore {
 
         let (src_kind, src_path) = parse_folder_spec(src_spec);
         if src_path.is_empty() {
-            return Err("이동할 북마크 항목이 아닙니다.".to_string());
+            return Err(tr!("이동할 북마크 항목이 아닙니다.").to_string());
         }
         let src_parent = &src_path[..src_path.len() - 1];
         let src_idx = src_path[src_path.len() - 1];
@@ -355,14 +355,14 @@ impl BookmarkStore {
                 .custom
                 .get(idx)
                 .cloned()
-                .ok_or_else(|| "북마크를 찾을 수 없습니다.".to_string()),
+                .ok_or_else(|| tr!("북마크를 찾을 수 없습니다.").to_string()),
             BookmarkRootKind::Bar | BookmarkRootKind::Other => {
                 let (_, nodes) = self
                     .resolve_folder(kind, parent)
-                    .ok_or_else(|| "원본 폴더를 찾을 수 없습니다.".to_string())?;
+                    .ok_or_else(|| tr!("원본 폴더를 찾을 수 없습니다.").to_string())?;
                 match nodes.get(idx) {
                     Some(BookmarkNode::Url(item)) => Ok(item.clone()),
-                    _ => Err("북마크 URL 항목이 아닙니다.".to_string()),
+                    _ => Err(tr!("북마크 URL 항목이 아닙니다.").to_string()),
                 }
             }
         }
@@ -374,7 +374,7 @@ impl BookmarkStore {
                 if idx < self.custom.len() {
                     Ok(self.custom.remove(idx))
                 } else {
-                    Err("북마크를 찾을 수 없습니다.".to_string())
+                    Err(tr!("북마크를 찾을 수 없습니다.").to_string())
                 }
             }
             BookmarkRootKind::Bar => remove_node_at(&mut self.bar, parent, idx),
@@ -439,7 +439,7 @@ fn folder_children_mut<'a>(
     for &idx in path {
         cur = match cur.get_mut(idx) {
             Some(BookmarkNode::Folder(f)) => &mut f.children,
-            _ => return Err("폴더 경로가 올바르지 않습니다.".to_string()),
+            _ => return Err(tr!("폴더 경로가 올바르지 않습니다.").to_string()),
         };
     }
     Ok(cur)
@@ -448,13 +448,13 @@ fn folder_children_mut<'a>(
 fn remove_node_at(root: &mut Vec<BookmarkNode>, parent: &[usize], idx: usize) -> Result<BookmarkItem, String> {
     let list = folder_children_mut(root, parent)?;
     if idx >= list.len() {
-        return Err("북마크 인덱스가 범위를 벗어났습니다.".to_string());
+        return Err(tr!("북마크 인덱스가 범위를 벗어났습니다.").to_string());
     }
     match list.remove(idx) {
         BookmarkNode::Url(item) => Ok(item),
         other => {
             list.insert(idx, other);
-            Err("폴더는 이동할 수 없습니다.".to_string())
+            Err(tr!("폴더는 이동할 수 없습니다.").to_string())
         }
     }
 }
@@ -550,10 +550,27 @@ fn chromium_user_data_dirs() -> Vec<(&'static str, PathBuf)> {
 
 /// Bookmark files inside one Chromium profile directory: Default + `Profile N`.
 fn scan_chromium_dir(user_data: &Path, label: &str) -> Vec<(String, PathBuf)> {
+    // Chrome's own profile names ("Work", the user's name…) from `Local State`, so the
+    // welcome page shows what people recognise instead of "Profile 3".
+    let names: std::collections::HashMap<String, String> = fs::read_to_string(user_data.join("Local State"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| {
+            let cache = v.pointer("/profile/info_cache")?.as_object()?;
+            Some(
+                cache
+                    .iter()
+                    .filter_map(|(dir, p)| Some((dir.clone(), p.get("name")?.as_str()?.trim().to_string())))
+                    .filter(|(_, name)| !name.is_empty())
+                    .collect(),
+            )
+        })
+        .unwrap_or_default();
+    let display = |dir: &str| names.get(dir).map_or(dir, String::as_str).to_string();
     let mut results = Vec::new();
     let default_path = user_data.join("Default").join("Bookmarks");
     if default_path.is_file() {
-        results.push((format!("{label} (Default)"), default_path));
+        results.push((format!("{label} ({})", display("Default")), default_path));
     }
     if let Ok(entries) = fs::read_dir(user_data) {
         let mut profiles: Vec<(String, PathBuf)> = entries
@@ -563,7 +580,7 @@ fn scan_chromium_dir(user_data: &Path, label: &str) -> Vec<(String, PathBuf)> {
                 if name.starts_with("Profile ") {
                     let bm = entry.path().join("Bookmarks");
                     if bm.is_file() {
-                        return Some((format!("{label} ({name})"), bm));
+                        return Some((format!("{label} ({})", display(&name)), bm));
                     }
                 }
                 None
@@ -573,6 +590,33 @@ fn scan_chromium_dir(user_data: &Path, label: &str) -> Vec<(String, PathBuf)> {
         results.extend(profiles);
     }
     results
+}
+
+/// Installer hook (`--import-bookmarks`): on a fresh install, imports the Chrome profile
+/// with the most bookmarks and skips the first-run welcome. Never touches an existing setup.
+pub fn import_on_install() {
+    let mut prefs = crate::prefs::UiPrefs::load();
+    if prefs.onboarded || BookmarkStore::has_personal_bookmarks() {
+        return;
+    }
+    let best = chrome_user_data_dir()
+        .map(|dir| scan_chromium_dir(&dir, "Chrome"))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(label, path)| {
+            let (bar, other) = parse_chrome_bookmarks(&path).ok()?;
+            Some((count_urls(&bar) + count_urls(&other), label, path))
+        })
+        .max_by_key(|(n, _, _)| *n);
+    if let Some((n, label, path)) = best
+        && n > 0
+    {
+        let mut store = BookmarkStore::load_without_auto_import();
+        if store.import_from_path(&path, &label).is_ok() {
+            prefs.onboarded = true;
+            prefs.save();
+        }
+    }
 }
 
 /// Chrome's "User Data" directory for the current platform.
@@ -820,11 +864,17 @@ mod tests {
         write_bookmarks("Default", sample);
         write_bookmarks("Profile 1", sample);
         std::fs::create_dir_all(root.join("ShaderCache")).unwrap();
+        // Chrome's profile display names come from `Local State`.
+        std::fs::write(
+            root.join("Local State"),
+            r#"{"profile":{"info_cache":{"Profile 1":{"name":"Work"},"Default":{"name":" "}}}}"#,
+        )
+        .unwrap();
 
         let found = scan_chromium_dir(&root, "Edge");
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].0, "Edge (Default)");
-        assert_eq!(found[1].0, "Edge (Profile 1)");
+        assert_eq!(found[1].0, "Edge (Work)");
 
         // Parsing + merging work without touching the real bookmarks file.
         let (bar, other) = parse_chrome_bookmarks(&found[0].1).unwrap();

@@ -113,7 +113,13 @@ impl Info {
             .author
             .as_ref()
             .map_or(self.site.clone(), |a| format!("{a}, {}", self.site));
-        format!("출처: {who}, \"{}\", {} ({y}.{m:02}.{d:02} 접속)", self.title, self.url)
+        tr!(
+            "출처: {who}, \"{title}\", {url} ({date} 접속)",
+            who = who,
+            title = self.title,
+            url = self.url,
+            date = format!("{y}.{m:02}.{d:02}")
+        )
     }
 
     fn mla(&self) -> String {

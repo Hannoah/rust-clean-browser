@@ -345,7 +345,7 @@ impl BrowserApp {
 
         let built = builder
             .with_url(&load)
-            .with_initialization_script(crate::pdfjs::INIT_SCRIPT)
+            .with_initialization_script(crate::i18n::localize(crate::pdfjs::INIT_SCRIPT))
             .with_initialization_script(ZOOM_SCRIPT)
             .with_initialization_script(MEDIA_SCRIPT)
             .with_initialization_script(CHAT_DROP_SCRIPT)
@@ -440,7 +440,7 @@ impl BrowserApp {
                 eprintln!("[webview] mount FAILED for {url}: {e}");
                 self.tabs[tab_idx].js_mode = false;
                 self.tabs[tab_idx].force_blitz = true;
-                self.show_error(tab_idx, &url, &format!("WebView2 초기화 실패: {e}"), None);
+                self.show_error(tab_idx, &url, &tr!("WebView2 초기화 실패: {e}", e = e), None);
             }
         }
     }
@@ -472,7 +472,7 @@ impl BrowserApp {
         if self.prefs.https_only && self.tabs[self.active_tab].url.starts_with("http://") {
             let upgraded = format!("https://{}", &self.tabs[self.active_tab].url["http://".len()..]);
             self.tabs[self.active_tab].url = upgraded;
-            self.set_status_note("HTTPS로 업그레이드됨");
+            self.set_status_note(tr!("HTTPS로 업그레이드됨"));
         }
         let idx = self.active_tab;
         let url = self.tabs[idx].url.clone();
@@ -493,13 +493,13 @@ impl BrowserApp {
             let html = if url.starts_with("rust://bookmarks") {
                 if parse_query_param(&url, "sync").as_deref() == Some("1") {
                     match self.bookmarks.import_from_chrome() {
-                        Ok(n) => self.set_status_note(&format!("Chrome 북마크 {n}개 동기화")),
+                        Ok(n) => self.set_status_note(&tr!("Chrome 북마크 {n}개 동기화", n = n)),
                         Err(e) => self.set_status_note(&e),
                     }
                     self.tabs[idx].url = "rust://bookmarks".to_string();
                 } else if let Some(del_url) = parse_query_param(&url, "del") {
                     if self.bookmarks.remove_url(&del_url) {
-                        self.set_status_note("북마크 삭제됨");
+                        self.set_status_note(tr!("북마크 삭제됨"));
                     }
                     self.tabs[idx].url = "rust://bookmarks".to_string();
                 }
@@ -508,11 +508,11 @@ impl BrowserApp {
             } else if url.starts_with("rust://history") {
                 if parse_query_param(&url, "clear").as_deref() == Some("1") {
                     self.history.clear();
-                    self.set_status_note("방문 기록 비워짐");
+                    self.set_status_note(tr!("방문 기록 비워짐"));
                     self.tabs[idx].url = "rust://history".to_string();
                 } else if let Some(del_url) = parse_query_param(&url, "del") {
                     if self.history.remove_url(&del_url) {
-                        self.set_status_note("방문 기록 항목 삭제됨");
+                        self.set_status_note(tr!("방문 기록 항목 삭제됨"));
                     }
                     self.tabs[idx].url = "rust://history".to_string();
                 }
@@ -523,12 +523,20 @@ impl BrowserApp {
                     && let Some((label, path)) = crate::bookmarks::available_browser_sources().get(i)
                 {
                     match self.bookmarks.import_from_path(path, label) {
-                        Ok(n) => self.set_status_note(&format!("{label} 북마크 {n}개 가져옴")),
+                        Ok(n) => self.set_status_note(&tr!("{label} 북마크 {n}개 가져옴", label = label, n = n)),
                         Err(e) => self.set_status_note(&e),
                     }
                     self.prefs.onboarded = true;
                     self.prefs.save();
                     self.tabs[idx].url = "rust://home".to_string();
+                    return self.load_active_tab(false, None);
+                }
+                if let Some(lang) = parse_query_param(&url, "lang").and_then(|c| crate::i18n::Lang::from_code(&c)) {
+                    crate::i18n::set(lang);
+                    self.prefs.language = Some(lang);
+                    self.prefs.save();
+                    self.tabs[idx].url = "rust://welcome".to_string();
+                    self.rebuild_chrome();
                     return self.load_active_tab(false, None);
                 }
                 if parse_query_param(&url, "skip").is_some() {
@@ -603,7 +611,7 @@ impl BrowserApp {
         };
 
         let Ok(parsed_url) = Url::parse(&url) else {
-            self.show_error(idx, &url, "잘못된 URL 형식입니다.", Some("Invalid URL"));
+            self.show_error(idx, &url, tr!("잘못된 URL 형식입니다."), Some("Invalid URL"));
             self.rebuild_chrome();
             return;
         };
@@ -685,7 +693,7 @@ impl BrowserApp {
         self.close_popup();
         let target = normalize_url_input(raw_input);
         if crate::chrome_ui::is_suspicious_host(&target) {
-            self.set_status_note("주의: 도메인 문자 체계가 수상합니다. 피싱 확인 후 진행하세요");
+            self.set_status_note(tr!("주의: 도메인 문자 체계가 수상합니다. 피싱 확인 후 진행하세요"));
         }
 
         // Internal action routes from Reader Mode toolbar & Error page.
@@ -706,11 +714,11 @@ impl BrowserApp {
                     self.tabs[idx].js_mode = true;
                     self.tabs[idx].reader_mode = false;
                     self.tabs[idx].is_error_page = false;
-                    self.set_status_note("JS 모드로 열기");
+                    self.set_status_note(tr!("JS 모드로 열기"));
                     self.mount_or_navigate_webview(idx);
                     self.rebuild_chrome();
                 } else {
-                    self.set_status_note("차단됨: 허용되지 않은 JS 이동 주소");
+                    self.set_status_note(tr!("차단됨: 허용되지 않은 JS 이동 주소"));
                     self.rebuild_chrome();
                 }
             }
@@ -874,14 +882,14 @@ impl BrowserApp {
             && parsed.scheme() == "file"
             && !crate::net::is_app_data_file_url(&parsed)
         {
-            self.set_status_note("차단됨: 페이지의 로컬 파일 접근");
+            self.set_status_note(tr!("차단됨: 페이지의 로컬 파일 접근"));
             self.rebuild_chrome();
             return;
         }
         let id = self.next_tab_id;
         self.next_tab_id += 1;
         self.tabs.insert(self.active_tab + 1, Tab::new(id, url.to_string()));
-        self.set_status_note("백그라운드 탭 열림");
+        self.set_status_note(tr!("백그라운드 탭 열림"));
         self.rebuild_chrome();
     }
 
@@ -995,15 +1003,16 @@ impl BrowserApp {
             zoom: ((tab.zoom - 1.0).abs() > 0.001).then_some(tab.zoom),
             position,
             size,
+            ..Default::default()
         };
         let spawned = std::env::current_exe()
             .and_then(|exe| std::process::Command::new(exe).args(launch.to_args()).spawn())
             .is_ok();
         if spawned {
-            self.set_status_note("새 창으로 분리됨");
+            self.set_status_note(tr!("새 창으로 분리됨"));
             self.remove_tab(idx, None, false);
         } else {
-            self.set_status_note("새 창 열기 실패");
+            self.set_status_note(tr!("새 창 열기 실패"));
             self.rebuild_chrome();
         }
     }
@@ -1033,7 +1042,7 @@ impl BrowserApp {
             .and_then(|exe| std::process::Command::new(exe).args(launch.to_args()).spawn())
             .is_err()
         {
-            self.set_status_note("새 창 열기 실패");
+            self.set_status_note(tr!("새 창 열기 실패"));
             self.rebuild_chrome();
         }
     }

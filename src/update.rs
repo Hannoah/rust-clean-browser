@@ -92,19 +92,19 @@ pub async fn fetch_latest(current_version: &str) -> Result<Option<UpdateInfo>, S
         .connect_timeout(Duration::from_secs(10))
         .timeout(HTTP_TIMEOUT)
         .build()
-        .map_err(|e| format!("업데이트 확인 실패: {e}"))?;
+        .map_err(|e| tr!("업데이트 확인 실패: {e}", e = e))?;
     let body = client
         .get(RELEASES_API)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
-        .map_err(|e| format!("업데이트 확인 실패: {e}"))?
+        .map_err(|e| tr!("업데이트 확인 실패: {e}", e = e))?
         .error_for_status()
-        .map_err(|e| format!("업데이트 확인 실패: {e}"))?
+        .map_err(|e| tr!("업데이트 확인 실패: {e}", e = e))?
         .bytes()
         .await
-        .map_err(|e| format!("업데이트 확인 실패: {e}"))?;
-    let doc: Value = serde_json::from_slice(&body).map_err(|e| format!("업데이트 확인 실패: {e}"))?;
+        .map_err(|e| tr!("업데이트 확인 실패: {e}", e = e))?;
+    let doc: Value = serde_json::from_slice(&body).map_err(|e| tr!("업데이트 확인 실패: {e}", e = e))?;
     let tag = doc.get("tag_name").and_then(|v| v.as_str()).unwrap_or("");
     if !is_newer(current_version, tag) {
         return Ok(None);
@@ -113,7 +113,7 @@ pub async fn fetch_latest(current_version: &str) -> Result<Option<UpdateInfo>, S
         return Ok(None);
     };
     if !is_official_asset_url(&setup_url) {
-        return Err("업데이트 주소가 공식 릴리스가 아닙니다.".to_string());
+        return Err(tr!("업데이트 주소가 공식 릴리스가 아닙니다.").to_string());
     }
     Ok(Some(UpdateInfo {
         version: tag.to_string(),
@@ -136,26 +136,29 @@ pub async fn download_setup(info: &UpdateInfo) -> Result<PathBuf, String> {
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(300))
         .build()
-        .map_err(|e| format!("업데이트 다운로드 실패: {e}"))?;
+        .map_err(|e| tr!("업데이트 다운로드 실패: {e}", e = e))?;
     let resp = client
         .get(&info.setup_url)
         .send()
         .await
-        .map_err(|e| format!("업데이트 다운로드 실패: {e}"))?
+        .map_err(|e| tr!("업데이트 다운로드 실패: {e}", e = e))?
         .error_for_status()
-        .map_err(|e| format!("업데이트 다운로드 실패: {e}"))?;
+        .map_err(|e| tr!("업데이트 다운로드 실패: {e}", e = e))?;
     if resp.content_length().is_some_and(|n| n > MAX_SETUP_BYTES) {
-        return Err("업데이트 파일이 너무 큽니다.".to_string());
+        return Err(tr!("업데이트 파일이 너무 큽니다.").to_string());
     }
-    let bytes = resp.bytes().await.map_err(|e| format!("업데이트 다운로드 실패: {e}"))?;
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| tr!("업데이트 다운로드 실패: {e}", e = e))?;
     if bytes.len() as u64 > MAX_SETUP_BYTES {
-        return Err("업데이트 파일이 너무 큽니다.".to_string());
+        return Err(tr!("업데이트 파일이 너무 큽니다.").to_string());
     }
     let dest = downloads_dir().join(&info.setup_name);
     tokio::task::spawn_blocking(move || std::fs::write(&dest, &bytes).map(|_| dest))
         .await
-        .map_err(|e| format!("업데이트 저장 실패: {e}"))?
-        .map_err(|e| format!("업데이트 저장 실패: {e}"))
+        .map_err(|e| tr!("업데이트 저장 실패: {e}", e = e))?
+        .map_err(|e| tr!("업데이트 저장 실패: {e}", e = e))
 }
 
 /// Seconds since the Unix epoch (UTC); used to throttle automatic checks.
@@ -171,7 +174,7 @@ pub fn launch_installer(path: &std::path::Path) -> Result<(), String> {
     std::process::Command::new(path)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("설치 프로그램 실행 실패: {e}"))
+        .map_err(|e| tr!("설치 프로그램 실행 실패: {e}", e = e))
 }
 
 #[cfg(test)]
