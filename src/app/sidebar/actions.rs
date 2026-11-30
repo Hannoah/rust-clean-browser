@@ -124,7 +124,7 @@ impl BrowserApp {
             {
                 self.chat_config.custom_presets.remove(idx);
                 self.chat_config.save();
-                self.set_status_note("프리셋 삭제됨");
+                self.set_status_note(tr!("프리셋 삭제됨"));
                 self.last_sidebar_html.clear();
                 self.rebuild_chrome();
                 self.rebuild_sidebar_now(false);
@@ -142,15 +142,17 @@ impl BrowserApp {
         }
         if let Some(kind) = action.strip_prefix("chat-quick:") {
             let prompt = match kind {
-                "summary" => "현재 웹페이지의 핵심 내용을 이해하기 쉽게 요약해 주세요.",
-                "bullets" => "현재 웹페이지의 핵심 포인트를 3~5개의 글머리 기호로 정리해 주세요.",
-                "explain-ko" => "현재 웹페이지의 내용을 한국어로 알기 쉽게 풀어서 설명해 주세요.",
-                "translate" => "현재 웹페이지의 핵심 내용을 자연스러운 한국어로 번역해 주세요.",
+                "summary" => tr!("현재 웹페이지의 핵심 내용을 이해하기 쉽게 요약해 주세요."),
+                "bullets" => tr!("현재 웹페이지의 핵심 포인트를 3~5개의 글머리 기호로 정리해 주세요."),
+                "explain-ko" => tr!("현재 웹페이지의 내용을 한국어로 알기 쉽게 풀어서 설명해 주세요."),
+                "translate" => tr!("현재 웹페이지의 핵심 내용을 자연스러운 한국어로 번역해 주세요."),
                 "extract-tables" => {
-                    "현재 페이지의 모든 표(Table)를 extract(tables)로 추출해서 깔끔한 마크다운 표로 정리해 주세요."
+                    tr!("현재 페이지의 모든 표(Table)를 extract(tables)로 추출해서 깔끔한 마크다운 표로 정리해 주세요.")
                 }
-                "compare-tabs" => "현재 열려 있는 주요 탭들을 전환하며 확인하고 핵심 내용을 비교 표로 정리해 주세요.",
-                "extract-links" => "현재 페이지의 주요 링크를 extract(links)로 수집해서 주제별로 정리해 주세요.",
+                "compare-tabs" => {
+                    tr!("현재 열려 있는 주요 탭들을 전환하며 확인하고 핵심 내용을 비교 표로 정리해 주세요.")
+                }
+                "extract-links" => tr!("현재 페이지의 주요 링크를 extract(links)로 수집해서 주제별로 정리해 주세요."),
                 _ => return,
             };
             self.submit_chat_message(prompt.to_string(), true, self.chat_config.agent_control);
@@ -235,7 +237,7 @@ impl BrowserApp {
             "chat-retry" => self.retry_last_chat(),
             "chat-open-login" => {
                 let note = match open_cli_login_terminal(self.chat_config.provider) {
-                    Ok(()) => format!("{} 로그인 터미널 열림", self.chat_config.provider.short_label()),
+                    Ok(()) => tr!("{p} 로그인 터미널 열림", p = self.chat_config.provider.short_label()),
                     Err(msg) => msg,
                 };
                 self.set_status_note(&note);
@@ -303,9 +305,9 @@ impl BrowserApp {
             "chat-clear-key" => {
                 self.chat_config.set_api_key(String::new());
                 let note = if self.chat_config.save() {
-                    "API 키 삭제됨"
+                    tr!("API 키 삭제됨")
                 } else {
-                    "API 키 삭제 저장 실패 (암호화 오류)"
+                    tr!("API 키 삭제 저장 실패 (암호화 오류)")
                 };
                 self.set_status_note(note);
                 self.last_sidebar_html.clear();
@@ -363,9 +365,9 @@ impl BrowserApp {
         let saved = self.chat_config.save();
         self.last_sidebar_html.clear();
         self.set_status_note(if saved {
-            "AI 설정 저장됨"
+            tr!("AI 설정 저장됨")
         } else {
-            "AI 설정 저장 실패 (암호화 오류)"
+            tr!("AI 설정 저장 실패 (암호화 오류)")
         });
         self.rebuild_chrome();
         self.rebuild_sidebar_now(false);
@@ -387,18 +389,18 @@ impl BrowserApp {
             .map(|s| s.trim().to_string())
             .unwrap_or_default();
         if title.is_empty() || prompt.is_empty() {
-            self.set_status_note("프리셋 이름과 지시 내용을 모두 입력하세요");
+            self.set_status_note(tr!("프리셋 이름과 지시 내용을 모두 입력하세요"));
             self.rebuild_chrome();
             return;
         }
         if self.chat_config.custom_presets.len() >= 12 {
-            self.set_status_note("프리셋은 최대 12개까지 저장할 수 있습니다");
+            self.set_status_note(tr!("프리셋은 최대 12개까지 저장할 수 있습니다"));
             self.rebuild_chrome();
             return;
         }
         self.chat_config.custom_presets.push(AgentPreset { title, prompt });
         self.chat_config.save();
-        self.set_status_note("제어 프리셋 추가됨");
+        self.set_status_note(tr!("제어 프리셋 추가됨"));
         self.last_sidebar_html.clear();
         self.rebuild_chrome();
         self.rebuild_sidebar_now(false);
@@ -419,9 +421,9 @@ impl BrowserApp {
             self.chat_config.set_selected_model(provider, id);
             self.chat_config.save();
             self.sidebar_reset_drafts = true;
-            self.set_status_note("모델 추가 및 선택됨");
+            self.set_status_note(tr!("모델 추가 및 선택됨"));
         } else {
-            self.set_status_note("추가할 수 없는 모델 ID입니다 (형식·중복·최대 20개 확인)");
+            self.set_status_note(tr!("추가할 수 없는 모델 ID입니다 (형식·중복·최대 20개 확인)"));
         }
         self.last_sidebar_html.clear();
         self.rebuild_chrome();
@@ -431,7 +433,7 @@ impl BrowserApp {
     pub(in crate::app) fn delete_custom_model(&mut self, id: &str) {
         if self.chat_config.remove_custom_model(self.chat_config.provider, id) {
             self.chat_config.save();
-            self.set_status_note("모델 삭제됨");
+            self.set_status_note(tr!("모델 삭제됨"));
         }
         self.last_sidebar_html.clear();
         self.rebuild_chrome();
@@ -447,7 +449,7 @@ impl BrowserApp {
             return;
         }
         if prompt.is_empty() {
-            prompt = "첨부한 파일을 확인해 주세요.".to_string();
+            prompt = tr!("첨부한 파일을 확인해 주세요.").to_string();
         }
         let small_talk = crate::chat::is_small_talk(&prompt) && self.chat_attachments.is_empty();
         let atts = std::mem::take(&mut self.chat_attachments);
@@ -476,15 +478,15 @@ impl BrowserApp {
     /// 📎: native file picker; each file becomes a chip above the chat box.
     pub(super) fn pick_chat_attachments(&mut self) {
         let mut dialog = rfd::FileDialog::new()
-            .set_title("AI에게 보낼 파일")
+            .set_title(tr!("AI에게 보낼 파일"))
             .add_filter(
-                "이미지·문서·텍스트",
+                tr!("이미지·문서·텍스트"),
                 &[
                     "png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf", "txt", "md", "csv", "json", "log", "xml",
                     "html", "yaml", "yml", "toml", "rs", "py", "js", "ts", "java", "c", "cpp", "h", "sql", "sas", "r",
                 ],
             )
-            .add_filter("모든 파일", &["*"]);
+            .add_filter(tr!("모든 파일"), &["*"]);
         if let Some(win) = self.window.as_ref() {
             dialog = dialog.set_parent(win);
         }
@@ -524,9 +526,9 @@ impl BrowserApp {
             .filter(|a| matches!(a.kind, crate::chat::AttachKind::Image(_)))
             .count();
         if is_image && images >= crate::chat::MAX_IMAGES {
-            self.set_status_note(&format!(
-                "이미지는 한 번에 {}개까지 첨부할 수 있습니다",
-                crate::chat::MAX_IMAGES
+            self.set_status_note(&tr!(
+                "이미지는 한 번에 {n}개까지 첨부할 수 있습니다",
+                n = crate::chat::MAX_IMAGES
             ));
             return;
         }
@@ -583,8 +585,8 @@ impl BrowserApp {
 
     pub(super) fn copy_to_clipboard(&mut self, text: &str) {
         let msg = match arboard::Clipboard::new().and_then(|mut c| c.set_text(text.to_string())) {
-            Ok(()) => "클립보드에 복사됨",
-            Err(_) => "클립보드 복사 실패",
+            Ok(()) => tr!("클립보드에 복사됨"),
+            Err(_) => tr!("클립보드 복사 실패"),
         };
         self.set_status_note(msg);
         self.rebuild_chrome();
@@ -625,11 +627,11 @@ impl BrowserApp {
                     elapsed_ms: None,
                 });
                 self.persist_chat();
-                "대화 압축됨".to_string()
+                tr!("대화 압축됨").to_string()
             }
-            Ok(_) if !same_chat => "대화가 바뀌어 압축 결과를 버렸습니다".to_string(),
-            Ok(_) => "대화 압축 실패: 빈 요약".to_string(),
-            Err(e) => format!("대화 압축 실패: {}", e.chars().take(100).collect::<String>()),
+            Ok(_) if !same_chat => tr!("대화가 바뀌어 압축 결과를 버렸습니다").to_string(),
+            Ok(_) => tr!("대화 압축 실패: 빈 요약").to_string(),
+            Err(e) => tr!("대화 압축 실패: {e}", e = e.chars().take(100).collect::<String>()),
         };
         self.set_status_note(&note);
         self.rebuild_chrome();
@@ -640,7 +642,7 @@ impl BrowserApp {
     pub(in crate::app) fn submit_chat_message(&mut self, user_text: String, force_page: bool, agent: bool) {
         self.sync_chat_to_active_tab();
         if self.chat_compacting.is_some() {
-            self.set_status_note("대화 압축이 끝난 뒤 보내 주세요");
+            self.set_status_note(tr!("대화 압축이 끝난 뒤 보내 주세요"));
             self.rebuild_chrome();
             return;
         }
@@ -717,7 +719,7 @@ impl BrowserApp {
                 max_steps: 10,
                 action_log: Vec::new(),
                 notes: Vec::new(),
-                status: "생각 중…".to_string(),
+                status: tr!("생각 중…").to_string(),
                 pending_actions: VecDeque::new(),
                 finish_after_queue: false,
                 finish_cleaned: String::new(),
@@ -827,12 +829,12 @@ impl BrowserApp {
                 Ok(bytes) => match tokio::task::spawn_blocking(move || crate::pdfjs::extract_pdf_text(&bytes, 14_000)).await {
                     Ok(Ok(s)) if !s.trim().is_empty() => s,
                     Ok(Ok(_)) => {
-                        "[이 PDF에는 추출 가능한 텍스트 레이어가 없습니다. 스캔된 이미지 PDF이거나 텍스트 복사가 제한된 문서일 수 있습니다.]".to_string()
+                        tr!("[이 PDF에는 추출 가능한 텍스트 레이어가 없습니다. 스캔된 이미지 PDF이거나 텍스트 복사가 제한된 문서일 수 있습니다.]").to_string()
                     }
-                    Ok(Err(e)) => format!("[PDF 텍스트를 읽지 못했습니다: {e}]"),
-                    Err(e) => format!("[PDF 텍스트 추출 작업 실패: {e}]"),
+                    Ok(Err(e)) => tr!("[PDF 텍스트를 읽지 못했습니다: {e}]", e = e),
+                    Err(e) => tr!("[PDF 텍스트 추출 작업 실패: {e}]", e = e),
                 },
-                Err(e) => format!("[PDF 파일을 불러오지 못했습니다: {e}]"),
+                Err(e) => tr!("[PDF 파일을 불러오지 못했습니다: {e}]", e = e),
             };
             let ctx = build_page_context_from_text(&title, &url, &text);
             bus.send(AppEvent::ChatPageContext {
@@ -894,7 +896,7 @@ impl BrowserApp {
             config.selected_model(config.provider)
         };
         let model_lbl = display_model_label(config.provider, &model_id, &self.agy_models);
-        let provider_label = if model_lbl == "기본 모델" {
+        let provider_label = if model_lbl == tr!("기본 모델") {
             config.provider.short_label().to_string()
         } else {
             format!("{} · {model_lbl}", config.provider.short_label())
@@ -1048,7 +1050,7 @@ impl BrowserApp {
                     run.finish_cleaned = cleaned;
                     run.provider_label = provider_label;
                 }
-                self.finish_agent_run(Some("동일한 동작이 반복되어 중단했습니다.".to_string()));
+                self.finish_agent_run(Some(tr!("동일한 동작이 반복되어 중단했습니다.").to_string()));
                 return;
             }
 
@@ -1058,7 +1060,7 @@ impl BrowserApp {
                     run.finish_cleaned = cleaned;
                     run.provider_label = provider_label;
                 }
-                self.finish_agent_run(Some("최대 실행 라운드에 도달했습니다.".to_string()));
+                self.finish_agent_run(Some(tr!("최대 실행 라운드에 도달했습니다.").to_string()));
                 return;
             }
 

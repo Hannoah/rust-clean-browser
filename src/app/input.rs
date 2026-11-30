@@ -38,7 +38,7 @@ impl BrowserApp {
             }
             WindowEvent::DataTransferReceived { value, .. } => match value.try_as_file_paths() {
                 Ok(paths) => self.attach_chat_files(paths),
-                Err(_) => self.set_status_note("끌어 놓은 항목에서 파일을 찾지 못했습니다"),
+                Err(_) => self.set_status_note(tr!("끌어 놓은 항목에서 파일을 찾지 못했습니다")),
             },
             WindowEvent::Focused(false) => {
                 self.buttons = MouseEventButtons::None;

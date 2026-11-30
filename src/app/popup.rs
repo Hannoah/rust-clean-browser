@@ -495,7 +495,7 @@ impl BrowserApp {
             {
                 self.unseen_downloads = 0;
                 if !super::helpers::open_downloaded_file(&path) {
-                    self.set_status_note("파일을 열 수 없음 (이동되었거나 삭제됨)");
+                    self.set_status_note(tr!("파일을 열 수 없음 (이동되었거나 삭제됨)"));
                 } else {
                     self.close_popup();
                 }

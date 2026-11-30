@@ -289,6 +289,8 @@ pub struct LaunchOptions {
     pub position: Option<(i32, i32)>,
     /// Initial window surface size in logical pixels.
     pub size: Option<(u32, u32)>,
+    /// `--import-bookmarks` (run by the installer): import Chrome bookmarks and exit.
+    pub import_bookmarks: bool,
 }
 
 impl LaunchOptions {
@@ -313,6 +315,10 @@ impl LaunchOptions {
                     }
                     "--reader" => {
                         opts.reader_mode = true;
+                        continue;
+                    }
+                    "--import-bookmarks" => {
+                        opts.import_bookmarks = true;
                         continue;
                     }
                     "--zoom" => {
@@ -823,10 +829,19 @@ impl BrowserApp {
         self.refresh_popup();
     }
 
+    pub(super) fn set_language(&mut self, lang: crate::i18n::Lang) {
+        crate::i18n::set(lang);
+        self.prefs.language = Some(lang);
+        self.prefs.save();
+        self.set_status_note(lang.native_name());
+        // Re-renders built-in pages, chrome, sidebar and popups in the new language.
+        self.apply_effective_color_scheme();
+    }
+
     pub(super) fn cycle_theme(&mut self) {
         self.prefs.theme = self.prefs.theme.next();
         self.prefs.save();
-        self.set_status_note(&format!("테마: {}", self.prefs.theme.label()));
+        self.set_status_note(&tr!("테마: {name}", name = self.prefs.theme.label()));
         self.apply_effective_color_scheme();
     }
 
@@ -834,9 +849,9 @@ impl BrowserApp {
         self.prefs.show_bookmarks_bar = !self.prefs.show_bookmarks_bar;
         self.prefs.save();
         self.set_status_note(if self.prefs.show_bookmarks_bar {
-            "북마크 바 표시"
+            tr!("북마크 바 표시")
         } else {
-            "북마크 바 숨김"
+            tr!("북마크 바 숨김")
         });
         self.sync_viewports();
         self.rebuild_chrome();
@@ -1170,7 +1185,7 @@ impl BrowserApp {
             .filter(|d| d.active && d.detaching)
             .map(|d| d.tab_id);
         let status_note = if detaching_tab_id.is_some() {
-            Some("놓으면 새 창으로 열기")
+            Some(tr!("놓으면 새 창으로 열기"))
         } else {
             self.status_note.as_deref()
         };
@@ -1799,8 +1814,12 @@ mod tests {
             zoom: Some(1.3),
             position: Some((-200, 140)),
             size: Some((1100, 760)),
+            ..Default::default()
         };
         assert_eq!(LaunchOptions::from_args(opts.to_args()), opts);
+        // The installer's hook flag never opens a URL.
+        let hook = LaunchOptions::from_args(["--import-bookmarks".to_string()]);
+        assert!(hook.import_bookmarks && hook.initial_url.is_none());
 
         // Plain URL / local path stays compatible with single-instance forwarding.
         let plain = LaunchOptions::from_args(["https://rust-lang.org".to_string()]);

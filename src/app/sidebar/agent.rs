@@ -106,12 +106,12 @@ impl BrowserApp {
         }
         self.chat_script_seq = self.chat_script_seq.wrapping_add(1);
         if self.agent_run.as_ref().is_some_and(|r| r.req_id == req_id) {
-            self.finish_agent_run(Some("페이지 스크립트 응답 시간이 초과되었습니다.".to_string()));
+            self.finish_agent_run(Some(tr!("페이지 스크립트 응답 시간이 초과되었습니다.").to_string()));
         } else {
             self.on_chat_finished(
                 req_id,
                 self.chat_config.provider.short_label().to_string(),
-                Err("페이지 스크립트 응답 시간이 초과되었습니다.".to_string()),
+                Err(tr!("페이지 스크립트 응답 시간이 초과되었습니다.").to_string()),
             );
         }
     }
@@ -149,7 +149,9 @@ impl BrowserApp {
             return;
         };
         if run.target_tab_id != active_tab_id {
-            self.finish_agent_run(Some("사용자가 다른 탭으로 이동해 제어를 중단했습니다.".to_string()));
+            self.finish_agent_run(Some(
+                tr!("사용자가 다른 탭으로 이동해 제어를 중단했습니다.").to_string(),
+            ));
             return;
         }
         let goal = run.goal.clone();
@@ -158,7 +160,7 @@ impl BrowserApp {
         if allow_load_wait && self.active_webview.is_some() && active_loading {
             if let Some(run) = self.agent_run.as_mut().filter(|r| r.req_id == req_id) {
                 run.extracted_data = extracted_opt;
-                run.status = "페이지 로딩 대기 중…".to_string();
+                run.status = tr!("페이지 로딩 대기 중…").to_string();
             }
             self.last_sidebar_html.clear();
             self.rebuild_sidebar(true);
@@ -173,7 +175,7 @@ impl BrowserApp {
         if active.is_pdf() {
             if let Some(run) = self.agent_run.as_mut().filter(|r| r.req_id == req_id) {
                 run.extracted_data = extracted_opt;
-                run.status = "PDF 본문 읽는 중…".to_string();
+                run.status = tr!("PDF 본문 읽는 중…").to_string();
             }
             let bus = self.bus.clone();
             let cookies = Arc::clone(&self.net_provider.cookies);
@@ -191,15 +193,15 @@ impl BrowserApp {
                         match tokio::task::spawn_blocking(move || crate::pdfjs::extract_pdf_text(&bytes, 14_000)).await
                         {
                             Ok(Ok(s)) if !s.trim().is_empty() => s,
-                            Ok(Ok(_)) => {
+                            Ok(Ok(_)) => tr!(
                                 "[이 PDF에는 추출 가능한 텍스트 레이어가 없습니다. 스캔된 이미지 PDF일 수 있습니다.]"
-                                    .to_string()
-                            }
-                            Ok(Err(e)) => format!("[PDF 텍스트를 읽지 못했습니다: {e}]"),
-                            Err(e) => format!("[PDF 텍스트 추출 작업 실패: {e}]"),
+                            )
+                            .to_string(),
+                            Ok(Err(e)) => tr!("[PDF 텍스트를 읽지 못했습니다: {e}]", e = e),
+                            Err(e) => tr!("[PDF 텍스트 추출 작업 실패: {e}]", e = e),
                         }
                     }
-                    Err(e) => format!("[PDF 파일을 불러오지 못했습니다: {e}]"),
+                    Err(e) => tr!("[PDF 파일을 불러오지 못했습니다: {e}]", e = e),
                 };
                 bus.send(AppEvent::AgentPdfSnapshot {
                     req_id,
@@ -335,7 +337,7 @@ impl BrowserApp {
             self.on_agent_action_done(
                 req_id,
                 false,
-                format!("{} (WebView2가 필요합니다)", wait.action_summary),
+                tr!("{a} (WebView2가 필요합니다)", a = wait.action_summary),
                 0,
             );
             return;
@@ -362,7 +364,7 @@ impl BrowserApp {
             if let Some(run) = self.agent_run.as_mut().filter(|r| r.req_id == req_id) {
                 run.awaiting_text = None;
             }
-            self.on_agent_action_done(req_id, false, format!("{} (스크립트 실패)", wait.action_summary), 0);
+            self.on_agent_action_done(req_id, false, tr!("{a} (스크립트 실패)", a = wait.action_summary), 0);
         }
     }
 
@@ -385,7 +387,7 @@ impl BrowserApp {
                 .agent_run
                 .as_mut()
                 .and_then(|r| r.awaiting_text.take())
-                .map(|w| format!("{} (확인됨)", w.action_summary))
+                .map(|w| tr!("{a} (확인됨)", a = w.action_summary))
                 .unwrap_or_default();
             self.on_agent_action_done(req_id, true, summary, 0);
             return;
@@ -400,7 +402,7 @@ impl BrowserApp {
                 .agent_run
                 .as_mut()
                 .and_then(|r| r.awaiting_text.take())
-                .map(|w| format!("{} (시간 초과)", w.action_summary))
+                .map(|w| tr!("{a} (시간 초과)", a = w.action_summary))
                 .unwrap_or_default();
             self.on_agent_action_done(req_id, false, summary, 0);
             return;
@@ -439,7 +441,7 @@ impl BrowserApp {
 
         // Stop early on repeated DOM action errors instead of looping.
         if !ok && run.consecutive_errors >= 2 {
-            let err_note = format!("연속 동작 실패로 중단했습니다: {summary}");
+            let err_note = tr!("연속 동작 실패로 중단했습니다: {summary}", summary = summary);
             self.finish_agent_run(Some(err_note));
             return;
         }
@@ -450,7 +452,7 @@ impl BrowserApp {
                 .front()
                 .map(AgentAction::describe)
                 .unwrap_or_default();
-            run.status = format!("{}단계 실행 · {queued_next}", run.step);
+            run.status = tr!("{n}단계 실행 · {next}", n = run.step, next = queued_next);
             self.last_sidebar_html.clear();
             self.rebuild_sidebar(true);
             if need_delay_ms == 0 {
@@ -476,7 +478,7 @@ impl BrowserApp {
         }
         if run.pending_actions.is_empty() && (run.finish_after_queue || run.step >= run.max_steps) {
             let fallback_note = if !run.finish_after_queue && run.step >= run.max_steps {
-                Some(format!("최대 실행 라운드({}단계)에 도달했습니다.", run.max_steps))
+                Some(tr!("최대 실행 라운드({n}단계)에 도달했습니다.", n = run.max_steps))
             } else {
                 None
             };
@@ -484,7 +486,7 @@ impl BrowserApp {
             return;
         }
 
-        run.status = format!("{}/{}단계 · 다음 동작 판단 중…", run.step, run.max_steps);
+        run.status = tr!("{n}/{max}단계 · 다음 동작 판단 중…", n = run.step, max = run.max_steps);
         self.last_sidebar_html.clear();
         self.rebuild_sidebar(true);
 
@@ -511,7 +513,7 @@ impl BrowserApp {
         let mut text = format_agent_final_message(&run.finish_cleaned, &summary, &[]);
         // Out of rounds before the model read a tool's result: show it rather than drop it.
         if let Some(data) = run.extracted_data.as_deref().filter(|d| !d.trim().is_empty()) {
-            text.push_str("\n\n**가져온 내용**\n\n```\n");
+            text.push_str(tr!("\n\n**가져온 내용**\n\n```\n"));
             text.push_str(&data.chars().take(4000).collect::<String>());
             text.push_str("\n```");
         }
@@ -542,7 +544,7 @@ impl BrowserApp {
         let desc = action.describe();
         let is_final = run.pending_actions.is_empty() && run.finish_after_queue;
         let has_more_queued = !run.pending_actions.is_empty();
-        run.status = format!("{}단계 실행 · {desc}", run.step);
+        run.status = tr!("{n}단계 실행 · {next}", n = run.step, next = desc);
         let kind = action.kind();
         self.last_sidebar_html.clear();
         self.rebuild_sidebar(true);
@@ -572,7 +574,7 @@ impl BrowserApp {
         let Some(run) = self.agent_run.as_mut().filter(|r| r.req_id == req_id) else {
             return;
         };
-        run.status = format!("확인 필요 · {host}");
+        run.status = tr!("확인 필요 · {host}", host = host);
         run.awaiting_confirm = Some(PendingConfirm {
             action,
             desc,
@@ -593,7 +595,10 @@ impl BrowserApp {
             return;
         };
         if !allow {
-            self.finish_agent_run(Some(format!("{} 동작을 사용자가 거부하여 중단했습니다.", pending.host)));
+            self.finish_agent_run(Some(tr!(
+                "{host} 동작을 사용자가 거부하여 중단했습니다.",
+                host = pending.host
+            )));
             return;
         }
         if matches!(
@@ -641,7 +646,9 @@ impl BrowserApp {
             .filter(|r| r.req_id == req_id)
             .is_some_and(|r| r.target_tab_id != active_tab_id)
         {
-            self.finish_agent_run(Some("사용자가 다른 탭으로 이동해 제어를 중단했습니다.".to_string()));
+            self.finish_agent_run(Some(
+                tr!("사용자가 다른 탭으로 이동해 제어를 중단했습니다.").to_string(),
+            ));
             return;
         }
         let bus = self.bus.clone();
@@ -652,7 +659,7 @@ impl BrowserApp {
                 .filter(|u| matches!(u.scheme(), "http" | "https"))
                 .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
             else {
-                self.on_agent_action_done(req_id, false, format!("차단된 URL ({target})"), 0);
+                self.on_agent_action_done(req_id, false, tr!("차단된 URL ({target})", target = target), 0);
                 return;
             };
             if !confirmed && !self.agent_host_trusted(req_id, &host) {
@@ -677,7 +684,7 @@ impl BrowserApp {
                 req_id,
                 action.clone(),
                 desc,
-                "클립보드 복사".to_string(),
+                tr!("클립보드 복사").to_string(),
                 is_final,
                 has_more_queued,
             );
@@ -732,7 +739,7 @@ impl BrowserApp {
             }
             AgentAction::SwitchTab { tab } => {
                 if *tab >= self.tabs.len() {
-                    self.on_agent_action_done(req_id, false, format!("존재하지 않는 탭 인덱스 [{tab}]"), 0);
+                    self.on_agent_action_done(req_id, false, tr!("존재하지 않는 탭 인덱스 [{tab}]", tab = tab), 0);
                     return;
                 }
                 self.switch_tab(*tab);
@@ -769,7 +776,7 @@ impl BrowserApp {
                     self.on_agent_action_done(
                         req_id,
                         false,
-                        "닫을 수 없는 탭입니다 (마지막 탭이거나 잘못된 인덱스)".to_string(),
+                        tr!("닫을 수 없는 탭입니다 (마지막 탭이거나 잘못된 인덱스)").to_string(),
                         0,
                     );
                     return;
@@ -817,7 +824,7 @@ impl BrowserApp {
                     self.on_agent_action_done(
                         req_id,
                         false,
-                        format!("{desc} (WebView2가 활성화된 웹페이지가 필요합니다)"),
+                        tr!("{desc} (WebView2가 활성화된 웹페이지가 필요합니다)", desc = desc),
                         0,
                     );
                     return;
@@ -850,7 +857,7 @@ impl BrowserApp {
                             .as_ref()
                             .and_then(|v| v.get("msg"))
                             .and_then(|v| v.as_str())
-                            .unwrap_or("추출 실패")
+                            .unwrap_or(tr!("추출 실패"))
                             .chars()
                             .take(200)
                             .collect();
@@ -865,7 +872,7 @@ impl BrowserApp {
                     });
                 });
                 if res.is_err() {
-                    self.on_agent_action_done(req_id, false, format!("{desc} (스크립트 실행 실패)"), 0);
+                    self.on_agent_action_done(req_id, false, tr!("{desc} (스크립트 실행 실패)", desc = desc), 0);
                 } else {
                     self.arm_chat_script_timeout(req_id);
                 }
@@ -931,7 +938,7 @@ impl BrowserApp {
             _ if self.execute_agent_tool(req_id, &action, desc.clone()) => {}
             _ => {
                 let Some(js) = build_agent_action_js(&action) else {
-                    self.on_agent_action_done(req_id, false, "지원되지 않는 액션".to_string(), 0);
+                    self.on_agent_action_done(req_id, false, tr!("지원되지 않는 액션").to_string(), 0);
                     return;
                 };
                 let is_submit_or_click = matches!(
@@ -989,7 +996,7 @@ impl BrowserApp {
                                     if ok {
                                         desc_c.clone()
                                     } else {
-                                        format!("{desc_c} (스크립트 응답 파싱 실패)")
+                                        tr!("{desc_c} (스크립트 응답 파싱 실패)", desc_c = desc_c)
                                     }
                                 });
                             bus.send(AppEvent::AgentActionDone {
@@ -1000,7 +1007,7 @@ impl BrowserApp {
                             });
                         });
                     if res.is_err() {
-                        self.on_agent_action_done(req_id, false, format!("{desc} (스크립트 실행 실패)"), 0);
+                        self.on_agent_action_done(req_id, false, tr!("{desc} (스크립트 실행 실패)", desc = desc), 0);
                     } else {
                         self.arm_chat_script_timeout(req_id);
                     }
@@ -1008,7 +1015,7 @@ impl BrowserApp {
                     self.on_agent_action_done(
                         req_id,
                         false,
-                        format!("{desc} (WebView2가 활성화된 웹페이지가 필요합니다)"),
+                        tr!("{desc} (WebView2가 활성화된 웹페이지가 필요합니다)", desc = desc),
                         0,
                     );
                 }
@@ -1023,12 +1030,12 @@ pub(super) fn format_agent_final_message(cleaned: &str, summary: &str, log: &[St
     } else if !summary.is_empty() {
         summary.to_string()
     } else {
-        "작업을 완료했습니다.".to_string()
+        tr!("작업을 완료했습니다.").to_string()
     };
     if log.is_empty() {
         return body;
     }
-    let mut out = String::from("**실행한 브라우저 제어**\n");
+    let mut out = String::from(tr!("**실행한 브라우저 제어**\n"));
     for (i, item) in log.iter().enumerate() {
         out.push_str(&format!("{}. {item}\n", i + 1));
     }

@@ -24,7 +24,7 @@ impl BrowserApp {
                 let scroll = self.current_scroll_y();
                 self.apply_html_to_tab(idx, url, raw, Some(scroll));
             }
-            self.set_status_note("원문으로 복원됨");
+            self.set_status_note(tr!("원문으로 복원됨"));
             return self.rebuild_chrome();
         }
         let Some(raw) = tab
@@ -32,20 +32,21 @@ impl BrowserApp {
             .clone()
             .filter(|_| !tab.js_mode && !tab.url.starts_with("rust://") && !tab.url.starts_with("file://"))
         else {
-            self.set_status_note("번역은 Clean 모드의 http(s) 웹 페이지에서만 가능 (JS/로컬 파일 제외)");
+            self.set_status_note(tr!(
+                "번역은 Clean 모드의 http(s) 웹 페이지에서만 가능 (JS/로컬 파일 제외)"
+            ));
             return self.rebuild_chrome();
         };
         let segs = crate::translate::segments(&raw);
         if segs.is_empty() {
-            self.set_status_note("번역할 텍스트가 없음");
+            self.set_status_note(tr!("번역할 텍스트가 없음"));
             return self.rebuild_chrome();
         }
-        let tl = crate::translate::target_lang(&segs);
-        self.set_status_note(if tl == "en" {
-            "영어로 번역 중…"
-        } else {
-            "한국어로 번역 중…"
-        });
+        let Some(tl) = crate::translate::target_lang(&segs, crate::i18n::current()) else {
+            self.set_status_note(tr!("이미 사용 중인 언어로 된 페이지입니다"));
+            return self.rebuild_chrome();
+        };
+        self.set_status_note(&tr!("{lang}로 번역 중…", lang = crate::translate::lang_name(tl)));
         self.rebuild_chrome();
         let bus = self.bus.clone();
         let texts = segs.iter().map(|s| s.text.clone()).collect();
@@ -74,7 +75,7 @@ impl BrowserApp {
         }
         self.update_busy = true;
         if manual {
-            self.set_status_note("업데이트 확인 중…");
+            self.set_status_note(tr!("업데이트 확인 중…"));
             self.rebuild_chrome();
         }
         let bus = self.bus.clone();
@@ -98,12 +99,15 @@ impl BrowserApp {
                     return;
                 }
                 self.update_info = Some(info.clone());
-                self.set_status_note(&format!("새 버전 {} 나옴 · 상단 업데이트 버튼으로 설치", info.version));
+                self.set_status_note(&tr!(
+                    "새 버전 {ver} 나옴 · 상단 업데이트 버튼으로 설치",
+                    ver = info.version
+                ));
                 self.rebuild_chrome();
             }
             Ok(None) => {
                 if manual {
-                    self.set_status_note("최신 버전입니다");
+                    self.set_status_note(tr!("최신 버전입니다"));
                     self.rebuild_chrome();
                 }
             }
@@ -120,14 +124,14 @@ impl BrowserApp {
     /// Downloads the pending Setup exe, then hands it to the OS installer.
     pub(super) fn apply_update(&mut self) {
         let Some(info) = self.update_info.clone() else {
-            self.set_status_note("설치할 업데이트가 없습니다");
+            self.set_status_note(tr!("설치할 업데이트가 없습니다"));
             return self.rebuild_chrome();
         };
         if self.update_busy {
             return;
         }
         self.update_busy = true;
-        self.set_status_note("업데이트 다운로드 중…");
+        self.set_status_note(tr!("업데이트 다운로드 중…"));
         self.rebuild_chrome();
         let bus = self.bus.clone();
         tokio::spawn(async move {
@@ -143,7 +147,7 @@ impl BrowserApp {
         self.update_busy = false;
         match result {
             Ok(path) => match crate::update::launch_installer(std::path::Path::new(&path)) {
-                Ok(()) => self.set_status_note("설치 프로그램을 실행했습니다"),
+                Ok(()) => self.set_status_note(tr!("설치 프로그램을 실행했습니다")),
                 Err(e) => self.set_status_note(&e),
             },
             Err(e) => self.set_status_note(&e),
@@ -162,7 +166,7 @@ impl BrowserApp {
             return;
         }
         self.api_test_busy = true;
-        self.set_status_note("연결 테스트 중…");
+        self.set_status_note(tr!("연결 테스트 중…"));
         self.rebuild_chrome();
         self.last_sidebar_html.clear();
         self.rebuild_sidebar_now(false);
@@ -198,7 +202,7 @@ impl BrowserApp {
         if let Some(info) = self.update_info.take() {
             self.prefs.update_skipped = info.version;
             self.prefs.save();
-            self.set_status_note("이 버전 건너뛰기");
+            self.set_status_note(tr!("이 버전 건너뛰기"));
         }
         self.rebuild_chrome();
     }
@@ -209,10 +213,10 @@ impl BrowserApp {
         let tab = &self.tabs[self.active_tab];
         let msg = match crate::cite::citation(style, &tab.title, &tab.url, tab.raw_html.as_deref()) {
             Some(text) => match arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
-                Ok(()) => "출처가 클립보드에 복사됨",
-                Err(_) => "클립보드 접근 실패",
+                Ok(()) => tr!("출처가 클립보드에 복사됨"),
+                Err(_) => tr!("클립보드 접근 실패"),
             },
-            None => "웹 페이지에서만 출처를 만들 수 있음",
+            None => tr!("웹 페이지에서만 출처를 만들 수 있음"),
         };
         self.set_status_note(msg);
         self.rebuild_chrome();
@@ -229,6 +233,10 @@ impl BrowserApp {
             }
         } else if let Some(style) = action.strip_prefix("cite:") {
             self.copy_citation(style);
+        } else if let Some(code) = action.strip_prefix("lang:") {
+            if let Some(lang) = crate::i18n::Lang::from_code(code) {
+                self.set_language(lang);
+            }
         } else if let Some(url) = action.strip_prefix("nav-bg:") {
             self.open_background_tab(url);
         } else if let Some(url) = action.strip_prefix("nav:") {
@@ -248,7 +256,7 @@ impl BrowserApp {
                     BookmarkRootKind::Bar,
                     Vec::new(),
                     offset,
-                    "북마크 더보기".into(),
+                    tr!("북마크 더보기").into(),
                 );
             }
         } else {
@@ -266,9 +274,9 @@ impl BrowserApp {
                     let tab = &self.tabs[self.active_tab];
                     let added = self.bookmarks.toggle_custom(&tab.title, &tab.url);
                     self.set_status_note(if added {
-                        "북마크 추가됨"
+                        tr!("북마크 추가됨")
                     } else {
-                        "북마크 해제됨"
+                        tr!("북마크 해제됨")
                     });
                     self.rebuild_chrome();
                 }
@@ -283,9 +291,9 @@ impl BrowserApp {
                     self.net_provider.toggle_filter();
                     let on = self.net_provider.is_filter_enabled();
                     self.set_status_note(if on {
-                        "트래커 차단 켜짐"
+                        tr!("트래커 차단 켜짐")
                     } else {
-                        "트래커 차단 꺼짐"
+                        tr!("트래커 차단 꺼짐")
                     });
                     self.rebuild_chrome();
                 }
@@ -293,7 +301,11 @@ impl BrowserApp {
                     self.prefs.https_only = !self.prefs.https_only;
                     self.prefs.save();
                     let on = self.prefs.https_only;
-                    self.set_status_note(if on { "HTTPS-Only 켜짐" } else { "HTTPS-Only 꺼짐" });
+                    self.set_status_note(if on {
+                        tr!("HTTPS-Only 켜짐")
+                    } else {
+                        tr!("HTTPS-Only 꺼짐")
+                    });
                     self.rebuild_chrome();
                 }
                 "open-palette" => self.open_command_palette(event_loop),
@@ -308,9 +320,9 @@ impl BrowserApp {
                     self.cached_ram_at = None;
                     let mb = self.cached_working_set_mb();
                     #[cfg(any(target_os = "windows", target_os = "macos"))]
-                    let msg = format!("메모리 정리됨 · {mb:.0} MB");
+                    let msg = tr!("메모리 정리됨 · {mb} MB", mb = format!("{mb:.0}"));
                     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-                    let msg = format!("메모리 측정됨 · {mb:.0} MB (Linux 자동 회수)");
+                    let msg = tr!("메모리 측정됨 · {mb} MB (Linux 자동 회수)", mb = format!("{mb:.0}"));
                     self.set_status_note(&msg);
                     self.rebuild_chrome();
                 }
@@ -326,7 +338,7 @@ impl BrowserApp {
                 }
                 "sync-chrome" => {
                     let msg = match self.bookmarks.import_from_chrome() {
-                        Ok(n) => format!("Chrome 북마크 {n}개 동기화"),
+                        Ok(n) => tr!("Chrome 북마크 {n}개 동기화", n = n),
                         Err(e) => e,
                     };
                     self.set_status_note(&msg);
@@ -339,7 +351,13 @@ impl BrowserApp {
                     }
                 }
                 "bm-popup:other" => {
-                    self.queue_popup(action, BookmarkRootKind::Other, Vec::new(), 0, "기타 북마크".into());
+                    self.queue_popup(
+                        action,
+                        BookmarkRootKind::Other,
+                        Vec::new(),
+                        0,
+                        tr!("기타 북마크").into(),
+                    );
                 }
                 "win-min" => {
                     if let Some(win) = &self.window {
@@ -517,7 +535,7 @@ impl BrowserApp {
                         }
                         self.tabs[idx].url = url;
                         self.tabs[idx].is_loading = false;
-                        self.set_status_note("PDF 필기 모드로 열기");
+                        self.set_status_note(tr!("PDF 필기 모드로 열기"));
                         self.mount_or_navigate_webview(idx);
                         self.rebuild_chrome();
                         continue;
@@ -526,7 +544,7 @@ impl BrowserApp {
                         // Offline / server error: keep showing the cached copy.
                         self.tabs[idx].revalidating = false;
                         self.tabs[idx].is_loading = false;
-                        self.set_status_note("오프라인 캐시 표시 중");
+                        self.set_status_note(tr!("오프라인 캐시 표시 중"));
                     } else if retry_in_js
                         && !self.tabs[idx].js_mode
                         && !self.tabs[idx].force_blitz
@@ -534,7 +552,7 @@ impl BrowserApp {
                     {
                         self.tabs[idx].url = url;
                         self.tabs[idx].is_loading = false;
-                        self.set_status_note("JS 모드로 자동 전환");
+                        self.set_status_note(tr!("JS 모드로 자동 전환"));
                         self.mount_or_navigate_webview(idx);
                         self.sync_find_bar_after_doc_change();
                     } else {
@@ -557,14 +575,14 @@ impl BrowserApp {
                         // Page-initiated `file://` navigation is restricted to our app-data dir
                         // or files inside/under the current `file://` page's directory.
                         if url.scheme() == "file" && !is_page_file_nav_allowed(&self.tabs[self.active_tab].url, &url) {
-                            self.set_status_note("차단됨: 페이지의 로컬 파일 접근");
+                            self.set_status_note(tr!("차단됨: 페이지의 로컬 파일 접근"));
                             self.rebuild_chrome();
                             continue;
                         }
                         if url.scheme() == "rust" {
                             let tab = &self.tabs[self.active_tab];
                             if !is_page_rust_nav_allowed(&tab.url, tab.is_error_page, tab.reader_mode, url_str) {
-                                self.set_status_note("차단됨: 페이지의 내부 주소 접근");
+                                self.set_status_note(tr!("차단됨: 페이지의 내부 주소 접근"));
                                 self.rebuild_chrome();
                                 continue;
                             }
@@ -609,8 +627,8 @@ impl BrowserApp {
                             let scroll = self.current_scroll_y();
                             self.tabs[idx].translated = Some(Arc::clone(&html));
                             self.apply_html_to_tab(idx, url, html, Some(scroll));
-                            let to = if tl == "en" { "영어" } else { "한국어" };
-                            self.set_status_note(&format!("{to}로 번역됨 · Alt+T로 원문 보기"));
+                            let to = crate::translate::lang_name(tl);
+                            self.set_status_note(&tr!("{to}로 번역됨 · Alt+T로 원문 보기", to = to));
                         }
                         Err(e) => self.set_status_note(&e),
                     }
@@ -627,10 +645,10 @@ impl BrowserApp {
                     // Only the page the user is looking at can hand over a dropped file.
                     if self.tabs.get(self.active_tab).is_some_and(|t| t.id == tab_id) {
                         let att = if b64.is_empty() {
-                            Err(format!("{name}: 20MB보다 큰 파일은 첨부할 수 없습니다"))
+                            Err(tr!("{name}: 20MB보다 큰 파일은 첨부할 수 없습니다", name = name))
                         } else {
                             crate::chat::decode_base64(&b64)
-                                .ok_or_else(|| format!("{name}: 파일을 읽지 못했습니다"))
+                                .ok_or_else(|| tr!("{name}: 파일을 읽지 못했습니다", name = name))
                                 .and_then(|bytes| crate::chat::attachment_from_bytes(&name, bytes))
                         };
                         self.attach_to_chat(vec![att]);
@@ -694,7 +712,7 @@ impl BrowserApp {
                     if super::helpers::is_web_http_url(&url) {
                         self.open_new_tab_inheriting_js(&url);
                     } else {
-                        self.set_status_note("차단됨: 허용되지 않은 새 탭 주소");
+                        self.set_status_note(tr!("차단됨: 허용되지 않은 새 탭 주소"));
                         self.rebuild_chrome();
                     }
                 }
@@ -707,7 +725,7 @@ impl BrowserApp {
                 AppEvent::DownloadStarted { url, path } => {
                     let filename = super::helpers::download_display_name(Some(path.as_path()), &url);
                     self.push_download(url, filename.clone(), Some(path), DownloadStatus::InProgress, None);
-                    self.set_status_note(&format!("다운로드 중: {filename}"));
+                    self.set_status_note(&tr!("다운로드 중: {filename}", filename = filename));
                     self.rebuild_chrome();
                     self.open_downloads_popup(event_loop, false);
                 }
@@ -761,9 +779,9 @@ impl BrowserApp {
                         self.unseen_downloads = self.unseen_downloads.saturating_add(1);
                     }
                     let msg = if success {
-                        format!("다운로드 완료: {filename}")
+                        tr!("다운로드 완료: {filename}", filename = filename)
                     } else {
-                        format!("저장 실패: {filename}")
+                        tr!("저장 실패: {filename}", filename = filename)
                     };
                     self.set_status_note(&msg);
                     self.rebuild_chrome();
@@ -771,7 +789,7 @@ impl BrowserApp {
                 }
                 AppEvent::DownloadBlocked { url, filename } => {
                     self.push_download(url, filename.clone(), None, DownloadStatus::Blocked, None);
-                    self.set_status_note(&format!("실행 파일 다운로드 차단됨: {filename}"));
+                    self.set_status_note(&tr!("실행 파일 다운로드 차단됨: {filename}", filename = filename));
                     self.rebuild_chrome();
                     self.open_downloads_popup(event_loop, false);
                 }

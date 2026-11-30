@@ -286,14 +286,15 @@ impl Drop for AgyStreamWorker {
 impl AgyStreamWorker {
     fn spawn(model: &str, effort: &str) -> Result<Self, String> {
         let Some(bin_path) = find_cli_binary("agy") else {
-            return Err(format!(
-                "`agy` CLI를 PATH에서 찾을 수 없습니다. 설치 후 {}",
-                ChatProvider::Agy.login_hint()
+            return Err(tr!(
+                "`{bin}` CLI를 PATH에서 찾을 수 없습니다. 설치 후 {hint}",
+                bin = "agy",
+                hint = ChatProvider::Agy.login_hint()
             ));
         };
         let model_trimmed = model.trim().to_string();
         if !model_trimmed.is_empty() && !is_valid_model_id(&model_trimmed) {
-            return Err("유효하지 않은 모델 ID입니다.".to_string());
+            return Err(tr!("유효하지 않은 모델 ID입니다.").to_string());
         }
         let mut args = vec![
             "--disable-slash-commands".to_string(),
@@ -308,7 +309,7 @@ impl AgyStreamWorker {
         ];
         let effort_trimmed = effort.trim().to_string();
         if !effort_trimmed.is_empty() && !is_valid_effort(&effort_trimmed) {
-            return Err("유효하지 않은 effort 값입니다.".to_string());
+            return Err(tr!("유효하지 않은 effort 값입니다.").to_string());
         }
         // `--effort` is rejected without an explicit model ("not supported for the current model").
         if !effort_trimmed.is_empty() && !model_trimmed.is_empty() {
@@ -327,16 +328,16 @@ impl AgyStreamWorker {
 
         let mut child = cmd
             .spawn()
-            .map_err(|e| format!("{} 실행 실패: {e}", ChatProvider::Agy.label()))?;
+            .map_err(|e| tr!("{p} 실행 실패: {e}", p = ChatProvider::Agy.label(), e = e))?;
         let _job = register_worker_job(&child);
         let stdin = child
             .stdin
             .take()
-            .ok_or_else(|| "Gemini CLI stdin을 열 수 없습니다.".to_string())?;
+            .ok_or_else(|| tr!("Gemini CLI stdin을 열 수 없습니다.").to_string())?;
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| "Gemini CLI stdout을 열 수 없습니다.".to_string())?;
+            .ok_or_else(|| tr!("Gemini CLI stdout을 열 수 없습니다.").to_string())?;
         let (tx, rx) = std::sync::mpsc::channel();
         spawn_lossy_line_reader(stdout, tx);
         let (reaper_tx, reaper_rx) = std::sync::mpsc::sync_channel(0);
@@ -375,24 +376,24 @@ impl AgyStreamWorker {
             "event": "user",
             "message": { "content": prompt }
         });
-        let line = serde_json::to_string(&payload).map_err(|e| format!("Gemini CLI 요청 직렬화 실패: {e}"))?;
+        let line = serde_json::to_string(&payload).map_err(|e| tr!("Gemini CLI 요청 직렬화 실패: {e}", e = e))?;
         self.stdin
             .write_all(line.as_bytes())
             .and_then(|()| {
                 self.stdin.write_all(b"\n")?;
                 self.stdin.flush()
             })
-            .map_err(|e| format!("Gemini CLI 입력 전송 실패: {e}"))?;
+            .map_err(|e| tr!("Gemini CLI 입력 전송 실패: {e}", e = e))?;
 
         let started = Instant::now();
         loop {
             if cancel.load(Ordering::Acquire) {
-                return Err("요청이 중지되었습니다.".to_string());
+                return Err(tr!("요청이 중지되었습니다.").to_string());
             }
             if started.elapsed() > CLI_TIMEOUT {
-                return Err(format!(
-                    "{} 응답 시간이 120초를 초과했습니다.",
-                    ChatProvider::Agy.label()
+                return Err(tr!(
+                    "{p} 응답 시간이 120초를 초과했습니다.",
+                    p = ChatProvider::Agy.label()
                 ));
             }
             match self.rx.recv_timeout(Duration::from_millis(50)) {
@@ -408,7 +409,7 @@ impl AgyStreamWorker {
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
-                    return Err("Gemini CLI 세션이 종료되었습니다.".to_string());
+                    return Err(tr!("Gemini CLI 세션이 종료되었습니다.").to_string());
                 }
             }
         }
@@ -427,7 +428,7 @@ pub(super) fn parse_agy_stream_result(line: &str) -> Option<Result<String, Strin
             .trim()
             .to_string();
         if resp.is_empty() {
-            Some(Err(format!("{}가 빈 응답을 반환했습니다.", ChatProvider::Agy.label())))
+            Some(Err(tr!("{p}가 빈 응답을 반환했습니다.", p = ChatProvider::Agy.label())))
         } else {
             Some(Ok(resp))
         }
@@ -436,12 +437,12 @@ pub(super) fn parse_agy_stream_result(line: &str) -> Option<Result<String, Strin
             .get("error")
             .and_then(|v| v.as_str())
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or("알 수 없는 오류");
-        Some(Err(format!(
-            "{} 오류: {}\n\n{}",
-            ChatProvider::Agy.label(),
-            strip_ansi(err).trim(),
-            ChatProvider::Agy.login_hint()
+            .unwrap_or(tr!("알 수 없는 오류"));
+        Some(Err(tr!(
+            "{p} 오류: {err}\n\n{hint}",
+            p = ChatProvider::Agy.label(),
+            err = strip_ansi(err).trim(),
+            hint = ChatProvider::Agy.login_hint()
         )))
     }
 }
@@ -520,7 +521,7 @@ pub(super) fn run_agy_persistent(
     let prompt = build_cli_prompt(history, user_text, page, agent, include_history) + &image_note;
     let res = match guard.as_mut() {
         Some(w) => w.send_turn(&prompt, cancel, progress),
-        None => return Err("Gemini CLI 워커 초기화 실패".to_string()),
+        None => return Err(tr!("Gemini CLI 워커 초기화 실패").to_string()),
     };
     match res {
         Ok(text) => {
@@ -540,7 +541,7 @@ pub(super) fn run_agy_persistent(
         }
         Err(err) => {
             *guard = None;
-            let broken = err.contains("입력 전송 실패") || err.contains("세션이 종료되었습니다");
+            let broken = err.contains(tr!("입력 전송 실패")) || err.contains(tr!("세션이 종료되었습니다"));
             if was_reused && broken && !cancel.load(Ordering::Acquire) {
                 let fresh_prompt = build_cli_prompt(history, user_text, page, agent, true) + &image_note;
                 let mut fresh = AgyStreamWorker::spawn(model, effort)?;
@@ -570,7 +571,7 @@ pub(super) fn claude_system_prompt_file(agent_mode: bool) -> Result<PathBuf, Str
     };
     let path = dir.join(name);
     std::fs::write(&path, claude_system_prompt(agent_mode))
-        .map_err(|e| format!("Claude 시스템 프롬프트 파일 쓰기 실패: {e}"))?;
+        .map_err(|e| tr!("Claude 시스템 프롬프트 파일 쓰기 실패: {e}", e = e))?;
     Ok(path)
 }
 
@@ -628,18 +629,19 @@ impl Drop for ClaudeStreamWorker {
 impl ClaudeStreamWorker {
     fn spawn(model: &str, effort: &str, agent_mode: bool) -> Result<Self, String> {
         let Some(bin_path) = resolve_claude_binary() else {
-            return Err(format!(
-                "`claude` CLI를 PATH에서 찾을 수 없습니다. 설치 후 {}",
-                ChatProvider::Claude.login_hint()
+            return Err(tr!(
+                "`{bin}` CLI를 PATH에서 찾을 수 없습니다. 설치 후 {hint}",
+                bin = "claude",
+                hint = ChatProvider::Claude.login_hint()
             ));
         };
         let model_trimmed = model.trim().to_string();
         if !model_trimmed.is_empty() && !is_valid_model_id(&model_trimmed) {
-            return Err("유효하지 않은 모델 ID입니다.".to_string());
+            return Err(tr!("유효하지 않은 모델 ID입니다.").to_string());
         }
         let effort_trimmed = effort.trim().to_string();
         if !effort_trimmed.is_empty() && !is_valid_effort(&effort_trimmed) {
-            return Err("유효하지 않은 effort 값입니다.".to_string());
+            return Err(tr!("유효하지 않은 effort 값입니다.").to_string());
         }
         // The system prompt variant tracks agent-control mode (passed separately from
         // the user-adjustable effort), so a normal chat never gets control instructions.
@@ -687,16 +689,16 @@ impl ClaudeStreamWorker {
 
         let mut child = cmd
             .spawn()
-            .map_err(|e| format!("{} 실행 실패: {e}", ChatProvider::Claude.label()))?;
+            .map_err(|e| tr!("{p} 실행 실패: {e}", p = ChatProvider::Claude.label(), e = e))?;
         let _job = register_worker_job(&child);
         let stdin = child
             .stdin
             .take()
-            .ok_or_else(|| "Claude CLI stdin을 열 수 없습니다.".to_string())?;
+            .ok_or_else(|| tr!("Claude CLI stdin을 열 수 없습니다.").to_string())?;
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| "Claude CLI stdout을 열 수 없습니다.".to_string())?;
+            .ok_or_else(|| tr!("Claude CLI stdout을 열 수 없습니다.").to_string())?;
         let stderr = child.stderr.take();
         let stderr_buf = Arc::new(Mutex::new(String::new()));
         if let Some(err_pipe) = stderr {
@@ -749,24 +751,24 @@ impl ClaudeStreamWorker {
             "type": "user",
             "message": { "role": "user", "content": super::anthropic_user_content(prompt, images) }
         });
-        let line = serde_json::to_string(&payload).map_err(|e| format!("Claude CLI 요청 직렬화 실패: {e}"))?;
+        let line = serde_json::to_string(&payload).map_err(|e| tr!("Claude CLI 요청 직렬화 실패: {e}", e = e))?;
         self.stdin
             .write_all(line.as_bytes())
             .and_then(|()| {
                 self.stdin.write_all(b"\n")?;
                 self.stdin.flush()
             })
-            .map_err(|e| format!("Claude CLI 입력 전송 실패: {e}"))?;
+            .map_err(|e| tr!("Claude CLI 입력 전송 실패: {e}", e = e))?;
 
         let started = Instant::now();
         loop {
             if cancel.load(Ordering::Acquire) {
-                return Err("요청이 중지되었습니다.".to_string());
+                return Err(tr!("요청이 중지되었습니다.").to_string());
             }
             if started.elapsed() > CLI_TIMEOUT {
-                return Err(format!(
-                    "{} 응답 시간이 120초를 초과했습니다.",
-                    ChatProvider::Claude.label()
+                return Err(tr!(
+                    "{p} 응답 시간이 120초를 초과했습니다.",
+                    p = ChatProvider::Claude.label()
                 ));
             }
             match self.rx.recv_timeout(Duration::from_millis(50)) {
@@ -789,15 +791,16 @@ impl ClaudeStreamWorker {
                         .map(|s| strip_ansi(&s).trim().to_string())
                         .unwrap_or_default();
                     return if detail.is_empty() {
-                        Err(format!(
-                            "Claude CLI 세션이 종료되었습니다.\n\n{}",
-                            ChatProvider::Claude.login_hint()
+                        Err(tr!(
+                            "Claude CLI 세션이 종료되었습니다.\n\n{hint}",
+                            hint = ChatProvider::Claude.login_hint()
                         ))
                     } else {
                         let preview: String = detail.chars().take(360).collect();
-                        Err(format!(
-                            "Claude CLI 세션이 종료되었습니다: {preview}\n\n{}",
-                            ChatProvider::Claude.login_hint()
+                        Err(tr!(
+                            "Claude CLI 세션이 종료되었습니다: {preview}\n\n{hint}",
+                            preview = preview,
+                            hint = ChatProvider::Claude.login_hint()
                         ))
                     };
                 }
@@ -826,19 +829,19 @@ pub(super) fn parse_claude_stream_result(line: &str) -> Option<Result<String, St
                     .filter(|s| !s.trim().is_empty())
             })
             .or_else(|| (!subtype.is_empty()).then_some(subtype))
-            .unwrap_or("알 수 없는 오류");
-        Some(Err(format!(
-            "{} 오류: {}\n\n{}",
-            ChatProvider::Claude.label(),
-            strip_ansi(msg).trim(),
-            ChatProvider::Claude.login_hint()
+            .unwrap_or(tr!("알 수 없는 오류"));
+        Some(Err(tr!(
+            "{p} 오류: {err}\n\n{hint}",
+            p = ChatProvider::Claude.label(),
+            err = strip_ansi(msg).trim(),
+            hint = ChatProvider::Claude.login_hint()
         )))
     } else {
         let resp = strip_ansi(val.get("result").and_then(|v| v.as_str()).unwrap_or(""))
             .trim()
             .to_string();
         if resp.is_empty() {
-            Some(Err("Claude CLI가 빈 응답을 반환했습니다.".to_string()))
+            Some(Err(tr!("Claude CLI가 빈 응답을 반환했습니다.").to_string()))
         } else {
             Some(Ok(resp))
         }
@@ -961,7 +964,7 @@ pub(super) fn run_claude_persistent(
     let prompt = build_claude_turn_prompt(history, user_text, page, agent, include_history);
     let res = match guard.as_mut() {
         Some(w) => w.send_turn(&prompt, cancel, progress, images),
-        None => return Err("Claude CLI 워커 초기화 실패".to_string()),
+        None => return Err(tr!("Claude CLI 워커 초기화 실패").to_string()),
     };
     match res {
         Ok(text) => {
@@ -981,7 +984,7 @@ pub(super) fn run_claude_persistent(
         }
         Err(err) => {
             *guard = None;
-            let broken = err.contains("입력 전송 실패") || err.contains("세션이 종료되었습니다");
+            let broken = err.contains(tr!("입력 전송 실패")) || err.contains(tr!("세션이 종료되었습니다"));
             if was_reused && broken && !cancel.load(Ordering::Acquire) {
                 let mut fresh = ClaudeStreamWorker::spawn(model, effort, agent_mode)?;
                 let fresh_prompt = build_claude_turn_prompt(history, user_text, page, agent, true);
@@ -1125,7 +1128,7 @@ pub(super) fn build_cli_command(bin_path: &Path, args: &[String]) -> Result<Comm
         && is_cmd_shim
         && (arg_unsafe_for_cmd(&bin_path.to_string_lossy()) || args.iter().any(|a| arg_unsafe_for_cmd(a)))
     {
-        return Err("CLI 인자에 cmd.exe가 해석하는 특수문자(\" % & | < > ^ ! ( ) ; , = 또는 줄바꿈)가 있어 실행하지 않았습니다. 모델 ID를 확인하세요.".to_string());
+        return Err(tr!("CLI 인자에 cmd.exe가 해석하는 특수문자(\" % & | < > ^ ! ( ) ; , = 또는 줄바꿈)가 있어 실행하지 않았습니다. 모델 ID를 확인하세요.").to_string());
     }
 
     let mut cmd = if cfg!(windows) && is_cmd_shim {
@@ -1163,18 +1166,19 @@ pub(super) fn run_cli_agent(
         ChatProvider::Gemini => "gemini",
         ChatProvider::Codex => "codex",
         ChatProvider::Muse => "muse",
-        _ => return Err("지원되지 않는 CLI 에이전트입니다.".to_string()),
+        _ => return Err(tr!("지원되지 않는 CLI 에이전트입니다.").to_string()),
     };
     let Some(bin_path) = find_cli_binary(bin_name) else {
-        return Err(format!(
-            "`{bin_name}` CLI를 PATH에서 찾을 수 없습니다. 설치 후 {}",
-            provider.login_hint()
+        return Err(tr!(
+            "`{bin}` CLI를 PATH에서 찾을 수 없습니다. 설치 후 {hint}",
+            bin = bin_name,
+            hint = provider.login_hint()
         ));
     };
 
     let model = model.trim();
     if !model.is_empty() && !is_valid_model_id(model) {
-        return Err("유효하지 않은 모델 ID입니다.".to_string());
+        return Err(tr!("유효하지 않은 모델 ID입니다.").to_string());
     }
     let mut args: Vec<String> = match provider {
         ChatProvider::Gemini => vec!["-p".into(), "".into(), "--approval-mode".into(), "plan".into()],
@@ -1203,7 +1207,7 @@ pub(super) fn run_cli_agent(
     if provider == ChatProvider::Muse {
         // Muse reads the prompt from an argument or file, not stdin.
         let file = cwd.join("muse-prompt.txt");
-        std::fs::write(&file, prompt).map_err(|e| format!("프롬프트 파일 쓰기 실패: {e}"))?;
+        std::fs::write(&file, prompt).map_err(|e| tr!("프롬프트 파일 쓰기 실패: {e}", e = e))?;
         args.push("--prompt-file".into());
         args.push(file.to_string_lossy().into_owned());
     }
@@ -1236,7 +1240,7 @@ pub(super) fn run_cli_agent(
 
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("{} 실행 실패: {e}", provider.label()))?;
+        .map_err(|e| tr!("{p} 실행 실패: {e}", p = provider.label(), e = e))?;
     let job = win_job::ProcessJob::attach(&child);
 
     let mut stdin = child.stdin.take();
@@ -1261,7 +1265,7 @@ pub(super) fn run_cli_agent(
             let _ = child.kill();
             let _ = child.wait();
             drop(job);
-            return Err("요청이 중지되었습니다.".to_string());
+            return Err(tr!("요청이 중지되었습니다.").to_string());
         }
         if started.elapsed() > CLI_TIMEOUT {
             if let Some(j) = &job {
@@ -1270,7 +1274,7 @@ pub(super) fn run_cli_agent(
             let _ = child.kill();
             let _ = child.wait();
             drop(job);
-            return Err(format!("{} 응답 시간이 120초를 초과했습니다.", provider.label()));
+            return Err(tr!("{p} 응답 시간이 120초를 초과했습니다.", p = provider.label()));
         }
         match child.try_wait() {
             Ok(Some(st)) => break st,
@@ -1281,7 +1285,7 @@ pub(super) fn run_cli_agent(
                 }
                 let _ = child.kill();
                 drop(job);
-                return Err(format!("{} 프로세스 상태 확인 실패: {e}", provider.label()));
+                return Err(tr!("{p} 프로세스 상태 확인 실패: {e}", p = provider.label(), e = e));
             }
         }
     };
@@ -1297,7 +1301,7 @@ pub(super) fn run_cli_agent(
 
     if status.success() {
         if stdout.is_empty() {
-            Err(format!("{}가 빈 응답을 반환했습니다.", provider.label()))
+            Err(tr!("{p}가 빈 응답을 반환했습니다.", p = provider.label()))
         } else {
             Ok(stdout)
         }
@@ -1305,18 +1309,18 @@ pub(super) fn run_cli_agent(
         let detail = if !stderr.is_empty() { &stderr } else { &stdout };
         let short_detail: String = detail.chars().take(400).collect();
         if short_detail.is_empty() {
-            Err(format!(
-                "{} 실행 실패 (종료 코드 {:?}). {}",
-                provider.label(),
-                status.code(),
-                provider.login_hint()
+            Err(tr!(
+                "{p} 실행 실패 (종료 코드 {code}). {hint}",
+                p = provider.label(),
+                code = format!("{:?}", status.code()),
+                hint = provider.login_hint()
             ))
         } else {
-            Err(format!(
-                "{} 오류: {}\n\n{}",
-                provider.label(),
-                short_detail,
-                provider.login_hint()
+            Err(tr!(
+                "{p} 오류: {err}\n\n{hint}",
+                p = provider.label(),
+                err = short_detail,
+                hint = provider.login_hint()
             ))
         }
     }

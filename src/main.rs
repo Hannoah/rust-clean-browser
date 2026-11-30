@@ -1,5 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[macro_use]
+mod i18n;
+mod i18n_table;
+
 mod app;
 mod bookmarks;
 mod chat;
@@ -33,7 +37,13 @@ fn main() {
     }
     // First run: ask before touching other browsers (welcome page), so skip the
     // silent auto-import this once and let the user's choice drive it.
-    let ask_first_run = !prefs::UiPrefs::load().onboarded && !bookmarks::BookmarkStore::has_personal_bookmarks();
+    let ui_prefs = prefs::UiPrefs::load();
+    i18n::set(i18n::resolve(ui_prefs.language));
+    if launch.import_bookmarks {
+        bookmarks::import_on_install();
+        return;
+    }
+    let ask_first_run = !ui_prefs.onboarded && !bookmarks::BookmarkStore::has_personal_bookmarks();
     // Parse Chrome's bookmark file while the runtime and window system initialise.
     let bookmarks = std::thread::spawn(move || {
         if ask_first_run {

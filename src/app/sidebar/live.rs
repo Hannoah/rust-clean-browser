@@ -34,16 +34,16 @@ pub(in crate::app) fn live_label(live: &LiveActivity, agent_status: Option<&str>
     let secs = live.started.elapsed().as_secs();
     let base = if let Some(s) = live.steps.iter().rev().find(|s| s.running) {
         if s.detail.is_empty() {
-            format!("@{} 실행 중", s.name)
+            tr!("@{name} 실행 중", name = s.name)
         } else {
-            format!("@{} 실행 중 · {}", s.name, s.detail)
+            tr!("@{name} 실행 중 · {detail}", name = s.name, detail = s.detail)
         }
     } else if let Some(st) = agent_status {
         st.trim_end_matches('…').to_string()
     } else if live.writing {
-        "응답 작성 중".to_string()
+        tr!("응답 작성 중").to_string()
     } else {
-        "생각 중".to_string()
+        tr!("생각 중").to_string()
     };
     if secs < 3 {
         format!("{base}…")

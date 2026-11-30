@@ -578,7 +578,7 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
         h,
         r#"<div id="chat-settings" class="sb-settings{enter_cls}"{enter_style}>"#
     );
-    h.push_str(r#"<div class="set-sec"><div class="set-lbl">AI 프로바이더</div><div class="set-chips">"#);
+    h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦AI 프로바이더⟧</div><div class="set-chips">"#);
     for &p in state.providers {
         let is_act = p == state.provider;
         let cli_missing = p.is_cli() && !state.avail.is_available(p);
@@ -601,7 +601,7 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
     if state.provider.is_cli() {
         let _ = write!(
             h,
-            r#"<div class="set-sec"><div class="set-lbl">연결</div><div class="set-row"><span class="set-note">{hint}</span><div class="set-btns"><div class="sbtn" data-action="chat-open-login">터미널 로그인</div></div></div></div>"#,
+            r#"<div class="set-sec"><div class="set-lbl">⟦연결⟧</div><div class="set-row"><span class="set-note">{hint}</span><div class="set-btns"><div class="sbtn" data-action="chat-open-login">⟦터미널 로그인⟧</div></div></div></div>"#,
             hint = html_escape(state.provider.login_hint()),
         );
         // Only the Gemini (`agy`) and Claude CLI agents accept an `--effort` flag.
@@ -609,8 +609,13 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
             state.provider,
             crate::chat::ChatProvider::Agy | crate::chat::ChatProvider::Claude | crate::chat::ChatProvider::Muse
         ) {
-            h.push_str(r#"<div class="set-sec"><div class="set-lbl">Effort (추론 강도 · 자동은 제어 모드에서 낮음)</div><div class="set-chips">"#);
-            for (id, lbl) in [("", "자동"), ("low", "낮음"), ("medium", "중간"), ("high", "높음")] {
+            h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦Effort (추론 강도 · 자동은 제어 모드에서 낮음)⟧</div><div class="set-chips">"#);
+            for (id, lbl) in [
+                ("", tr!("자동")),
+                ("low", tr!("낮음")),
+                ("medium", tr!("중간")),
+                ("high", tr!("높음")),
+            ] {
                 let cls = if state.effort == id {
                     "set-chip active"
                 } else {
@@ -623,14 +628,14 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
     } else {
         let (key_lbl, key_ph): (String, &str) = if state.has_api_key {
             (
-                format!("API Key · 저장됨 {}", state.api_key_hint),
-                "바꾸려면 새 키 입력",
+                tr!("API Key · 저장됨 {hint}", hint = state.api_key_hint),
+                tr!("바꾸려면 새 키 입력"),
             )
         } else {
-            ("API Key (로컬 Ollama는 비워두기)".to_string(), "sk-...")
+            (tr!("API Key (로컬 Ollama는 비워두기)").to_string(), "sk-...")
         };
         let clear_key_btn = if state.has_api_key {
-            r#"<div class="sbtn danger" data-action="chat-clear-key">키 삭제</div>"#
+            r#"<div class="sbtn danger" data-action="chat-clear-key">⟦키 삭제⟧</div>"#
         } else {
             ""
         };
@@ -650,8 +655,8 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
   <div class="set-lbl">Endpoint URL (Ollama: http://localhost:11434/v1/chat/completions)</div><input id="chat-api-endpoint" class="set-inp" type="text" value="{ep}" />
   <div class="set-lbl">{key_lbl}</div><div class="key-wrap"><input id="chat-api-key" class="set-inp secret" type="password" value="" placeholder="" /><div class="key-mask"><span id="chat-api-key-ph" class="key-ph">{key_ph}</span><span id="chat-api-key-dots"></span></div></div>
   <div class="set-row">
-    <span class="set-note">저장하면 연결을 확인하고 쓸 수 있는 모델을 불러옵니다.</span>
-    <div class="set-btns">{clear_key_btn}<div class="sbtn" data-action="chat-test-connection">연결 테스트</div><div class="sbtn primary" data-action="chat-save-settings">저장</div></div>
+    <span class="set-note">⟦저장하면 연결을 확인하고 쓸 수 있는 모델을 불러옵니다.⟧</span>
+    <div class="set-btns">{clear_key_btn}<div class="sbtn" data-action="chat-test-connection">⟦연결 테스트⟧</div><div class="sbtn primary" data-action="chat-save-settings">⟦저장⟧</div></div>
   </div>
 {conn_row}</div>"#,
             ep = html_escape(state.api_endpoint),
@@ -663,10 +668,10 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
     // Model: one list of what this provider can run (fetched from the endpoint / agy when
     // possible); click selects. IDs missing from the list are added below and selected at once.
     let refresh = if state.agy_models_loading {
-        r#"<span class="sheet-tag">불러오는 중…</span>"#.to_string()
+        r#"<span class="sheet-tag">⟦불러오는 중…⟧</span>"#.to_string()
     } else if state.provider == crate::chat::ChatProvider::Agy || !state.provider.is_cli() {
         format!(
-            r#"<div class="sheet-act" data-action="chat-refresh-models">{}<span>새로고침</span></div>"#,
+            r#"<div class="sheet-act" data-action="chat-refresh-models">{}<span>⟦새로고침⟧</span></div>"#,
             svg(Icon::Reload, 10)
         )
     } else {
@@ -674,12 +679,12 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
     };
     let _ = write!(
         h,
-        r#"<div class="set-sec"><div class="set-lbl-row"><span class="set-lbl">모델</span>{refresh}</div>"#,
+        r#"<div class="set-sec"><div class="set-lbl-row"><span class="set-lbl">⟦모델⟧</span>{refresh}</div>"#,
     );
     if let Some(err) = state.models_error {
         let _ = write!(
             h,
-            r#"<div class="set-note">모델 목록을 불러오지 못해 기본 목록을 표시합니다 · {}</div>"#,
+            r#"<div class="set-note">⟦모델 목록을 불러오지 못해 기본 목록을 표시합니다⟧ · {}</div>"#,
             html_escape(&truncate_chars(err, 90)),
         );
     }
@@ -695,7 +700,7 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
         };
         let del = if state.custom_models.iter().any(|m| m == &opt.id) {
             format!(
-                r#"<span class="mdl-del" data-action="chat-custom-model-del:{}" title="목록에서 삭제">×</span>"#,
+                r#"<span class="mdl-del" data-action="chat-custom-model-del:{}" title="⟦목록에서 삭제⟧">×</span>"#,
                 html_escape(&opt.id)
             )
         } else {
@@ -714,24 +719,24 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
         );
     }
     h.push_str("</div>");
-    h.push_str(r#"<div style="display:flex;gap:5px;align-items:center"><input id="chat-custom-model" class="set-inp" style="flex:1" type="text" value="" placeholder="목록에 없는 모델 ID 직접 입력" /><div class="sbtn" data-action="chat-custom-model-add">추가</div></div></div>"#);
+    h.push_str(r#"<div style="display:flex;gap:5px;align-items:center"><input id="chat-custom-model" class="set-inp" style="flex:1" type="text" value="" placeholder="⟦목록에 없는 모델 ID 직접 입력⟧" /><div class="sbtn" data-action="chat-custom-model-add">⟦추가⟧</div></div></div>"#);
 
     let _ = write!(
         h,
-        r#"<div class="set-sec"><div class="set-lbl">글자 크기</div><div class="font-row"><div class="font-step" data-action="chat-font:dec" title="작게">−</div><span class="font-val">{fs}px</span><div class="font-step" data-action="chat-font:inc" title="크게">+</div><div class="font-step" data-action="chat-font:reset" title="기본 크기">기본</div><span class="font-prev" style="font-size:{fs}px">가나다 Abc</span></div></div>"#,
+        r#"<div class="set-sec"><div class="set-lbl">⟦글자 크기⟧</div><div class="font-row"><div class="font-step" data-action="chat-font:dec" title="⟦작게⟧">−</div><span class="font-val">{fs}px</span><div class="font-step" data-action="chat-font:inc" title="⟦크게⟧">+</div><div class="font-step" data-action="chat-font:reset" title="⟦기본 크기⟧">⟦기본⟧</div><span class="font-prev" style="font-size:{fs}px">⟦가나다 Abc⟧</span></div></div>"#,
         fs = state.font_size,
     );
 
-    h.push_str(r#"<div class="set-sec"><div class="set-lbl">브라우저 제어용 빠른 모델</div><div class="set-chips">"#);
+    h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦브라우저 제어용 빠른 모델⟧</div><div class="set-chips">"#);
     let ctrl_same_cls = if state.control_model_id.is_empty() {
         "set-chip active"
     } else {
         "set-chip"
     };
     let ctrl_auto_lbl = if state.provider == crate::chat::ChatProvider::Agy {
-        "자동 (Flash Low · 빠름)"
+        tr!("자동 (Flash Low · 빠름)")
     } else {
-        "대화 모델과 동일"
+        tr!("대화 모델과 동일")
     };
     let _ = write!(
         h,
@@ -752,31 +757,31 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
     }
     h.push_str("</div></div>");
 
-    h.push_str(r#"<div class="set-sec"><div class="set-lbl">제어 프리셋 (원클릭 매크로)</div>"#);
+    h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦제어 프리셋 (원클릭 매크로)⟧</div>"#);
     if !state.custom_presets.is_empty() {
         h.push_str(r#"<div class="set-chips">"#);
         for (i, preset) in state.custom_presets.iter().enumerate() {
             let _ = write!(
                 h,
-                r#"<div class="set-chip"><span>{title}</span><span style="margin-left:4px;opacity:0.7" data-action="chat-preset-del:{i}" title="삭제">×</span></div>"#,
+                r#"<div class="set-chip"><span>{title}</span><span style="margin-left:4px;opacity:0.7" data-action="chat-preset-del:{i}" title="⟦삭제⟧">×</span></div>"#,
                 title = html_escape(&preset.title),
             );
         }
         h.push_str("</div>");
     }
     h.push_str(
-        r#"<div style="display:flex;gap:5px;align-items:center"><input id="chat-preset-title" class="set-inp" style="flex:0 0 110px" type="text" value="" placeholder="이름" /><input id="chat-preset-prompt" class="set-inp" style="flex:1" type="text" value="" placeholder="실행할 지시 내용" /><div class="sbtn" data-action="chat-preset-add">추가</div></div><div class="set-note">이름과 지시 내용을 입력하고 추가하면 빈 대화 화면에 실행 카드로 나타납니다.</div></div>"#,
+        r#"<div style="display:flex;gap:5px;align-items:center"><input id="chat-preset-title" class="set-inp" style="flex:0 0 110px" type="text" value="" placeholder="⟦이름⟧" /><input id="chat-preset-prompt" class="set-inp" style="flex:1" type="text" value="" placeholder="⟦실행할 지시 내용⟧" /><div class="sbtn" data-action="chat-preset-add">⟦추가⟧</div></div><div class="set-note">⟦이름과 지시 내용을 입력하고 추가하면 빈 대화 화면에 실행 카드로 나타납니다.⟧</div></div>"#,
     );
     h.push_str("</div>");
 }
 
 fn fmt_secs(ms: u64) -> String {
     if ms < 10_000 {
-        format!("{:.1}초", ms as f64 / 1000.0)
+        tr!("{n}초", n = format!("{:.1}", ms as f64 / 1000.0))
     } else if ms < 60_000 {
-        format!("{}초", ms / 1000)
+        tr!("{n}초", n = ms / 1000)
     } else {
-        format!("{}분 {}초", ms / 60_000, (ms / 1000) % 60)
+        tr!("{m}분 {s}초", m = ms / 60_000, s = (ms / 1000) % 60)
     }
 }
 
@@ -785,18 +790,18 @@ fn activity_cards(steps: &[crate::chat::ActivityStep]) -> String {
     let mut out = String::from(r#"<div class="act-list">"#);
     for s in steps {
         let (cls, st) = if s.running {
-            ("act-st run", "실행 중".to_string())
+            ("act-st run", tr!("실행 중").to_string())
         } else if s.ok {
             (
                 "act-st",
                 if s.ms > 0 {
-                    format!("완료 · {}", fmt_secs(s.ms))
+                    tr!("완료 · {t}", t = fmt_secs(s.ms))
                 } else {
-                    "완료".to_string()
+                    tr!("완료").to_string()
                 },
             )
         } else {
-            ("act-st err", "오류".to_string())
+            ("act-st err", tr!("오류").to_string())
         };
         let _ = write!(
             out,
@@ -821,7 +826,7 @@ fn fmt_tokens(n: u32) -> String {
 /// (they keep their own context).
 fn context_row(state: &SidebarRenderState<'_>) -> String {
     let Some((used, max)) = state.context else {
-        return r#"<div class="comp-hint">Enter 전송 · Shift+Enter 줄바꿈</div>"#.to_string();
+        return r#"<div class="comp-hint">⟦Enter 전송 · Shift+Enter 줄바꿈⟧</div>"#.to_string();
     };
     let pct = (used as u64 * 100 / max.max(1) as u64).min(100) as u32;
     let lvl = match pct {
@@ -834,14 +839,14 @@ fn context_row(state: &SidebarRenderState<'_>) -> String {
         r#"<svg width="12" height="12" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="2.5"/><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="{dash:.1} 37.7" transform="rotate(-90 8 8)"/></svg>"#
     );
     let btn = if state.compacting {
-        r#"<span class="ctx-compact busy">압축 중…</span>"#
+        r#"<span class="ctx-compact busy">⟦압축 중…⟧</span>"#
     } else if state.can_compact && !state.is_loading {
-        r#"<span class="ctx-compact" data-action="chat-compact" title="지금까지의 대화를 요약해 컨텍스트를 비웁니다">대화 압축</span>"#
+        r#"<span class="ctx-compact" data-action="chat-compact" title="⟦지금까지의 대화를 요약해 컨텍스트를 비웁니다⟧">⟦대화 압축⟧</span>"#
     } else {
         ""
     };
     format!(
-        r#"<div class="comp-hint ctx-row"><span class="ctx-meter{lvl}" title="다음 요청에 실릴 대화 추정치 (페이지 본문 제외) · 한글 기준 대략치">{ring}<span>컨텍스트 {} / {} · {pct}%</span></span>{btn}</div>"#,
+        r#"<div class="comp-hint ctx-row"><span class="ctx-meter{lvl}" title="⟦다음 요청에 실릴 대화 추정치 (페이지 본문 제외) · 한글 기준 대략치⟧">{ring}<span>⟦컨텍스트⟧ {} / {} · {pct}%</span></span>{btn}</div>"#,
         fmt_tokens(used),
         fmt_tokens(max),
     )
@@ -851,15 +856,17 @@ fn render_history_panel(h: &mut String, state: &SidebarRenderState<'_>) {
     let del_all = if state.history.is_empty() {
         String::new()
     } else {
-        r#"<div class="sbtn danger" data-action="chat-del-all">전체 삭제</div>"#.to_string()
+        r#"<div class="sbtn danger" data-action="chat-del-all">⟦전체 삭제⟧</div>"#.to_string()
     };
     let _ = write!(
         h,
-        r#"<div class="hist-hdr"><div><div class="hist-t">대화 기록</div><div class="hist-sub">이 PC에만 저장됩니다 · {n}개</div></div>{del_all}</div>"#,
+        r#"<div class="hist-hdr"><div><div class="hist-t">⟦대화 기록⟧</div><div class="hist-sub">⟦이 PC에만 저장됩니다⟧ · {n}</div></div>{del_all}</div>"#,
         n = state.history.len(),
     );
     if state.history.is_empty() {
-        h.push_str(r#"<div class="hist-empty">저장된 대화가 없습니다.<br/>대화를 시작하면 자동으로 저장됩니다.</div>"#);
+        h.push_str(
+            r#"<div class="hist-empty">⟦저장된 대화가 없습니다.⟧<br/>⟦대화를 시작하면 자동으로 저장됩니다.⟧</div>"#,
+        );
         return;
     }
     let (enter_cls, enter_style) = enter_attrs(state.motion.panel_ms, ENTER_WINDOW_MS);
@@ -873,7 +880,7 @@ fn render_history_panel(h: &mut String, state: &SidebarRenderState<'_>) {
         };
         let _ = write!(
             h,
-            r#"<div class="{cls}" data-action="chat-load:{id}"><div class="hist-main"><span class="hist-title">{title}</span><span class="hist-meta">{when} · 메시지 {n}개</span></div><span class="hist-del" data-action="chat-del:{id}" title="이 대화 삭제">{trash}</span></div>"#,
+            r#"<div class="{cls}" data-action="chat-load:{id}"><div class="hist-main"><span class="hist-title">{title}</span><span class="hist-meta">{when} · ⟦메시지⟧ {n}</span></div><span class="hist-del" data-action="chat-del:{id}" title="⟦이 대화 삭제⟧">{trash}</span></div>"#,
             id = s.id,
             title = html_escape(&s.title),
             when = format_relative_time(s.updated),
@@ -889,35 +896,55 @@ fn render_quick_actions(state: &SidebarRenderState<'_>, is_internal: bool) -> St
             (
                 "chat-quick:extract-tables",
                 Icon::Sparkles,
-                "표 데이터 추출",
-                "테이블 전체를 표로 정리",
+                tr!("표 데이터 추출"),
+                tr!("테이블 전체를 표로 정리"),
             ),
             (
                 "chat-quick:compare-tabs",
                 Icon::BookOpen,
-                "열린 탭 비교",
-                "탭 전환하며 핵심 비교",
+                tr!("열린 탭 비교"),
+                tr!("탭 전환하며 핵심 비교"),
             ),
             (
                 "chat-quick:extract-links",
                 Icon::ExternalLink,
-                "주요 링크 수집",
-                "페이지 링크 분류 정리",
+                tr!("주요 링크 수집"),
+                tr!("페이지 링크 분류 정리"),
             ),
-            ("chat-quick:summary", Icon::Zap, "페이지 요약", "핵심 내용 한눈에"),
+            (
+                "chat-quick:summary",
+                Icon::Zap,
+                tr!("페이지 요약"),
+                tr!("핵심 내용 한눈에"),
+            ),
         ]
     } else if is_internal {
         &[]
     } else {
         &[
-            ("chat-quick:summary", Icon::Sparkles, "페이지 요약", "핵심 내용 한눈에"),
-            ("chat-quick:bullets", Icon::BookOpen, "핵심 포인트", "3~5줄 불릿 정리"),
-            ("chat-quick:explain-ko", Icon::Zap, "쉽게 설명", "한국어 쉬운 해설"),
+            (
+                "chat-quick:summary",
+                Icon::Sparkles,
+                tr!("페이지 요약"),
+                tr!("핵심 내용 한눈에"),
+            ),
+            (
+                "chat-quick:bullets",
+                Icon::BookOpen,
+                tr!("핵심 포인트"),
+                tr!("3~5줄 불릿 정리"),
+            ),
+            (
+                "chat-quick:explain-ko",
+                Icon::Zap,
+                tr!("쉽게 설명"),
+                tr!("한국어 쉬운 해설"),
+            ),
             (
                 "chat-quick:translate",
                 Icon::ExternalLink,
-                "한국어 번역",
-                "자연스러운 번역",
+                tr!("한국어 번역"),
+                tr!("자연스러운 번역"),
             ),
         ]
     };
@@ -955,7 +982,7 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
     let on = |b: bool| if b { "sb-hbtn on" } else { "sb-hbtn" };
     let tab = |b: bool| if b { "sb-tab on" } else { "sb-tab" };
     let mode_badge = if state.agent_control {
-        r#"<span class="sb-mode-pill"><span class="pdot ok"></span><span>제어</span></span>"#
+        r#"<span class="sb-mode-pill"><span class="pdot ok"></span><span>⟦제어⟧</span></span>"#
     } else {
         ""
     };
@@ -963,11 +990,11 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
         h,
         r#"</style></head><body><div class="sb-shell{shell_cls}"{shell_style}>
 <div class="sb-hdr">
-  <div class="sb-title"><span class="sb-title-ico">{spark}</span><div class="sb-tabs"><div class="{chat_tab}" data-action="chat-tab:chat">대화</div><div class="{hist_tab}" data-action="chat-tab:history">기록</div><div class="{set_tab}" data-action="chat-tab:settings">설정</div></div>{mode_badge}</div>
+  <div class="sb-title"><span class="sb-title-ico">{spark}</span><div class="sb-tabs"><div class="{chat_tab}" data-action="chat-tab:chat">⟦대화⟧</div><div class="{hist_tab}" data-action="chat-tab:history">⟦기록⟧</div><div class="{set_tab}" data-action="chat-tab:settings">⟦설정⟧</div></div>{mode_badge}</div>
   <div class="sb-acts">
-    <div class="sb-hbtn" data-action="chat-clear" title="새 대화">{plus}</div>
-    <div class="{width_cls}" data-action="chat-toggle-width" title="사이드바 폭 전환 (경계 드래그로도 조절)">{width_ico}</div>
-    <div class="sb-hbtn" data-action="toggle-sidebar" title="닫기 (Ctrl+Shift+I)">{close}</div>
+    <div class="sb-hbtn" data-action="chat-clear" title="⟦새 대화⟧">{plus}</div>
+    <div class="{width_cls}" data-action="chat-toggle-width" title="⟦사이드바 폭 전환 (경계 드래그로도 조절)⟧">{width_ico}</div>
+    <div class="sb-hbtn" data-action="toggle-sidebar" title="⟦닫기 (Ctrl+Shift+I)⟧">{close}</div>
   </div>
 </div>"#,
         spark = svg(Icon::Sparkles, 13),
@@ -1012,8 +1039,8 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
             h,
             r#"<div class="sb-empty">
   <div class="sb-emblem">{emblem}</div>
-  <div class="sb-empty-t">무엇을 도와드릴까요?</div>
-  <div class="sb-empty-s">웹페이지를 읽고 요약·번역·코드 분석까지 바로 답해드립니다.</div>
+  <div class="sb-empty-t">⟦무엇을 도와드릴까요?⟧</div>
+  <div class="sb-empty-s">⟦웹페이지를 읽고 요약·번역·코드 분석까지 바로 답해드립니다.⟧</div>
   {page_pill}
   {quick}
 </div>"#,
@@ -1039,7 +1066,7 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
                         .as_deref()
                         .map(|t| {
                             format!(
-                                r#"<div class="msg-u-ctx"><span class="sb-page-dot"></span>페이지 포함 · {}</div>"#,
+                                r#"<div class="msg-u-ctx"><span class="sb-page-dot"></span>⟦페이지 포함⟧ · {}</div>"#,
                                 html_escape(&truncate_chars(t, 28))
                             )
                         })
@@ -1066,7 +1093,7 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
                     } else {
                         let regen = if Some(idx) == last_assistant && !state.is_loading {
                             format!(
-                                r#"<span class="chat-copy" data-action="chat-regen" title="이 답변 다시 생성">{regen_svg}<span>다시 생성</span></span>"#
+                                r#"<span class="chat-copy" data-action="chat-regen" title="⟦이 답변 다시 생성⟧">{regen_svg}<span>⟦다시 생성⟧</span></span>"#
                             )
                         } else {
                             String::new()
@@ -1076,7 +1103,7 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
                             .map(|ms| format!(r#"<span class="ftr-time">{}</span>"#, fmt_secs(ms)))
                             .unwrap_or_default();
                         format!(
-                            r#"<div class="msg-a-ftr"><span class="chat-copy" data-action="chat-copy-msg:{idx}" title="답변 전체 복사">{copy_svg}<span>복사</span></span>{regen}{time}</div>"#
+                            r#"<div class="msg-a-ftr"><span class="chat-copy" data-action="chat-copy-msg:{idx}" title="⟦답변 전체 복사⟧">{copy_svg}<span>⟦복사⟧</span></span>{regen}{time}</div>"#
                         )
                     };
                     let activity = if msg.activity.is_empty() {
@@ -1085,9 +1112,9 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
                         let open = state.activity_open.contains(&idx);
                         let errs = msg.activity.iter().filter(|s| !s.ok).count();
                         let label = if errs > 0 {
-                            format!("도구 {}개 사용 · 오류 {errs}", msg.activity.len())
+                            tr!("도구 {n}개 사용 · 오류 {errs}", n = msg.activity.len(), errs = errs)
                         } else {
-                            format!("도구 {}개 사용", msg.activity.len())
+                            tr!("도구 {n}개 사용", n = msg.activity.len())
                         };
                         format!(
                             r#"<div class="act-sum{}" data-action="chat-activity:{idx}"><span>{label}</span><span class="chev">{}</span></div>{}"#,
@@ -1116,13 +1143,13 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
                 crate::chat::ChatRole::Summary => {
                     let _ = write!(
                         h,
-                        r#"<div class="sum-card{enter_cls}"{enter_style}><div class="sum-hdr">{ico}<span>이전 대화 요약</span><span>· 이후 요청엔 이 요약과 새 대화만 전달</span></div><div class="msg-body">{body}</div></div>"#,
+                        r#"<div class="sum-card{enter_cls}"{enter_style}><div class="sum-hdr">{ico}<span>⟦이전 대화 요약⟧</span><span>⟦· 이후 요청엔 이 요약과 새 대화만 전달⟧</span></div><div class="msg-body">{body}</div></div>"#,
                         ico = svg(Icon::BookOpen, 12),
                         body = crate::chat::render_markdown_to_html(&msg.text, &mut code_blocks),
                     );
                 }
                 crate::chat::ChatRole::Error => {
-                    let tag = msg.provider_label.as_deref().unwrap_or("안내");
+                    let tag = msg.provider_label.as_deref().unwrap_or(tr!("안내"));
                     let show_retry = state.can_retry && idx + 1 == msg_count;
                     let show_login = state.provider.is_cli();
                     let mut acts_html = String::new();
@@ -1131,13 +1158,13 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
                         if show_retry {
                             let _ = write!(
                                 acts_html,
-                                r#"<div class="err-retry" data-action="chat-retry">{}<span>다시 시도</span></div>"#,
+                                r#"<div class="err-retry" data-action="chat-retry">{}<span>⟦다시 시도⟧</span></div>"#,
                                 svg(Icon::Reload, 11)
                             );
                         }
                         if show_login {
                             acts_html.push_str(
-                                r#"<div class="err-retry" data-action="chat-open-login"><span>로그인 열기</span></div>"#,
+                                r#"<div class="err-retry" data-action="chat-open-login"><span>⟦로그인 열기⟧</span></div>"#,
                             );
                         }
                         acts_html.push_str("</div>");
@@ -1154,9 +1181,9 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
     }
 
     if state.is_loading && !state.show_history {
-        let (live_lbl, steps) = state.live.clone().unwrap_or_else(|| ("생각 중…".to_string(), &[]));
+        let (live_lbl, steps) = state.live.clone().unwrap_or_else(|| (tr!("생각 중…").to_string(), &[]));
         // Skeleton lines only while nothing is known yet; then the steps take their place.
-        let skeleton = if steps.is_empty() && !live_lbl.starts_with("응답 작성") {
+        let skeleton = if steps.is_empty() && !live_lbl.starts_with(tr!("응답 작성 중")) {
             r#"<div class="sk-msg"><div class="sk-line w1"></div><div class="sk-line w2"></div><div class="sk-line w3"></div></div>"#
         } else {
             ""
@@ -1168,7 +1195,7 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
         };
         let _ = write!(
             h,
-            r#"<div class="msg-a rb-in"><div class="msg-a-hdr"><span class="msg-a-ico">{spark}</span><span class="msg-a-tag">{prov}</span><span class="chat-copy sk-stop" data-action="chat-stop">중지</span></div><div class="act-live"><span id="act-live-txt" class="act-live-txt">{lbl}</span></div>{cards}{skeleton}</div>"#,
+            r#"<div class="msg-a rb-in"><div class="msg-a-hdr"><span class="msg-a-ico">{spark}</span><span class="msg-a-tag">{prov}</span><span class="chat-copy sk-stop" data-action="chat-stop">⟦중지⟧</span></div><div class="act-live"><span id="act-live-txt" class="act-live-txt">{lbl}</span></div>{cards}{skeleton}</div>"#,
             spark = svg(Icon::Sparkles, 11),
             prov = html_escape(state.provider.short_label()),
             lbl = html_escape(&live_lbl),
@@ -1176,7 +1203,7 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
         if let Some((desc, host)) = state.agent_confirm {
             let _ = write!(
                 h,
-                r#"<div class="agent-confirm"><div class="ac-t">새 사이트로 이동 요청</div><div>AI가 <b>{host}</b>(으)로 이동하려고 합니다. 웹페이지에 숨겨진 지시일 수 있으니 요청한 작업이 맞는지 확인하세요.</div><div class="ac-d">{desc}</div><div class="ac-btns"><div class="sbtn" data-action="agent-confirm:deny">중단</div><div class="sbtn primary" data-action="agent-confirm:allow">허용</div></div></div>"#,
+                r#"<div class="agent-confirm"><div class="ac-t">⟦새 사이트로 이동 요청⟧</div><div>⟦AI가⟧ <b>{host}</b>⟦(으)로 이동하려고 합니다. 웹페이지에 숨겨진 지시일 수 있으니 요청한 작업이 맞는지 확인하세요.⟧</div><div class="ac-d">{desc}</div><div class="ac-btns"><div class="sbtn" data-action="agent-confirm:deny">⟦중단⟧</div><div class="sbtn primary" data-action="agent-confirm:allow">⟦허용⟧</div></div></div>"#,
                 host = html_escape(host),
                 desc = html_escape(desc),
             );
@@ -1190,11 +1217,11 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
             let (enter_cls, enter_style) = enter_attrs(state.motion.panel_ms, ENTER_WINDOW_MS);
             let _ = write!(
                 h,
-                r#"<div class="sb-sheet{enter_cls}"{enter_style}><div class="sheet-hdr"><span>에이전트 / API 선택</span></div><div class="sheet-list"><div class="sheet-sec">로컬 로그인 에이전트</div>"#
+                r#"<div class="sb-sheet{enter_cls}"{enter_style}><div class="sheet-hdr"><span>⟦에이전트 / API 선택⟧</span></div><div class="sheet-list"><div class="sheet-sec">⟦로컬 로그인 에이전트⟧</div>"#
             );
             for &prov in state.providers {
                 if prov == crate::chat::ChatProvider::OpenAiApi {
-                    h.push_str(r#"<div class="sheet-sec">직접 API / 로컬 LLM</div>"#);
+                    h.push_str(r#"<div class="sheet-sec">⟦직접 API / 로컬 LLM⟧</div>"#);
                 }
                 let is_act = prov == state.provider;
                 let row_cls = if is_act { "sheet-row active" } else { "sheet-row" };
@@ -1211,7 +1238,7 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
                 let right = if is_act {
                     format!(r#"<span class="sheet-chk">{chk}</span>"#)
                 } else if prov.is_cli() && !state.avail.is_available(prov) {
-                    r#"<span class="sheet-tag">미설치</span>"#.to_string()
+                    r#"<span class="sheet-tag">⟦미설치⟧</span>"#.to_string()
                 } else {
                     String::new()
                 };
@@ -1228,10 +1255,10 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
             let chk = svg(Icon::Check, 13);
             let refresh_btn = if state.provider == crate::chat::ChatProvider::Agy {
                 if state.agy_models_loading {
-                    r#"<span class="sheet-tag">불러오는 중…</span>"#.to_string()
+                    r#"<span class="sheet-tag">⟦불러오는 중…⟧</span>"#.to_string()
                 } else {
                     format!(
-                        r#"<div class="sheet-act" data-action="chat-refresh-models">{}<span>새로고침</span></div>"#,
+                        r#"<div class="sheet-act" data-action="chat-refresh-models">{}<span>⟦새로고침⟧</span></div>"#,
                         svg(Icon::Reload, 11)
                     )
                 }
@@ -1241,7 +1268,7 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
             let (enter_cls, enter_style) = enter_attrs(state.motion.panel_ms, ENTER_WINDOW_MS);
             let _ = write!(
                 h,
-                r#"<div class="sb-sheet{enter_cls}"{enter_style}><div class="sheet-hdr"><span>{} 모델 선택</span>{refresh_btn}</div><div class="sheet-list">"#,
+                r#"<div class="sb-sheet{enter_cls}"{enter_style}><div class="sheet-hdr"><span>⟦모델 선택⟧ · {}</span>{refresh_btn}</div><div class="sheet-list">"#,
                 html_escape(state.provider.short_label()),
             );
             for opt in state.model_options {
@@ -1266,7 +1293,7 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
             }
             let _ = write!(
                 h,
-                r#"</div><div class="sheet-ftr" data-action="chat-tab:settings"><span>모델 추가 · 설정</span>{}</div></div>"#,
+                r#"</div><div class="sheet-ftr" data-action="chat-tab:settings"><span>⟦모델 추가 · 설정⟧</span>{}</div></div>"#,
                 svg(Icon::ChevronRight, 12),
             );
         }
@@ -1300,19 +1327,19 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
         (
             "cpill ctx",
             String::new(),
-            "내부 페이지에서는 페이지 내용을 함께 보낼 수 없습니다".to_string(),
+            tr!("내부 페이지에서는 페이지 내용을 함께 보낼 수 없습니다").to_string(),
         )
     } else if state.include_page {
         (
             "cpill ctx on",
             r#" data-action="chat-toggle-page""#.to_string(),
-            "현재 페이지 본문을 함께 보냄 (끄려면 클릭)".to_string(),
+            tr!("현재 페이지 본문을 함께 보냄 (끄려면 클릭)").to_string(),
         )
     } else {
         (
             "cpill ctx",
             r#" data-action="chat-toggle-page""#.to_string(),
-            "현재 페이지 본문 포함 켜기".to_string(),
+            tr!("현재 페이지 본문 포함 켜기").to_string(),
         )
     };
     let ctrl_cls = if state.agent_control {
@@ -1323,12 +1350,12 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
     let chev = svg(Icon::ChevronDown, 10);
     let send_btn = if state.is_loading {
         format!(
-            r#"<div class="send-btn stop" data-action="chat-stop" title="생성 중지">{}</div>"#,
+            r#"<div class="send-btn stop" data-action="chat-stop" title="⟦생성 중지⟧">{}</div>"#,
             svg(Icon::Stop, 12)
         )
     } else {
         format!(
-            r#"<div class="send-btn" data-action="chat-send" title="전송 (Enter)">{}</div>"#,
+            r#"<div class="send-btn" data-action="chat-send" title="⟦전송 (Enter)⟧">{}</div>"#,
             svg(Icon::Send, 13)
         )
     };
@@ -1338,14 +1365,14 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
         r#"<div class="sb-comp"{comp_style}>
   <div class="composer">
     {att_row}
-    <textarea id="chat-input" rows="1" style="height:{input_h}px" placeholder="무엇이든 물어보세요…">{draft}</textarea>
+    <textarea id="chat-input" rows="1" style="height:{input_h}px" placeholder="⟦무엇이든 물어보세요…⟧">{draft}</textarea>
     <div class="comp-bar">
       <div class="comp-left">
-        <div class="cpill att" data-action="chat-attach" title="파일 첨부 (이미지·PDF·텍스트, 이미지는 Ctrl+V로 붙여넣기)">{clip}</div>
-        <div class="{prov_pill_cls}" data-action="chat-picker:provider" title="에이전트 / API 전환">{prov_dot}<span class="cpill-txt">{prov_lbl}</span><span class="cpill-chev">{chev}</span></div>
-        <div class="{mod_pill_cls}" data-action="chat-picker:model" title="사용할 모델 변경"><span class="cpill-txt">{mod_lbl}</span><span class="cpill-chev">{chev}</span></div>
-        <div class="{ctx_cls}"{ctx_action} title="{ctx_tip}"><span class="cpill-dot"></span><span class="cpill-txt">페이지</span></div>
-        <div class="{ctrl_cls}" data-action="chat-toggle-control" title="AI 에이전트 브라우저 화면 제어 (클릭·입력·이동)"><span class="cpill-dot"></span><span class="cpill-txt">제어</span></div>
+        <div class="cpill att" data-action="chat-attach" title="⟦파일 첨부 (이미지·PDF·텍스트, 이미지는 Ctrl+V로 붙여넣기)⟧">{clip}</div>
+        <div class="{prov_pill_cls}" data-action="chat-picker:provider" title="⟦에이전트 / API 전환⟧">{prov_dot}<span class="cpill-txt">{prov_lbl}</span><span class="cpill-chev">{chev}</span></div>
+        <div class="{mod_pill_cls}" data-action="chat-picker:model" title="⟦사용할 모델 변경⟧"><span class="cpill-txt">{mod_lbl}</span><span class="cpill-chev">{chev}</span></div>
+        <div class="{ctx_cls}"{ctx_action} title="{ctx_tip}"><span class="cpill-dot"></span><span class="cpill-txt">⟦페이지⟧</span></div>
+        <div class="{ctrl_cls}" data-action="chat-toggle-control" title="⟦AI 에이전트 브라우저 화면 제어 (클릭·입력·이동)⟧"><span class="cpill-dot"></span><span class="cpill-txt">⟦제어⟧</span></div>
       </div>
       {send_btn}
     </div>
@@ -1367,7 +1394,7 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
         mod_lbl = html_escape(&truncate_chars(state.active_model_label, 15)),
     );
 
-    (h, code_blocks)
+    (crate::i18n::localize(&h), code_blocks)
 }
 
 /// File chips: under a sent message (`removable == false`) or above the chat box.
@@ -1379,7 +1406,7 @@ fn attachment_chips<S: AsRef<str>>(names: &[S], removable: bool) -> String {
     for (i, n) in names.iter().enumerate() {
         let x = if removable {
             format!(
-                r#"<span class="att-x" data-action="chat-attach-del:{i}" title="첨부 취소">{}</span>"#,
+                r#"<span class="att-x" data-action="chat-attach-del:{i}" title="⟦첨부 취소⟧">{}</span>"#,
                 svg(Icon::Close, 10)
             )
         } else {

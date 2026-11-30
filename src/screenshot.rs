@@ -64,19 +64,19 @@ pub fn capture_region_png(hwnd: isize, x: i32, y: i32, w: u32, h: u32) -> Result
     const PW_RENDERFULLCONTENT: u32 = 2;
 
     if w == 0 || h == 0 {
-        return Err("빈 캡처 영역".into());
+        return Err(tr!("빈 캡처 영역").into());
     }
     // PrintWindow draws the whole window rect; find where the client origin sits inside it.
     let mut wr = Rect { l: 0, t: 0, r: 0, b: 0 };
     let mut origin = Point { x: 0, y: 0 };
     let (ww, wh, ox, oy) = unsafe {
         if GetWindowRect(hwnd, &mut wr) == 0 || ClientToScreen(hwnd, &mut origin) == 0 {
-            return Err("창 위치를 읽지 못했습니다".into());
+            return Err(tr!("창 위치를 읽지 못했습니다").into());
         }
         (wr.r - wr.l, wr.b - wr.t, origin.x - wr.l, origin.y - wr.t)
     };
     if ww <= 0 || wh <= 0 {
-        return Err("창 크기가 0입니다".into());
+        return Err(tr!("창 크기가 0입니다").into());
     }
     let mut bgra = vec![0u8; (ww as usize) * (wh as usize) * 4];
     let ok = unsafe {
@@ -114,7 +114,7 @@ pub fn capture_region_png(hwnd: isize, x: i32, y: i32, w: u32, h: u32) -> Result
         printed && lines > 0
     };
     if !ok {
-        return Err("화면 캡처 실패 (PrintWindow)".into());
+        return Err(tr!("화면 캡처 실패 (PrintWindow)").into());
     }
     crop_to_png(
         &bgra,
@@ -129,7 +129,7 @@ pub fn capture_region_png(hwnd: isize, x: i32, y: i32, w: u32, h: u32) -> Result
 
 #[cfg(not(target_os = "windows"))]
 pub fn capture_region_png(_hwnd: isize, _x: i32, _y: i32, _w: u32, _h: u32) -> Result<Vec<u8>, String> {
-    Err("화면 캡처는 Windows에서만 지원됩니다".into())
+    Err(tr!("화면 캡처는 Windows에서만 지원됩니다").into())
 }
 
 /// Crops a top-down BGRA buffer, downscales to `MAX_EDGE`, and encodes PNG.
@@ -146,7 +146,7 @@ fn crop_to_png(bgra: &[u8], bw: u32, bh: u32, x: u32, y: u32, w: u32, h: u32) ->
             rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
         }
     }
-    let mut img = image::RgbaImage::from_raw(w, h, rgba).ok_or("캡처 버퍼 크기 오류")?;
+    let mut img = image::RgbaImage::from_raw(w, h, rgba).ok_or(tr!("캡처 버퍼 크기 오류"))?;
     if w.max(h) > MAX_EDGE {
         let scale = MAX_EDGE as f32 / w.max(h) as f32;
         img = image::imageops::resize(
@@ -158,7 +158,7 @@ fn crop_to_png(bgra: &[u8], bw: u32, bh: u32, x: u32, y: u32, w: u32, h: u32) ->
     }
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, image::ImageFormat::Png)
-        .map_err(|e| format!("PNG 인코딩 실패: {e}"))?;
+        .map_err(|e| tr!("PNG 인코딩 실패: {e}", e = e))?;
     Ok(out.into_inner())
 }
 

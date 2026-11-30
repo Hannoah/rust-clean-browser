@@ -118,7 +118,7 @@ impl ChatProvider {
             Self::Agy => "Gemini CLI",
             Self::Claude => "Claude CLI",
             // Legacy entry, hidden from the UI and migrated to `Agy` on load.
-            Self::Gemini => "Gemini CLI (구버전)",
+            Self::Gemini => tr!("Gemini CLI (구버전)"),
             Self::Codex => "Codex CLI",
             Self::Muse => "Muse CLI",
             Self::OpenAiApi => "OpenAI API",
@@ -164,12 +164,12 @@ impl ChatProvider {
 
     pub fn login_hint(self) -> &'static str {
         match self {
-            Self::Agy => "로그아웃 시 터미널에서 `agy`를 실행해 다시 로그인하세요 (Gemini 기반).",
-            Self::Claude => "로그아웃 시 터미널에서 `claude login`으로 다시 로그인하세요.",
-            Self::Gemini => "로그아웃 시 터미널에서 `gemini`를 실행해 다시 로그인하세요.",
-            Self::Codex => "로그아웃 시 터미널에서 `codex login`으로 다시 로그인하세요.",
-            Self::Muse => "로그아웃 시 터미널에서 `muse login`으로 다시 로그인하세요.",
-            _ => "설정에서 API 엔드포인트, 모델, API 키를 확인하세요.",
+            Self::Agy => tr!("로그아웃 시 터미널에서 `agy`를 실행해 다시 로그인하세요 (Gemini 기반)."),
+            Self::Claude => tr!("로그아웃 시 터미널에서 `claude login`으로 다시 로그인하세요."),
+            Self::Gemini => tr!("로그아웃 시 터미널에서 `gemini`를 실행해 다시 로그인하세요."),
+            Self::Codex => tr!("로그아웃 시 터미널에서 `codex login`으로 다시 로그인하세요."),
+            Self::Muse => tr!("로그아웃 시 터미널에서 `muse login`으로 다시 로그인하세요."),
+            _ => tr!("설정에서 API 엔드포인트, 모델, API 키를 확인하세요."),
         }
     }
 }
@@ -181,14 +181,14 @@ pub fn open_cli_login_terminal(provider: ChatProvider) -> Result<(), String> {
         ChatProvider::Gemini => "gemini",
         ChatProvider::Codex => "codex login",
         ChatProvider::Muse => "muse login",
-        _ => return Err("API 프로바이더는 설정에서 API 키를 입력하세요.".to_string()),
+        _ => return Err(tr!("API 프로바이더는 설정에서 API 키를 입력하세요.").to_string()),
     };
     #[cfg(windows)]
     {
         Command::new("cmd.exe")
             .args(["/C", "start", "", "cmd", "/K", cmd_str])
             .spawn()
-            .map_err(|e| format!("로그인 터미널 실행 실패: {e}"))?;
+            .map_err(|e| tr!("로그인 터미널 실행 실패: {e}", e = e))?;
         Ok(())
     }
     // Terminal.app runs the user's login shell, so PATH (brew/npm/nvm) is right there.
@@ -202,7 +202,7 @@ pub fn open_cli_login_terminal(provider: ChatProvider) -> Result<(), String> {
                 "tell application \"Terminal\" to activate",
             ])
             .spawn()
-            .map_err(|e| format!("로그인 터미널 실행 실패: {e}"))?;
+            .map_err(|e| tr!("로그인 터미널 실행 실패: {e}", e = e))?;
         Ok(())
     }
     // ponytail: first terminal that spawns wins; add more emulators if someone's isn't listed.
@@ -287,7 +287,7 @@ pub fn preset_models(provider: ChatProvider, agy_models: &[ModelOption]) -> Vec<
         ChatProvider::Agy => {
             let mut list = vec![ModelOption {
                 id: String::new(),
-                label: "기본 모델 (자동)".to_string(),
+                label: tr!("기본 모델 (자동)").to_string(),
             }];
             if !agy_models.is_empty() {
                 list.extend(agy_models.iter().cloned());
@@ -295,7 +295,7 @@ pub fn preset_models(provider: ChatProvider, agy_models: &[ModelOption]) -> Vec<
                 list.extend([
                     ModelOption {
                         id: AGY_FAST_CONTROL_MODEL.into(),
-                        label: "Gemini 3.8 Flash (Low · 빠름)".into(),
+                        label: tr!("Gemini 3.8 Flash (Low · 빠름)").into(),
                     },
                     ModelOption {
                         id: "gemini-3.8-flash-medium".into(),
@@ -324,7 +324,7 @@ pub fn preset_models(provider: ChatProvider, agy_models: &[ModelOption]) -> Vec<
         ChatProvider::Claude => vec![
             ModelOption {
                 id: String::new(),
-                label: "기본 모델 (자동)".into(),
+                label: tr!("기본 모델 (자동)").into(),
             },
             ModelOption {
                 id: "sonnet".into(),
@@ -342,7 +342,7 @@ pub fn preset_models(provider: ChatProvider, agy_models: &[ModelOption]) -> Vec<
         ChatProvider::Gemini => vec![
             ModelOption {
                 id: String::new(),
-                label: "기본 모델 (자동)".into(),
+                label: tr!("기본 모델 (자동)").into(),
             },
             ModelOption {
                 id: "gemini-2.5-flash".into(),
@@ -356,7 +356,7 @@ pub fn preset_models(provider: ChatProvider, agy_models: &[ModelOption]) -> Vec<
         ChatProvider::Codex => vec![
             ModelOption {
                 id: String::new(),
-                label: "기본 모델 (자동)".into(),
+                label: tr!("기본 모델 (자동)").into(),
             },
             ModelOption {
                 id: "o4-mini".into(),
@@ -375,7 +375,7 @@ pub fn preset_models(provider: ChatProvider, agy_models: &[ModelOption]) -> Vec<
         ChatProvider::Muse => vec![
             ModelOption {
                 id: String::new(),
-                label: "기본 모델 (자동)".into(),
+                label: tr!("기본 모델 (자동)").into(),
             },
             ModelOption {
                 id: "muse-spark-1.3".into(),
@@ -492,7 +492,7 @@ pub fn compact_prompt(history: &[ChatMessage]) -> String {
     let mut out = String::from(
         "다음 대화 기록을 읽고, 이후 대화를 이어가는 데 꼭 필요한 핵심만 요약하세요.\n\n규칙:\n\
 - 인사말·설명·코드펜스 없이 요약 본문만 출력합니다.\n\
-- 한국어 마크다운 불릿으로 1500자 이내로 씁니다.\n\
+- 대화에 쓰인 언어(사용자의 언어)로, 마크다운 불릿으로 1500자 이내로 씁니다.\n\
 - 반드시 남길 것: 사용자의 목표와 요구사항, 확정된 결정·조건, 언급된 페이지·파일·이름, 핵심 수치와 결론, 아직 해결되지 않은 질문과 다음에 할 일.\n\
 - 버릴 것: 인사, 반복 설명, 표·로그·코드 전문.\n\
 - 기록에 없는 내용을 추가하거나 추측하지 않습니다. 이름과 수치는 원문 그대로 씁니다.\n",
@@ -537,7 +537,7 @@ pub(crate) fn decode_base64(s: &str) -> Option<Vec<u8>> {
 pub fn display_model_label(provider: ChatProvider, model_id: &str, agy_models: &[ModelOption]) -> String {
     let trimmed = model_id.trim();
     if trimmed.is_empty() {
-        return "기본 모델".to_string();
+        return tr!("기본 모델").to_string();
     }
     preset_models(provider, agy_models)
         .into_iter()
@@ -586,7 +586,7 @@ pub async fn run_chat(
     progress: Option<ProgressCb>,
 ) -> Result<String, String> {
     if cancel.load(Ordering::Acquire) {
-        return Err("요청이 취소되었습니다.".to_string());
+        return Err(tr!("요청이 취소되었습니다.").to_string());
     }
     // Attached images plus the agent's screenshot (if this round has one), all PNG.
     let images: Vec<String> = images
@@ -615,7 +615,7 @@ pub async fn run_chat(
             )
         })
         .await
-        .map_err(|e| format!("에이전트 실행 오류: {e}"))?
+        .map_err(|e| tr!("에이전트 실행 오류: {e}", e = e))?
     } else if config.provider == ChatProvider::Claude {
         let agent_mode = agent.is_some();
         let effort = config.effective_effort(ChatProvider::Claude, agent_mode);
@@ -638,7 +638,7 @@ pub async fn run_chat(
             )
         })
         .await
-        .map_err(|e| format!("에이전트 실행 오류: {e}"))?
+        .map_err(|e| tr!("에이전트 실행 오류: {e}", e = e))?
     } else if config.provider.is_cli() {
         let prompt = build_cli_prompt(&history, &user_text, page.as_ref(), agent.as_ref(), true);
         let provider = config.provider;
@@ -650,7 +650,7 @@ pub async fn run_chat(
         let effort = config.effective_effort(provider, agent.is_some());
         tokio::task::spawn_blocking(move || run_cli_agent(provider, &model, &effort, &prompt, &images, &cancel))
             .await
-            .map_err(|e| format!("에이전트 실행 오류: {e}"))?
+            .map_err(|e| tr!("에이전트 실행 오류: {e}", e = e))?
     } else {
         let _ = progress; // API replies stream text; the app marks "응답 작성 중" on the first chunk.
         run_api_chat(

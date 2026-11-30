@@ -148,7 +148,7 @@ pub fn label_action_desc(desc: &str, label: &str) -> String {
     if label.is_empty() {
         return desc.to_string();
     }
-    match desc.strip_prefix("요소 [").and_then(|r| r.split_once(']')) {
+    match desc.strip_prefix(tr!("요소 [")).and_then(|r| r.split_once(']')) {
         Some((id, rest)) => format!("\"{label}\"[{id}]{rest}"),
         None => format!("{desc} · \"{label}\""),
     }
@@ -189,56 +189,74 @@ impl AgentAction {
 
     pub fn describe(&self) -> String {
         match self {
-            Self::Navigate { url } => format!("이동 → {}", url.chars().take(42).collect::<String>()),
-            Self::Click { target } => format!("요소 [{target}] 클릭"),
+            Self::Navigate { url } => tr!("이동 → {url}", url = url.chars().take(42).collect::<String>()),
+            Self::Click { target } => tr!("요소 [{target}] 클릭", target = target),
             Self::ClickText { text } => {
-                format!("\"{}\" 텍스트 요소 클릭", text.chars().take(24).collect::<String>())
+                tr!(
+                    "\"{text}\" 텍스트 요소 클릭",
+                    text = text.chars().take(24).collect::<String>()
+                )
             }
             Self::Type {
                 target, text, submit, ..
             } => {
                 let preview: String = text.chars().take(24).collect();
                 if *submit {
-                    format!("요소 [{target}]에 \"{preview}\" 입력 후 제출")
+                    tr!(
+                        "요소 [{target}]에 \"{preview}\" 입력 후 제출",
+                        target = target,
+                        preview = preview
+                    )
                 } else {
-                    format!("요소 [{target}]에 \"{preview}\" 입력")
+                    tr!(
+                        "요소 [{target}]에 \"{preview}\" 입력",
+                        target = target,
+                        preview = preview
+                    )
                 }
             }
             Self::Select { target, value } => {
                 let preview: String = value.chars().take(24).collect();
-                format!("요소 [{target}]에서 \"{preview}\" 선택")
+                tr!(
+                    "요소 [{target}]에서 \"{preview}\" 선택",
+                    target = target,
+                    preview = preview
+                )
             }
-            Self::Hover { target } => format!("요소 [{target}] 호버"),
-            Self::Press { key } => format!("키 입력 ({key})"),
-            Self::Scroll { direction, .. } => format!("스크롤 ({direction})"),
-            Self::OpenTab { url } => format!("새 탭 열기 → {}", url.chars().take(40).collect::<String>()),
-            Self::SwitchTab { tab } => format!("탭 [{tab}]으로 전환"),
-            Self::CloseTab { tab } => format!("탭 [{tab}] 닫기"),
+            Self::Hover { target } => tr!("요소 [{target}] 호버", target = target),
+            Self::Press { key } => tr!("키 입력 ({key})", key = key),
+            Self::Scroll { direction, .. } => tr!("스크롤 ({direction})", direction = direction),
+            Self::OpenTab { url } => tr!("새 탭 열기 → {url}", url = url.chars().take(40).collect::<String>()),
+            Self::SwitchTab { tab } => tr!("탭 [{tab}]으로 전환", tab = tab),
+            Self::CloseTab { tab } => tr!("탭 [{tab}] 닫기", tab = tab),
             Self::Extract { kind, copy } => {
                 if *copy {
-                    format!("데이터 추출({kind}) 및 복사")
+                    tr!("데이터 추출({kind}) 및 복사", kind = kind)
                 } else {
-                    format!("데이터 추출({kind})")
+                    tr!("데이터 추출({kind})", kind = kind)
                 }
             }
-            Self::Back => "뒤로 가기".to_string(),
-            Self::Forward => "앞으로 가기".to_string(),
-            Self::Reload => "새로고침".to_string(),
-            Self::Wait { ms } => format!("{ms}ms 대기"),
+            Self::Back => tr!("뒤로 가기").to_string(),
+            Self::Forward => tr!("앞으로 가기").to_string(),
+            Self::Reload => tr!("새로고침").to_string(),
+            Self::Wait { ms } => tr!("{ms}ms 대기", ms = ms),
             Self::WaitFor { text, .. } => {
-                format!("\"{}\" 표시 대기", text.chars().take(24).collect::<String>())
+                tr!("\"{text}\" 표시 대기", text = text.chars().take(24).collect::<String>())
             }
-            Self::Done { .. } => "작업 완료".to_string(),
-            Self::FindInPage { text } => format!("\"{}\" 찾기", text.chars().take(24).collect::<String>()),
-            Self::ReadTab { tab } => format!("탭 [{tab}] 읽기"),
-            Self::PdfPage { page } => format!("PDF {page}쪽 읽기"),
-            Self::PdfSearch { text } => format!("PDF에서 \"{}\" 검색", text.chars().take(24).collect::<String>()),
-            Self::FillForm { fields } => format!("입력란 {}개 채우기", fields.len()),
-            Self::BookmarksSearch { query } => format!("북마크 검색: {}", query.chars().take(24).collect::<String>()),
-            Self::HistorySearch { query } => format!("방문 기록 검색: {}", query.chars().take(24).collect::<String>()),
-            Self::Cite { style } => format!("출처 인용문 ({style})"),
-            Self::WaitForNetworkIdle { .. } => "로딩 완료 대기".to_string(),
-            Self::Screenshot => "화면 캡처".to_string(),
+            Self::Done { .. } => tr!("작업 완료").to_string(),
+            Self::FindInPage { text } => tr!("\"{text}\" 찾기", text = text.chars().take(24).collect::<String>()),
+            Self::ReadTab { tab } => tr!("탭 [{tab}] 읽기", tab = tab),
+            Self::PdfPage { page } => tr!("PDF {page}쪽 읽기", page = page),
+            Self::PdfSearch { text } => tr!(
+                "PDF에서 \"{text}\" 검색",
+                text = text.chars().take(24).collect::<String>()
+            ),
+            Self::FillForm { fields } => tr!("입력란 {n}개 채우기", n = fields.len()),
+            Self::BookmarksSearch { query } => tr!("북마크 검색: {q}", q = query.chars().take(24).collect::<String>()),
+            Self::HistorySearch { query } => tr!("방문 기록 검색: {q}", q = query.chars().take(24).collect::<String>()),
+            Self::Cite { style } => tr!("출처 인용문 ({style})", style = style),
+            Self::WaitForNetworkIdle { .. } => tr!("로딩 완료 대기").to_string(),
+            Self::Screenshot => tr!("화면 캡처").to_string(),
         }
     }
 }

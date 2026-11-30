@@ -47,16 +47,24 @@ ChangesAssociations=yes
 [Languages]
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 
 [CustomMessages]
 korean.RegisterBrowser=Windows 기본 브라우저 후보로 등록 (설정 > 기본 앱에서 선택 가능)
 english.RegisterBrowser=Register as a browser option (Settings > Default apps)
 korean.BrowserTasks=브라우저 통합:
 english.BrowserTasks=Browser integration:
+korean.ImportChrome=Chrome 북마크 가져오기 (설치 직후 한 번, Chrome은 변경하지 않음)
+english.ImportChrome=Import my Chrome bookmarks (once, Chrome is left untouched)
+japanese.RegisterBrowser=ブラウザーの候補として登録（設定 > 既定のアプリ で選択可能）
+japanese.BrowserTasks=ブラウザー統合:
+japanese.ImportChrome=Chrome のブックマークをインポート（インストール直後に1回、Chrome は変更しません）
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "registerbrowser"; Description: "{cm:RegisterBrowser}"; GroupDescription: "{cm:BrowserTasks}"
+; Shown only when Chrome is installed for this user; checked by default.
+Name: "importchrome"; Description: "{cm:ImportChrome}"; GroupDescription: "{cm:BrowserTasks}"; Check: HasChrome
 
 [Files]
 Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -94,7 +102,15 @@ Root: HKA; Subkey: "Software\Classes\RustCleanBrowserPDF\DefaultIcon"; ValueType
 Root: HKA; Subkey: "Software\Classes\RustCleanBrowserPDF\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: registerbrowser
 
 [Run]
+; Runs as the signed-in user (not an elevating admin) so it reads their Chrome profile; exits without a window.
+Filename: "{app}\{#AppExe}"; Parameters: "--import-bookmarks"; Tasks: importchrome; Flags: runasoriginaluser runhidden waituntilterminated
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 ; User data (%LOCALAPPDATA%\rust-browser: bookmarks, logins, cache) is kept on uninstall,
 ; like other browsers, so reinstalling restores everything.
+
+[Code]
+function HasChrome: Boolean;
+begin
+  Result := DirExists(ExpandConstant('{localappdata}\Google\Chrome\User Data'));
+end;

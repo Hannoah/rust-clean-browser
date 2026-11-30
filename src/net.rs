@@ -451,7 +451,7 @@ impl Drop for CallbackHandler {
         if let Some(fail_cb) = self.on_fail.take()
             && !self.signal.aborted()
         {
-            fail_cb("네트워크 연결 실패, HTTP 오류 또는 타임아웃입니다.".to_string());
+            fail_cb(tr!("네트워크 연결 실패, HTTP 오류 또는 타임아웃입니다.").to_string());
         }
     }
 }
