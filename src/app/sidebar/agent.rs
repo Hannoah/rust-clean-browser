@@ -344,7 +344,7 @@ impl BrowserApp {
         };
         let bus = self.bus.clone();
         let js = build_agent_text_check_js(&wait.text);
-        let res = wv.evaluate_script_with_callback(&js, move |raw| {
+        let res = wv.evaluate_script_with_callback(&crate::i18n::localize(&js), move |raw| {
             let found = serde_json::from_str::<serde_json::Value>(&raw)
                 .ok()
                 .and_then(|v| match v {
@@ -832,7 +832,7 @@ impl BrowserApp {
                 let js = build_agent_extract_js(kind);
                 let desc_c = desc.clone();
                 let copy_flag = *copy;
-                let res = wv.evaluate_script_with_callback(&js, move |raw| {
+                let res = wv.evaluate_script_with_callback(&crate::i18n::localize(&js), move |raw| {
                     let parsed = serde_json::from_str::<serde_json::Value>(&raw)
                         .ok()
                         .and_then(|v| match v {
@@ -963,7 +963,7 @@ impl BrowserApp {
                         .active_webview
                         .as_ref()
                         .expect("checked above")
-                        .evaluate_script_with_callback(&js, move |raw| {
+                        .evaluate_script_with_callback(&crate::i18n::localize(&js), move |raw| {
                             let parsed = serde_json::from_str::<serde_json::Value>(&raw)
                                 .ok()
                                 .and_then(|v| match v {

@@ -274,7 +274,7 @@ pub fn build_agent_action_js(action: &AgentAction) -> Option<String> {
   {AGENT_HIGHLIGHT_FN}
   {AGENT_CLICK_FN}
   var el=(window.__rbAid&&window.__rbAid[{target}])||document.querySelector('[data-rb-aid="{target}"]');
-  if(!el)return JSON.stringify({{ok:false,msg:'요소 [{target}]를 찾을 수 없습니다'}});
+  if(!el)return JSON.stringify({{ok:false,msg:'⟦요소⟧ [{target}]⟦를 찾을 수 없습니다⟧'}});
   var prevExp=el.getAttribute('aria-expanded');var prevChk=el.checked;
   hi(el);fireClick(el);
   var extra='';
@@ -291,7 +291,7 @@ pub fn build_agent_action_js(action: &AgentAction) -> Option<String> {
   {AGENT_HIGHLIGHT_FN}
   {AGENT_CLICK_FN}
   var want={text_js}.replace(/\s+/g,' ').trim().toLowerCase();
-  if(!want)return JSON.stringify({{ok:false,msg:'빈 텍스트입니다'}});
+  if(!want)return JSON.stringify({{ok:false,msg:'⟦빈 텍스트입니다⟧'}});
   var exact=null,part=null;
   var sel='a,button,summary,label,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="option"],input[type="submit"],input[type="button"],div,span,li';
   function search(doc,depth){{
@@ -319,7 +319,7 @@ pub fn build_agent_action_js(action: &AgentAction) -> Option<String> {
   }}
   search(document,0);
   var hit=exact||part;
-  if(!hit)return JSON.stringify({{ok:false,msg:'"'+want+'" 요소를 찾을 수 없습니다'}});
+  if(!hit)return JSON.stringify({{ok:false,msg:'"'+want+'" ⟦요소를 찾을 수 없습니다⟧'}});
   hi(hit);fireClick(hit);
   return JSON.stringify({{ok:true,msg:'clicked text '+want}});
 }}catch(e){{return JSON.stringify({{ok:false,msg:String(e)}});}}}})()"#
@@ -338,7 +338,7 @@ pub fn build_agent_action_js(action: &AgentAction) -> Option<String> {
                 r#"(function(){{try{{
   {AGENT_HIGHLIGHT_FN}
   var el=(window.__rbAid&&window.__rbAid[{target}])||document.querySelector('[data-rb-aid="{target}"]');
-  if(!el)return JSON.stringify({{ok:false,msg:'요소 [{target}]를 찾을 수 없습니다'}});
+  if(!el)return JSON.stringify({{ok:false,msg:'⟦요소⟧ [{target}]⟦를 찾을 수 없습니다⟧'}});
   hi(el);
   if(typeof el.focus==='function')el.focus();
   var doc=el.ownerDocument||document;
@@ -385,7 +385,7 @@ pub fn build_agent_action_js(action: &AgentAction) -> Option<String> {
                 r#"(function(){{try{{
   {AGENT_HIGHLIGHT_FN}
   var el=(window.__rbAid&&window.__rbAid[{target}])||document.querySelector('[data-rb-aid="{target}"]');
-  if(!el||el.tagName!=='SELECT')return JSON.stringify({{ok:false,msg:'요소 [{target}]는 <select>가 아닙니다'}});
+  if(!el||el.tagName!=='SELECT')return JSON.stringify({{ok:false,msg:'⟦요소⟧ [{target}]⟦는 <select>가 아닙니다⟧'}});
   hi(el);
   var win=(el.ownerDocument&&el.ownerDocument.defaultView)||window;
   var want={val_js};var wl=want.toLowerCase();var idx=-1;
@@ -399,7 +399,7 @@ pub fn build_agent_action_js(action: &AgentAction) -> Option<String> {
       if(t.value.toLowerCase().indexOf(wl)>=0||t.text.toLowerCase().indexOf(wl)>=0){{idx=i;break;}}
     }}
   }}
-  if(idx<0)return JSON.stringify({{ok:false,msg:'옵션 "'+want+'"을 찾을 수 없습니다'}});
+  if(idx<0)return JSON.stringify({{ok:false,msg:'⟦옵션⟧ "'+want+'"⟦을 찾을 수 없습니다⟧'}});
   el.selectedIndex=idx;
   el.dispatchEvent(new win.Event('input',{{bubbles:true}}));
   el.dispatchEvent(new win.Event('change',{{bubbles:true}}));
@@ -411,7 +411,7 @@ pub fn build_agent_action_js(action: &AgentAction) -> Option<String> {
             r#"(function(){{try{{
   {AGENT_HIGHLIGHT_FN}
   var el=(window.__rbAid&&window.__rbAid[{target}])||document.querySelector('[data-rb-aid="{target}"]');
-  if(!el)return JSON.stringify({{ok:false,msg:'요소 [{target}]를 찾을 수 없습니다'}});
+  if(!el)return JSON.stringify({{ok:false,msg:'⟦요소⟧ [{target}]⟦를 찾을 수 없습니다⟧'}});
   hi(el);
   var w=(el.ownerDocument&&el.ownerDocument.defaultView)||window;
   var r=el.getBoundingClientRect();
@@ -571,7 +571,7 @@ pub fn build_agent_extract_js(kind: &str) -> String {
         if(lines.length>=2)out.push(lines.join('\n'));
       }}
     }}
-    return out.length?out.join('\n\n'):'(표 없음)';
+    return out.length?out.join('\n\n'):'(⟦표 없음⟧)';
   }}
   function extractLinks(){{
     var seen=Object.create(null);var out=[];
@@ -586,7 +586,7 @@ pub fn build_agent_extract_js(kind: &str) -> String {
         out.push('- ['+txt+']('+href+')');
       }}
     }}
-    return out.length?out.join('\n'):'(링크 없음)';
+    return out.length?out.join('\n'):'(⟦링크 없음⟧)';
   }}
   var data='';
   if(kind==='links')data=extractLinks();
