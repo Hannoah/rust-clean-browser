@@ -28,6 +28,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const TITLEBAR_HEIGHT: u32 = 40;
 pub const TOOLBAR_HEIGHT: u32 = 46;
 pub const BMBAR_HEIGHT: u32 = 32;
+/// `--popup` windows: title row + read-only address row.
+pub const POPUP_CHROME_HEIGHT: u32 = TITLEBAR_HEIGHT + 30;
 pub const POPUP_WIDTH: u32 = 336;
 pub const POPUP_MAX_HEIGHT: u32 = 460;
 pub const PALETTE_WIDTH: u32 = 560;
@@ -271,6 +273,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 .tab.sleeping .fav { opacity: 0.52; }
 .tab.sleeping:hover { color: var(--text-2); }
 .tab.sleeping:hover .fav { opacity: 0.88; }
+.tab.dragging {
+  transition: none; z-index: 3;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.16);
+}
 .tab.detaching {
   opacity: 0.45;
   outline: 1.5px dashed var(--accent);
@@ -485,6 +491,37 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 .ib.off:active { transform: none; }
 .tab.rb-in { animation: rb-tab-in 130ms var(--ease-out) both; }
 
+/* ── Drag & drop feedback ── */
+.chip.dragsrc { opacity: 0.3; }
+.bm-insert {
+  width: 2px; height: 20px; margin: 0 -2px; flex-shrink: 0;
+  border-radius: 1px; background: var(--accent);
+}
+.drag-ghost {
+  position: absolute; left: -999px; top: 0; z-index: 10;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 11px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+  color: var(--text); font-size: 12px; white-space: nowrap;
+}
+.drag-ghost .fav { width: 14px; height: 14px; font-size: 9px; }
+.drag-ghost .fico { color: var(--amber); display: inline-flex; }
+
+/* ── Popup window chrome ── */
+.ptitle {
+  display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0;
+  font-size: 12.5px; font-weight: 600; color: var(--text);
+}
+.ptitle-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.paddr {
+  position: relative; display: flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 12px; background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px; color: var(--text-2);
+}
+.paddr-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* ── Bookmark Bar ── */
 .bmbar {
   display: flex; align-items: center; gap: 4px; height: 32px;
@@ -538,6 +575,14 @@ pub struct ChromeRenderState<'a> {
     pub drop_target_folder: Option<&'a str>,
     /// Tab ID currently dragged outside the tab strip (releasing opens it in a new window).
     pub detaching_tab_id: Option<u64>,
+    /// Tab being slid along the strip (the app moves it with the pointer via `transform`).
+    pub dragging_tab_id: Option<u64>,
+    /// Bookmark-bar chip spec being dragged (dimmed in place).
+    pub bm_drag_src: Option<&'a str>,
+    /// Bookmark-bar slot the dragged item would drop into (insertion line before chip `n`).
+    pub bm_insert_gap: Option<usize>,
+    /// Inner HTML of the floating drag label (`#drag-ghost`, positioned by the app).
+    pub drag_ghost: Option<&'a str>,
     /// Number of active in-progress downloads (lights up the toolbar download icon).
     pub downloads_in_progress: usize,
     /// Number of newly finished downloads not yet viewed in the Downloads popup.
@@ -550,6 +595,8 @@ pub struct ChromeRenderState<'a> {
     pub update_version: Option<&'a str>,
     /// A popup was blocked by the rate limit; shows an "open it" pill.
     pub popup_blocked: bool,
+    /// This window is a page popup: render only the title and a read-only address.
+    pub popup_window: bool,
     pub motion: ChromeMotion,
 }
 
@@ -604,6 +651,11 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     h.push_str(THEME_CSS);
     h.push_str(CHROME_CSS);
     h.push_str("</style></head><body><div class=\"chrome\">");
+    if state.popup_window {
+        push_popup_chrome(&mut h, state, active);
+        h.push_str("</div></body></html>");
+        return crate::i18n::localize(&h);
+    }
 
     // ── 1. Title bar: tabs + new tab + drag spacer + theme/palette + window controls ──
     let _ = write!(
@@ -661,9 +713,14 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
                 html_escape(&truncate_chars(&tab.title, 40)),
             )
         };
+        let drag_cls = if state.dragging_tab_id == Some(tab.id) {
+            " dragging"
+        } else {
+            ""
+        };
         let _ = write!(
             h,
-            r#"<div class="{cls}{enter_cls}"{enter_style} data-action="tab:{idx}"{bm_attr}>{fav}<span class="tab-title">{title}</span>{mode_badge}<span class="tab-close" data-action="close-tab:{idx}">{close_svg}</span></div>"#,
+            r#"<div class="{cls}{drag_cls}{enter_cls}"{enter_style} data-action="tab:{idx}"{bm_attr}>{fav}<span class="tab-title">{title}</span>{mode_badge}<span class="tab-close" data-action="close-tab:{idx}">{close_svg}</span></div>"#,
             title = html_escape(&truncate_chars(&tab.title, 26)),
         );
         if !is_active && !next_active && idx + 1 < state.tabs.len() {
@@ -939,9 +996,23 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     if state.show_bookmarks_bar {
         h.push_str(r#"<div class="bmbar"><div class="bm-items" data-bm-folder="bar">"#);
         const MAX_CHIPS: usize = 16;
+        let insert_at = |h: &mut String, k: usize| {
+            if state.bm_insert_gap == Some(k) {
+                h.push_str(r#"<div class="bm-insert"></div>"#);
+            }
+        };
+        let src_cls = |spec: &str| {
+            if state.bm_drag_src == Some(spec) {
+                " dragsrc"
+            } else {
+                ""
+            }
+        };
         let mut rendered = 0usize;
         for (idx, item) in state.bookmarks.custom.iter().enumerate().take(MAX_CHIPS) {
-            push_url_chip(&mut h, item, &format!("custom-{idx}"));
+            insert_at(&mut h, rendered);
+            let spec = format!("custom-{idx}");
+            push_url_chip(&mut h, item, &spec, rendered, src_cls(&spec));
             rendered += 1;
         }
         let mut shown_bar = 0usize;
@@ -951,24 +1022,28 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
                 break;
             }
             shown_bar = i + 1;
+            insert_at(&mut h, rendered);
+            let flat = rendered;
             rendered += 1;
+            let fkey = format!("bar-{i}");
             match node {
-                BookmarkNode::Url(item) => push_url_chip(&mut h, item, &format!("bar-{i}")),
+                BookmarkNode::Url(item) => push_url_chip(&mut h, item, &fkey, flat, src_cls(&fkey)),
                 BookmarkNode::Folder(folder) => {
-                    let fkey = format!("bar-{i}");
                     let drop_cls = if state.drop_target_folder == Some(fkey.as_str()) {
                         "chip drop"
                     } else {
                         "chip"
                     };
+                    let title = html_escape(&truncate_chars(&folder.title, 16));
                     let _ = write!(
                         h,
-                        r#"<div class="{drop_cls}" data-action="bm-popup:bar:{i}" data-bm-folder="{fkey}"><span class="fico">{folder_svg}</span><span>{}</span></div>"#,
-                        html_escape(&truncate_chars(&folder.title, 16)),
+                        r#"<div class="{drop_cls}{src}" data-action="bm-popup:bar:{i}" data-bm-folder="{fkey}" data-bm-src="{fkey}" data-bm-title="{title}" data-bm-idx="{flat}" data-bm-dir="1"><span class="fico">{folder_svg}</span><span>{title}</span></div>"#,
+                        src = src_cls(&fkey),
                     );
                 }
             }
         }
+        insert_at(&mut h, rendered);
         if rendered == 0 {
             let _ = write!(
                 h,
@@ -1005,15 +1080,60 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         );
     }
 
-    h.push_str("</div></body></html>");
+    h.push_str("</div>");
+    if let Some(ghost) = state.drag_ghost {
+        let _ = write!(h, r#"<div id="drag-ghost" class="drag-ghost">{ghost}</div>"#);
+    }
+    h.push_str("</body></html>");
     crate::i18n::localize(&h)
 }
 
-pub(super) fn push_url_chip(h: &mut String, item: &BookmarkItem, src_spec: &str) {
+/// Chrome for a page popup window: favicon + title (drag to move) and the page address,
+/// read-only like other browsers' popups so the user always sees where it points.
+fn push_popup_chrome(h: &mut String, state: &ChromeRenderState<'_>, active: &Tab) {
+    let fav = if active.is_loading {
+        spinner_html(state.dark_mode)
+    } else {
+        favicon_html(&active.title, &active.url)
+    };
+    let _ = write!(
+        h,
+        r#"<div class="titlebar" data-drag="1" style="padding-left:{pad}px"><div class="ptitle" data-drag="1">{fav}<span class="ptitle-text">{title}</span></div><div class="drag" data-drag="1"></div>"#,
+        pad = TRAFFIC_LIGHT_INSET + 4,
+        title = html_escape(&truncate_chars(&active.title, 80)),
+    );
+    if CUSTOM_WINDOW_CONTROLS {
+        let max_svg = svg(if state.maximized { Icon::Restore } else { Icon::Maximize }, 11);
+        let _ = write!(
+            h,
+            r#"<div class="winctl"><div class="wbtn" data-action="win-min">{min}</div><div class="wbtn" data-action="win-max">{max_svg}</div><div class="wbtn close" data-action="win-close">{close}</div></div>"#,
+            min = svg(Icon::Minimize, 11),
+            close = svg(Icon::Close, 11),
+        );
+    }
+    let (lead_cls, lead_svg) = if is_suspicious_host(&active.url) || active.url.starts_with("http://") {
+        ("omni-lead warn", svg(Icon::AlertTriangle, 12))
+    } else if active.url.starts_with("https://") {
+        ("omni-lead secure", svg(Icon::Lock, 12))
+    } else {
+        ("omni-lead", svg(Icon::Compass, 12))
+    };
+    let _ = write!(
+        h,
+        r#"</div><div class="paddr"><span class="{lead_cls}">{lead_svg}</span><span class="paddr-text">{url}</span>"#,
+        url = html_escape(&truncate_chars(&active.url, 300)),
+    );
+    if active.is_loading {
+        h.push_str(r#"<div class="progress-track"><div class="progress-bar"></div></div>"#);
+    }
+    h.push_str("</div>");
+}
+
+pub(super) fn push_url_chip(h: &mut String, item: &BookmarkItem, src_spec: &str, flat: usize, extra_cls: &str) {
     let short_title = html_escape(&truncate_chars(&item.title, 18));
     let _ = write!(
         h,
-        r#"<div class="chip" data-action="nav:{url}" data-bm-src="{src}" data-bm-title="{short_title}">{fav}<span>{short_title}</span></div>"#,
+        r#"<div class="chip{extra_cls}" data-action="nav:{url}" data-bm-src="{src}" data-bm-title="{short_title}" data-bm-idx="{flat}">{fav}<span>{short_title}</span></div>"#,
         url = html_escape(&item.url),
         src = html_escape(src_spec),
         fav = favicon_html(&item.title, &item.url),
@@ -1159,12 +1279,17 @@ mod tests {
             url_override: Some("typed"),
             drop_target_folder: None,
             detaching_tab_id: None,
+            dragging_tab_id: None,
+            bm_drag_src: None,
+            bm_insert_gap: None,
+            drag_ghost: None,
             downloads_in_progress: 0,
             downloads_unseen: 0,
             sidebar_open: false,
             js_webview_count: 0,
             update_version: None,
             popup_blocked: false,
+            popup_window: false,
             motion: Default::default(),
         });
         assert!(html.contains(r#"value="typed""#));
@@ -1198,12 +1323,17 @@ mod tests {
             url_override: None,
             drop_target_folder: None,
             detaching_tab_id: None,
+            dragging_tab_id: None,
+            bm_drag_src: None,
+            bm_insert_gap: None,
+            drag_ghost: None,
             downloads_in_progress: 0,
             downloads_unseen: 0,
             sidebar_open: false,
             js_webview_count: 0,
             update_version: Some("v9.9.9"),
             popup_blocked: true,
+            popup_window: false,
             motion: Default::default(),
         };
         let html = render_chrome_html(&base);
@@ -1235,12 +1365,17 @@ mod tests {
             url_override: None,
             drop_target_folder: None,
             detaching_tab_id: None,
+            dragging_tab_id: None,
+            bm_drag_src: None,
+            bm_insert_gap: None,
+            drag_ghost: None,
             downloads_in_progress: 0,
             downloads_unseen: 0,
             sidebar_open: false,
             js_webview_count: 0,
             update_version: None,
             popup_blocked: false,
+            popup_window: false,
             motion: Default::default(),
         });
         assert!(html.contains(r#"class="fav-spin""#));
@@ -1388,12 +1523,17 @@ mod tests {
             url_override: None,
             drop_target_folder: None,
             detaching_tab_id: None,
+            dragging_tab_id: None,
+            bm_drag_src: None,
+            bm_insert_gap: None,
+            drag_ghost: None,
             downloads_in_progress: 0,
             downloads_unseen: 1,
             sidebar_open: false,
             js_webview_count: 0,
             update_version: None,
             popup_blocked: false,
+            popup_window: false,
             motion: Default::default(),
         });
         assert!(chrome_html.contains("open-downloads"));
@@ -1807,12 +1947,17 @@ mod motion_tests {
             url_override: None,
             drop_target_folder: None,
             detaching_tab_id: None,
+            dragging_tab_id: None,
+            bm_drag_src: None,
+            bm_insert_gap: None,
+            drag_ghost: None,
             downloads_in_progress: 0,
             downloads_unseen: 0,
             sidebar_open: false,
             js_webview_count: 0,
             update_version: None,
             popup_blocked: false,
+            popup_window: false,
             motion: ChromeMotion {
                 fresh_tabs: vec![(2, 40)],
                 progress_done_ms: Some(100),

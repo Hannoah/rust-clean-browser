@@ -377,11 +377,14 @@ impl BrowserApp {
                             self.url_bar_just_selected_all = None;
                         }
                         self.tab_drag = if in_chrome {
+                            let lx = (position.x / self.hidpi_scale.max(1.0) as f64) as f32;
                             self.tab_index_at(position).map(|idx| TabDrag {
                                 tab_id: self.tabs[idx].id,
                                 start_pos: position,
                                 active: false,
                                 detaching: false,
+                                grab_dx: self.tab_hit_at_x(lx).map_or(0.0, |(_, x, _)| lx - x),
+                                in_strip: false,
                             })
                         } else {
                             None
@@ -392,6 +395,9 @@ impl BrowserApp {
                             start_pos: position,
                             active: false,
                             hover_folder: None,
+                            gap: None,
+                            hover_since: None,
+                            popup_row: None,
                         });
                     }
                 } else if btn == MouseEventButton::Main {
@@ -404,7 +410,7 @@ impl BrowserApp {
                             if let Some(win) = &self.window {
                                 win.set_cursor(Cursor::Icon(CursorIcon::Default));
                             }
-                            self.detach_tab_to_new_window(tdrag.tab_id, position);
+                            self.detach_tab_to_new_window(tdrag.tab_id, position, None);
                             self.send_pointer_leave(button_source_to_blitz(&button), primary, position, region);
                             return;
                         }
@@ -1130,7 +1136,7 @@ impl BrowserApp {
     }
 
     /// Returns `(tab_idx, tab_left_x, tab_width)` for the tab at logical `x` in the title bar.
-    fn tab_hit_at_x(&self, lx: f32) -> Option<(usize, f32, f32)> {
+    pub(super) fn tab_hit_at_x(&self, lx: f32) -> Option<(usize, f32, f32)> {
         let mut node_id = self.chrome_doc.element_from_point(lx, (TITLEBAR_HEIGHT as f32) * 0.55);
         while let Some(id) = node_id {
             let node = self.chrome_doc.get_node(id)?;
@@ -1152,8 +1158,9 @@ impl BrowserApp {
         None
     }
 
-    /// Reorders tabs horizontally within the tab strip, or switches to tear-off mode when
-    /// dragged outside the tab strip (and not over a bookmark folder) to detach into a new window.
+    /// Slides the tab along the strip (reordering as its center passes a neighbour), hands over
+    /// to the bookmark drag over the bookmarks bar, and tears the tab off into its own window
+    /// once it is dragged clear of the window chrome.
     fn update_tab_drag(&mut self, pos: PhysicalPosition<f64>) -> bool {
         let Some(drag) = &self.tab_drag else {
             return false;
@@ -1164,54 +1171,57 @@ impl BrowserApp {
         if !drag.active && (dx * dx + dy * dy) < threshold * threshold {
             return false;
         }
-        let was_active = drag.active;
+        let (was_active, was_detaching, was_in_strip) = (drag.active, drag.detaching, drag.in_strip);
+        let (tab_id, grab_dx) = (drag.tab_id, drag.grab_dx);
         let scale = self.hidpi_scale.max(1.0) as f64;
         let lx = pos.x / scale;
         let ly = pos.y / scale;
         let win_w = self.win_size.width as f64 / scale;
-
-        // Hovering a bookmark folder while dragging an http(s) tab: let bookmark D&D handle it.
-        if self.bm_drag.is_some() && self.bm_folder_at(pos).is_some() {
-            let was_detaching = self.tab_drag.as_ref().is_some_and(|d| d.detaching);
-            if let Some(d) = self.tab_drag.as_mut() {
+        let set_state = |app: &mut Self, detaching: bool, in_strip: bool| {
+            if let Some(d) = app.tab_drag.as_mut() {
                 d.active = true;
-                d.detaching = false;
+                d.detaching = detaching;
+                d.in_strip = in_strip;
             }
-            if !was_active && let Some(win) = &self.window {
+            if !was_active && let Some(win) = &app.window {
                 super::helpers::capture_mouse(&**win);
             }
-            if was_detaching {
+        };
+
+        // Over the bookmarks bar or a bookmark folder: the bookmark drag takes over.
+        if self.bm_drag.is_some() && self.bm_drop_possible_at(pos) {
+            set_state(self, false, false);
+            if was_detaching || was_in_strip {
                 self.rebuild_chrome();
             }
             return false;
         }
 
-        // Dragged outside the tab strip: tear off into a new window (or move window for a lone tab).
         if is_tab_detach_pos(lx, ly, win_w) {
             if self.tabs.len() <= 1 {
+                // A lone tab moves its whole window (and can be dropped onto another window's strip).
                 self.tab_drag = None;
                 self.bm_drag = None;
                 self.buttons = MouseEventButtons::None;
                 super::helpers::release_mouse_capture();
                 if let Some(win) = &self.window {
                     win.set_cursor(Cursor::Icon(CursorIcon::Default));
-                    let _ = win.drag_window();
                 }
+                self.rebuild_chrome();
+                self.begin_window_follow();
                 return true;
             }
+            if is_tab_tearoff_pos(lx, ly, win_w, self.chrome_height() as f64) {
+                self.tear_off_live(tab_id, grab_dx);
+                return true;
+            }
+            // Still over the toolbar: mark it; releasing here opens it as a window too.
             let bm_had_hover = self.bm_drag.as_mut().is_some_and(|b| b.hover_folder.take().is_some());
-            let was_detaching = self.tab_drag.as_ref().is_some_and(|d| d.detaching);
-            if let Some(d) = self.tab_drag.as_mut() {
-                d.active = true;
-                d.detaching = true;
-            }
-            if !was_active && let Some(win) = &self.window {
-                super::helpers::capture_mouse(&**win);
-            }
+            set_state(self, true, false);
             if let Some(win) = &self.window {
                 win.set_cursor(Cursor::Icon(CursorIcon::Move));
             }
-            if !was_detaching || bm_had_hover {
+            if !was_detaching || bm_had_hover || was_in_strip {
                 if bm_had_hover && self.tabs[self.active_tab].url.starts_with("rust://bookmarks") {
                     let scroll = self.current_scroll_y();
                     self.load_active_tab(false, Some(scroll));
@@ -1222,17 +1232,9 @@ impl BrowserApp {
             return true;
         }
 
-        let tab_id = drag.tab_id;
-        let was_detaching = drag.detaching;
-        if let Some(d) = self.tab_drag.as_mut() {
-            d.active = true;
-            d.detaching = false;
-        }
-        if !was_active && let Some(win) = &self.window {
-            super::helpers::capture_mouse(&**win);
-        }
+        set_state(self, false, true);
         let bm_had_hover = self.bm_drag.as_mut().is_some_and(|b| b.hover_folder.take().is_some());
-        if was_detaching || bm_had_hover {
+        if was_detaching || bm_had_hover || !was_in_strip {
             if let Some(win) = &self.window {
                 win.set_cursor(Cursor::Icon(CursorIcon::Default));
             }
@@ -1244,22 +1246,21 @@ impl BrowserApp {
         if self.active_tab != cur_idx {
             self.switch_tab(cur_idx);
         }
-        if let Some((over_idx, tab_x, tab_w)) = self.tab_hit_at_x(lx as f32)
-            && over_idx != cur_idx
-            && over_idx < self.tabs.len()
-        {
-            let should_swap = if over_idx > cur_idx {
-                (lx as f32) > tab_x + tab_w * 0.35
-            } else {
-                (lx as f32) < tab_x + tab_w * 0.65
-            };
-            if should_swap {
+        let slots = self.tab_slots();
+        if let Some(&(_, _, w)) = slots.iter().find(|s| s.0 == cur_idx) {
+            let center = lx as f32 - grab_dx + w / 2.0;
+            if let Some(&(over, ..)) = slots
+                .iter()
+                .find(|&&(i, x, sw)| i != cur_idx && center >= x && center < x + sw)
+                && over < self.tabs.len()
+            {
                 let tab = self.tabs.remove(cur_idx);
-                self.tabs.insert(over_idx, tab);
-                self.active_tab = over_idx;
+                self.tabs.insert(over, tab);
+                self.active_tab = over;
                 self.rebuild_chrome();
             }
         }
+        self.apply_drag_layers();
         true
     }
 
@@ -1311,7 +1312,7 @@ impl BrowserApp {
     }
 
     /// Finds a drop-target bookmark folder (`data-bm-folder`) under `pos`.
-    fn bm_folder_at(&self, pos: PhysicalPosition<f64>) -> Option<String> {
+    pub(super) fn bm_folder_at(&self, pos: PhysicalPosition<f64>) -> Option<String> {
         if pos.x < 0.0 || pos.y < 0.0 || pos.x >= self.win_size.width as f64 || pos.y >= self.win_size.height as f64 {
             return None;
         }
@@ -1351,65 +1352,18 @@ impl BrowserApp {
             UiRegion::Sidebar => None,
         }
     }
-
-    /// Updates bookmark drag state on pointer move; returns `true` when an active drag consumed the move.
-    fn update_bm_drag(&mut self, pos: PhysicalPosition<f64>) -> bool {
-        let Some(drag) = &self.bm_drag else {
-            return false;
-        };
-        let dx = pos.x - drag.start_pos.x;
-        let dy = pos.y - drag.start_pos.y;
-        let threshold = 6.0 * (self.hidpi_scale as f64);
-        if !drag.active && (dx * dx + dy * dy) < threshold * threshold {
-            return false;
-        }
-        let target_folder = self.bm_folder_at(pos);
-        let drag = self.bm_drag.as_mut().unwrap();
-        drag.active = true;
-        let changed_folder = drag.hover_folder != target_folder;
-        drag.hover_folder = target_folder.clone();
-
-        if let Some(win) = &self.window {
-            let icon = if target_folder.is_some() {
-                CursorIcon::Copy
-            } else {
-                CursorIcon::Grabbing
-            };
-            win.set_cursor(Cursor::Icon(icon));
-        }
-
-        if changed_folder {
-            if self.tabs[self.active_tab].url.starts_with("rust://bookmarks") {
-                let scroll = self.current_scroll_y();
-                self.load_active_tab(false, Some(scroll));
-            } else {
-                self.rebuild_chrome();
-            }
-        }
-        true
-    }
-
-    fn finish_bm_drag(&mut self, drag: BookmarkDrag, pos: PhysicalPosition<f64>) {
-        if let Some(win) = &self.window {
-            win.set_cursor(Cursor::Icon(CursorIcon::Default));
-        }
-        if let Some(folder_spec) = self.bm_folder_at(pos) {
-            let _ = self.bookmarks.move_to_folder(&drag.src_spec, &drag.title, &folder_spec);
-        }
-        let active_url = self.tabs[self.active_tab].url.clone();
-        if active_url.starts_with("rust://bookmarks") || active_url == "rust://home" {
-            let scroll = self.current_scroll_y();
-            self.load_active_tab(false, Some(scroll));
-        } else {
-            self.rebuild_chrome();
-        }
-    }
 }
 
 /// True when a dragged tab's logical pointer position `(lx, ly)` has left the tab strip
 /// far enough to detach into a new browser window.
 fn is_tab_detach_pos(lx: f64, ly: f64, win_w: f64) -> bool {
     ly > (TITLEBAR_HEIGHT + 24) as f64 || ly < -24.0 || lx < -24.0 || lx > win_w + 24.0
+}
+
+/// True when a dragged tab is clear of the whole window chrome (below the toolbars, or off the
+/// window's sides/top): it is torn off into a window that follows the pointer.
+fn is_tab_tearoff_pos(lx: f64, ly: f64, win_w: f64, chrome_h: f64) -> bool {
+    ly > chrome_h + 12.0 || ly < -24.0 || lx < -24.0 || lx > win_w + 24.0
 }
 
 #[cfg(test)]

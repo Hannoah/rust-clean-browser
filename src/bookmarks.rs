@@ -349,6 +349,74 @@ impl BookmarkStore {
         Ok((bm_title, folder_title))
     }
 
+    /// Drops a bookmark (or a dragged tab's `url:` spec) onto the bookmarks bar before chip `gap`.
+    /// The bar shows `custom` items first, then `bar` nodes; `gap` counts across both.
+    /// Left of that boundary an item stays a `custom` one. Folders always land on the `bar` side.
+    pub fn move_to_bar_slot(&mut self, src_spec: &str, fallback_title: &str, gap: usize) -> Result<(), String> {
+        self.move_to_bar_slot_in_memory(src_spec, fallback_title, gap)?;
+        self.save_custom_file();
+        Ok(())
+    }
+
+    pub fn move_to_bar_slot_in_memory(
+        &mut self,
+        src_spec: &str,
+        fallback_title: &str,
+        gap: usize,
+    ) -> Result<(), String> {
+        let n_custom = self.custom.len();
+        let not_found = || tr!("북마크를 찾을 수 없습니다.").to_string();
+        // (node, its old position in the bar's chip order if it was already on the bar)
+        let (node, from): (BookmarkNode, Option<usize>) = if let Some(url) = src_spec.strip_prefix("url:") {
+            if !is_allowed_bookmark_url(url) {
+                return Err(tr!("허용되지 않은 북마크 주소 형식입니다.").to_string());
+            }
+            if let Some(i) = self.custom.iter().position(|b| b.url == url) {
+                (BookmarkNode::Url(self.custom.remove(i)), Some(i))
+            } else if let Some(i) = self
+                .bar
+                .iter()
+                .position(|n| matches!(n, BookmarkNode::Url(u) if u.url == url))
+            {
+                (self.bar.remove(i), Some(n_custom + i))
+            } else {
+                let title = fallback_title.trim();
+                let title = if title.is_empty() { url } else { title };
+                let item = BookmarkItem {
+                    title: title.to_string(),
+                    url: url.to_string(),
+                };
+                (BookmarkNode::Url(item), None)
+            }
+        } else {
+            let (kind, path) = parse_folder_spec(src_spec);
+            match (kind, path.as_slice()) {
+                (BookmarkRootKind::Custom, &[i]) if i < n_custom => (BookmarkNode::Url(self.custom.remove(i)), Some(i)),
+                (BookmarkRootKind::Bar, &[i]) if i < self.bar.len() => (self.bar.remove(i), Some(n_custom + i)),
+                (kind, [parent @ .., idx]) if kind != BookmarkRootKind::Custom => {
+                    (BookmarkNode::Url(self.remove_item(kind, parent, *idx)?), None)
+                }
+                _ => return Err(not_found()),
+            }
+        };
+        let was_custom = from.is_some_and(|f| f < n_custom);
+        let gap = match from {
+            Some(f) if f < gap => gap - 1,
+            _ => gap,
+        };
+        let n_custom = self.custom.len();
+        match node {
+            BookmarkNode::Url(item) if gap < n_custom || (gap == n_custom && was_custom) => {
+                self.custom.insert(gap, item);
+            }
+            node => {
+                let at = gap.saturating_sub(n_custom).min(self.bar.len());
+                self.bar.insert(at, node);
+            }
+        }
+        Ok(())
+    }
+
     fn peek_item(&self, kind: BookmarkRootKind, parent: &[usize], idx: usize) -> Result<BookmarkItem, String> {
         match kind {
             BookmarkRootKind::Custom => self
@@ -758,6 +826,49 @@ fn collect_matching(nodes: &[BookmarkNode], q_lower: &str, out: &mut Vec<Bookmar
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bar_slot_reorders_across_custom_and_bar() {
+        let it = |t: &str| BookmarkItem {
+            title: t.into(),
+            url: format!("https://{t}.test/"),
+        };
+        let mut s = BookmarkStore {
+            custom: vec![it("c0"), it("c1")],
+            bar: vec![
+                BookmarkNode::Url(it("b0")),
+                BookmarkNode::Folder(BookmarkFolder {
+                    title: "F".into(),
+                    children: vec![BookmarkNode::Url(it("n0"))],
+                }),
+            ],
+            ..Default::default()
+        };
+        let order = |s: &BookmarkStore| {
+            let mut v: Vec<String> = s.custom.iter().map(|b| format!("c:{}", b.title)).collect();
+            v.extend(s.bar.iter().map(|n| match n {
+                BookmarkNode::Url(u) => format!("b:{}", u.title),
+                BookmarkNode::Folder(f) => format!("f:{}", f.title),
+            }));
+            v
+        };
+        // custom-0 to the end of the custom group stays custom.
+        s.move_to_bar_slot_in_memory("custom-0", "", 2).unwrap();
+        assert_eq!(order(&s), ["c:c1", "c:c0", "b:b0", "f:F"]);
+        // Folder dragged left of the boundary lands at bar 0.
+        s.move_to_bar_slot_in_memory("bar-1", "", 0).unwrap();
+        assert_eq!(order(&s), ["c:c1", "c:c0", "f:F", "b:b0"]);
+        // A bar item past the end goes last.
+        s.move_to_bar_slot_in_memory("bar-0", "", 4).unwrap();
+        assert_eq!(order(&s), ["c:c1", "c:c0", "b:b0", "f:F"]);
+        // Nested item comes out of its folder; a new tab URL is inserted.
+        s.move_to_bar_slot_in_memory("bar-1-0", "", 2).unwrap();
+        s.move_to_bar_slot_in_memory("url:https://new.test/", "New", 0).unwrap();
+        assert_eq!(order(&s), ["c:New", "c:c1", "c:c0", "b:n0", "b:b0", "f:F"]);
+        // Dragging an existing URL again moves it instead of duplicating.
+        s.move_to_bar_slot_in_memory("url:https://b0.test/", "", 0).unwrap();
+        assert_eq!(order(&s), ["c:b0", "c:New", "c:c1", "c:c0", "b:n0", "f:F"]);
+    }
 
     #[test]
     fn parses_chrome_bookmarks_json_tree() {
