@@ -1,7 +1,14 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.18)
+## 이번 버전 (v0.5.19)
+
+- **팝업은 새 창으로**: 사이트가 크기를 지정해 여는 팝업(`window.open`)이 새 탭이 아니라 요청한 크기의 새 창으로 열림. 새 창에도 주소창과 위험 파일 다운로드 차단이 그대로 적용됨. 로그인 팝업은 기존처럼 동작하고, 일반 "새 탭에서 열기" 링크는 크롬처럼 새 탭으로 열림
+  *Page popups now open as a window of the requested size instead of a tab.*
+- **팝업 차단 시 묻기**: 짧은 시간에 팝업이 너무 많이 열려 차단될 때 조용히 버리지 않고, 툴바에 "팝업 차단됨 · 열기" 버튼 표시
+  *Blocked popups now show a "Popup blocked · Open" button instead of disappearing.*
+
+### v0.5.18
 
 - **보안 업데이트**: 의존 라이브러리의 알려진 취약점 3건 패치 — 웹 페이지가 중첩된 `blob:` 주소로 브라우저를 멈추게 할 수 있던 문제(url), 깊게 중첩된 PDF를 첨부하면 멈출 수 있던 문제(lopdf), cookie 난수 재사용(cookie)
   *Security: patched three known vulnerabilities in dependencies (url, lopdf, cookie).*
