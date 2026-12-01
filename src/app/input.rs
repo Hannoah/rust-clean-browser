@@ -399,6 +399,7 @@ impl BrowserApp {
                             gap: None,
                             hover_since: None,
                             popup_row: None,
+                            ghost_failed: false,
                         });
                     }
                 } else if btn == MouseEventButton::Main {

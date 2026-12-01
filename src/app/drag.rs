@@ -125,9 +125,14 @@ impl BrowserApp {
             return;
         }
         let Some(d) = self.bm_drag.as_ref() else { return };
-        if self.drag_ghost.is_none() {
+        if self.drag_ghost.is_none() && !d.ghost_failed {
             let html = crate::chrome_ui::render_drag_ghost_html(&self.drag_ghost_html(d));
             self.drag_ghost = self.create_drag_ghost(event_loop, &html);
+            if self.drag_ghost.is_none()
+                && let Some(d) = self.bm_drag.as_mut()
+            {
+                d.ghost_failed = true;
+            }
         }
         self.place_drag_ghost();
     }
@@ -449,17 +454,37 @@ impl BrowserApp {
 
 const ADOPT_PREFIX: &str = "adopt-tab\t";
 
-/// Wire format for handing a tab to another window: `adopt-tab\t<js 0|1>\t<screen x>\t<url>`.
-fn adopt_msg(url: &str, js_mode: bool, screen_x: i32) -> String {
-    format!("{ADOPT_PREFIX}{}\t{screen_x}\t{url}", u8::from(js_mode))
+/// Wire format for handing a tab to another window:
+/// `adopt-tab\t<js 0|1>\t<reader 0|1>\t<zoom>\t<screen x>\t<url>`.
+fn adopt_msg(tab: &crate::tabs::Tab, screen_x: i32) -> String {
+    format!(
+        "{ADOPT_PREFIX}{}\t{}\t{:.1}\t{screen_x}\t{}",
+        u8::from(tab.js_mode),
+        u8::from(tab.reader_mode),
+        tab.zoom,
+        tab.url
+    )
 }
 
 pub(super) fn parse_adopt_msg(msg: &str) -> Option<super::AppEvent> {
-    let mut parts = msg.strip_prefix(ADOPT_PREFIX)?.splitn(3, '\t');
+    let mut parts = msg.strip_prefix(ADOPT_PREFIX)?.splitn(5, '\t');
     let js_mode = parts.next()? == "1";
+    let reader_mode = parts.next()? == "1";
+    let zoom = parts
+        .next()?
+        .parse::<f32>()
+        .ok()
+        .filter(|z| z.is_finite())?
+        .clamp(0.3, 3.0);
     let screen_x = parts.next()?.parse().ok()?;
     let url = parts.next().filter(|u| !u.is_empty())?.to_string();
-    Some(super::AppEvent::AdoptTab { url, js_mode, screen_x })
+    Some(super::AppEvent::AdoptTab {
+        url,
+        js_mode,
+        reader_mode,
+        zoom,
+        screen_x,
+    })
 }
 
 impl BrowserApp {
@@ -506,25 +531,32 @@ impl BrowserApp {
         let Some((pid, screen_x)) = super::helpers::tab_strip_window_at_cursor(&**win) else {
             return;
         };
-        let tab = &self.tabs[0];
-        if crate::single::send_to_window(pid, &adopt_msg(&tab.url, tab.js_mode, screen_x)) {
+        if crate::single::send_to_window(pid, &adopt_msg(&self.tabs[0], screen_x)) {
             self.exit_app(event_loop);
         }
     }
 
     /// Inserts a tab handed over by another window where it was dropped on the strip.
-    pub(super) fn adopt_tab(&mut self, url: &str, js_mode: bool, screen_x: i32) {
+    pub(super) fn adopt_tab(&mut self, url: &str, js_mode: bool, reader_mode: bool, zoom: f32, screen_x: i32) {
         let Some(win) = self.window.clone() else { return };
         let origin_x = super::helpers::client_origin_on_screen(&*win).x;
         let lx = (screen_x - origin_x) as f32 / self.hidpi_scale.max(1.0);
         let at = self.tab_slots().iter().filter(|(_, x, w)| x + w / 2.0 < lx).count();
-        self.open_new_tab_with_js(url, js_mode);
-        let at = at.min(self.tabs.len() - 1);
-        if let Some(tab) = self.tabs.pop() {
-            self.tabs.insert(at, tab);
-            self.active_tab = at;
+        self.focus_region = super::UiRegion::Content;
+        self.chrome_doc.clear_focus();
+        self.unload_active();
+        let mut tab = crate::tabs::Tab::new(self.next_tab_id, url.to_string());
+        self.next_tab_id += 1;
+        if !url.starts_with("rust://") {
+            tab.js_mode = js_mode;
+            tab.reader_mode = reader_mode && !js_mode;
         }
-        self.rebuild_chrome();
+        tab.zoom = zoom;
+        let at = at.min(self.tabs.len());
+        self.tabs.insert(at, tab);
+        self.active_tab = at;
+        self.load_active_tab(false, None);
+        self.rebuild_sidebar(true);
         win.set_minimized(false);
         super::helpers::focus_main_window(&*win, true);
     }
@@ -536,15 +568,26 @@ mod tests {
 
     #[test]
     fn adopt_message_round_trips() {
-        let msg = adopt_msg("https://a.test/x?q=1\tz", true, -120);
-        let Some(super::super::AppEvent::AdoptTab { url, js_mode, screen_x }) = parse_adopt_msg(&msg) else {
+        let mut tab = crate::tabs::Tab::new(1, "https://a.test/x?q=1\tz".into());
+        tab.reader_mode = true;
+        tab.zoom = 1.5;
+        let msg = adopt_msg(&tab, -120);
+        let Some(super::super::AppEvent::AdoptTab {
+            url,
+            js_mode,
+            reader_mode,
+            zoom,
+            screen_x,
+        }) = parse_adopt_msg(&msg)
+        else {
             panic!("not parsed");
         };
         assert_eq!(
-            (url.as_str(), js_mode, screen_x),
-            ("https://a.test/x?q=1\tz", true, -120)
+            (url.as_str(), js_mode, reader_mode, zoom, screen_x),
+            ("https://a.test/x?q=1\tz", false, true, 1.5, -120)
         );
         assert!(parse_adopt_msg("https://evil.test").is_none());
-        assert!(parse_adopt_msg("adopt-tab\t0\t5\t").is_none());
+        assert!(parse_adopt_msg("adopt-tab\t0\t0\t1.0\t5\t").is_none());
+        assert!(parse_adopt_msg("adopt-tab\t0\t0\tNaN\t5\thttps://a.test/").is_none());
     }
 }
