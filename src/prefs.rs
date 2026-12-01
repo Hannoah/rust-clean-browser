@@ -56,6 +56,8 @@ pub struct UiPrefs {
     pub onboarded: bool,
     /// UI language; `None` follows the OS language.
     pub language: Option<crate::i18n::Lang>,
+    /// Hosts whose popups open as real popup windows, without the rate limit.
+    pub popup_hosts: BTreeSet<String>,
 }
 
 pub const DEFAULT_CHAT_FONT: u32 = 13;
@@ -74,12 +76,13 @@ impl Default for UiPrefs {
             update_skipped: String::new(),
             onboarded: false,
             language: None,
+            popup_hosts: BTreeSet::new(),
         }
     }
 }
 
 impl UiPrefs {
-    fn host_key(url: &str) -> Option<String> {
+    pub fn host_key(url: &str) -> Option<String> {
         let parsed = url::Url::parse(url).ok()?;
         if !matches!(parsed.scheme(), "http" | "https") {
             return None;
@@ -106,6 +109,18 @@ impl UiPrefs {
         {
             self.save();
         }
+    }
+
+    /// Flips "allow popups" for the URL's host; returns the new state (`None` for non-web URLs).
+    pub fn toggle_popup_host(&mut self, url: &str) -> Option<bool> {
+        let host = Self::host_key(url)?;
+        let allowed = if self.popup_hosts.remove(&host) {
+            false
+        } else {
+            self.popup_hosts.insert(host)
+        };
+        self.save();
+        Some(allowed)
     }
 
     fn path() -> Option<PathBuf> {

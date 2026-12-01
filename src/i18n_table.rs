@@ -631,5 +631,12 @@ pub static ROWS: &[(&str, &str, &str, &str)] = &[
     ("팝업 차단됨", "Popup blocked", "已阻止弹出窗口", "ポップアップをブロックしました"),
     ("팝업 차단됨 · 열기", "Popup blocked · Open", "已阻止弹出窗口 · 打开", "ポップアップをブロック · 開く"),
     ("이 사이트가 연 팝업을 차단했습니다. 눌러서 새 창으로 열기", "This site's popup was blocked. Click to open it in a new window", "已阻止此网站的弹出窗口。点击在新窗口中打开", "このサイトのポップアップをブロックしました。クリックして新しいウィンドウで開く"),
+    ("이 사이트의 팝업을 허용했습니다", "Popups allowed for this site", "已允许此网站的弹出窗口", "このサイトのポップアップを許可しました"),
+    ("이 사이트의 팝업 허용을 해제했습니다", "Popups no longer allowed for this site", "已取消允许此网站的弹出窗口", "このサイトのポップアップ許可を解除しました"),
+    ("웹 페이지에서만 설정할 수 있습니다", "Only available on web pages", "仅可在网页上设置", "Web ページでのみ設定できます"),
+    ("팝업 차단됨 · Ctrl+K → 이 사이트 팝업 허용", "Popup blocked · Ctrl+K → Allow popups on this site", "已阻止弹出窗口 · Ctrl+K → 允许此网站的弹出窗口", "ポップアップをブロック · Ctrl+K → このサイトのポップアップを許可"),
+    ("이 사이트 팝업 허용 해제", "Stop allowing popups on this site", "取消允许此网站的弹出窗口", "このサイトのポップアップ許可を解除"),
+    ("이 사이트 팝업 허용", "Allow popups on this site", "允许此网站的弹出窗口", "このサイトのポップアップを許可"),
+    ("이 사이트가 여는 팝업을 차단하지 않고 팝업 창으로 열기", "Open this site's popups as real popup windows, never blocked", "不阻止此网站的弹出窗口，以弹出窗口打开", "このサイトのポップアップをブロックせずポップアップウィンドウで開く"),
     // @@END
 ];

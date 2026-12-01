@@ -442,6 +442,20 @@ impl BrowserApp {
                 "memory ram trim gc",
             ),
             (
+                "toggle-popups".into(),
+                if crate::prefs::UiPrefs::host_key(&self.tabs[self.active_tab].url)
+                    .is_some_and(|h| self.prefs.popup_hosts.contains(&h))
+                {
+                    tr!("이 사이트 팝업 허용 해제")
+                } else {
+                    tr!("이 사이트 팝업 허용")
+                },
+                tr!("이 사이트가 여는 팝업을 차단하지 않고 팝업 창으로 열기"),
+                "",
+                PaletteIcon::Command,
+                "popup pop-up allow block window 팝업 허용 차단 새창",
+            ),
+            (
                 "check-updates".into(),
                 tr!("업데이트 확인"),
                 tr!("새 버전이 있으면 상단에 설치 버튼 표시"),
