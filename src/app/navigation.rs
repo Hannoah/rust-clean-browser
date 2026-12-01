@@ -1009,7 +1009,13 @@ impl BrowserApp {
     }
 
     /// Detaches `tab_id` into a new browser window placed at `drop_pos` (client physical px).
-    pub(super) fn detach_tab_to_new_window(&mut self, tab_id: u64, drop_pos: winit::dpi::PhysicalPosition<f64>) {
+    /// `follow`: grab offset for a live tear-off (see `LaunchOptions::follow`).
+    pub(super) fn detach_tab_to_new_window(
+        &mut self,
+        tab_id: u64,
+        drop_pos: winit::dpi::PhysicalPosition<f64>,
+        follow: Option<(i32, i32)>,
+    ) {
         if self.tabs.len() <= 1 {
             self.rebuild_chrome();
             return;
@@ -1053,6 +1059,7 @@ impl BrowserApp {
             zoom: ((tab.zoom - 1.0).abs() > 0.001).then_some(tab.zoom),
             position,
             size,
+            follow,
             ..Default::default()
         };
         let spawned = std::env::current_exe()
@@ -1069,19 +1076,20 @@ impl BrowserApp {
 
     /// Spawns a fresh browser window (`Ctrl+N` / palette), keeping logins & size consistent.
     pub(super) fn open_new_window(&mut self, url: Option<&str>) {
-        self.spawn_window(url, None, false);
+        self.spawn_window(url, None, false, false);
     }
 
     /// A page's `window.open` popup as its own JS-mode browser window, sized like the request
-    /// (`size` is the page area; the tab strip and toolbar are added on top).
+    /// (`size` is the page area; the minimal popup chrome is added on top).
     /// ponytail: separate window, so the popup has no `window.opener`; sign-in popups that need it
     /// go through `wants_native_popup` instead.
     pub(super) fn open_popup_window(&mut self, url: &str, size: Option<(u32, u32)>) {
-        let size = size.map(|(w, h)| (w.clamp(360, 1600), (h + 88).clamp(300, 1200)));
-        self.spawn_window(Some(url), size, true);
+        let chrome = crate::chrome_ui::POPUP_CHROME_HEIGHT;
+        let size = size.map(|(w, h)| (w.clamp(360, 1600), (h + chrome).clamp(300, 1200)));
+        self.spawn_window(Some(url), size, true, true);
     }
 
-    fn spawn_window(&mut self, url: Option<&str>, size_override: Option<(u32, u32)>, js_mode: bool) {
+    fn spawn_window(&mut self, url: Option<&str>, size_override: Option<(u32, u32)>, js_mode: bool, popup: bool) {
         if let Some(wv) = &self.active_webview {
             persist_session_cookies(wv);
         }
@@ -1099,6 +1107,7 @@ impl BrowserApp {
             initial_url: url.map(str::to_string),
             new_window: true,
             js_mode,
+            popup,
             size: size_override.or(size),
             ..Default::default()
         };

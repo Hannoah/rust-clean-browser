@@ -15,16 +15,42 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 static INSTANCE_OWNER: OnceLock<(PathBuf, String)> = OnceLock::new();
+static WINDOW_OWNER: OnceLock<(PathBuf, String)> = OnceLock::new();
 
-/// Remove `<app data>/instance` on exit if this process created it.
+/// Remove `<app data>/instance` and this window's `windows/<pid>` on exit if this process created them.
 pub fn cleanup() {
-    if let Some((path, token)) = INSTANCE_OWNER.get()
-        && std::fs::read_to_string(path)
+    for (path, token) in [INSTANCE_OWNER.get(), WINDOW_OWNER.get()].into_iter().flatten() {
+        if std::fs::read_to_string(path)
             .ok()
             .is_some_and(|info| info.trim().ends_with(token.as_str()))
-    {
-        let _ = std::fs::remove_file(path);
+        {
+            let _ = std::fs::remove_file(path);
+        }
     }
+}
+
+fn window_path(pid: u32) -> Option<PathBuf> {
+    app_data_dir().map(|d| d.join("windows").join(pid.to_string()))
+}
+
+/// Every browser window (one per process) also listens on its own port, recorded in
+/// `<app data>/windows/<pid>`, so a tab dragged out of one window can be dropped onto another.
+/// ponytail: files of crashed processes linger; a reused pid fails the token check harmlessly.
+pub fn listen_window(on_msg: impl Fn(String) + Send + Sync + 'static) {
+    let Some(path) = window_path(std::process::id()) else {
+        return;
+    };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Some(token) = listen_at(&path, Arc::new(on_msg)) {
+        let _ = WINDOW_OWNER.set((path, token));
+    }
+}
+
+/// Sends one line to the window owned by process `pid`; `true` once it acknowledged.
+pub fn send_to_window(pid: u32, msg: &str) -> bool {
+    window_path(pid).and_then(|p| try_forward_at(&p, msg)).is_some()
 }
 
 /// 128 random bits as hex, straight from the OS CSPRNG.
@@ -65,20 +91,19 @@ fn try_forward_at(path: &std::path::Path, arg: &str) -> Option<()> {
 /// Start accepting forwarded URLs; `on_url` runs on the listener thread.
 pub fn listen(on_url: impl Fn(String) + Send + Sync + 'static) {
     let Some(path) = info_path() else { return };
-    listen_at(&path, Arc::new(on_url));
+    if let Some(token) = listen_at(&path, Arc::new(on_url)) {
+        let _ = INSTANCE_OWNER.set((path, token));
+    }
 }
 
-fn listen_at(path: &std::path::Path, on_url: Arc<dyn Fn(String) + Send + Sync>) {
-    let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)) else {
-        return;
-    };
-    let Ok(addr) = listener.local_addr() else { return };
+/// Listens on a loopback port recorded in `path`; returns the token on success.
+fn listen_at(path: &std::path::Path, on_url: Arc<dyn Fn(String) + Send + Sync>) -> Option<String> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok()?;
+    let addr = listener.local_addr().ok()?;
     let token = random_token();
     let payload = format!("{} {token}", addr.port());
-    if crate::net::atomic_write_private(path, payload.as_bytes()).is_err() {
-        return;
-    }
-    let _ = INSTANCE_OWNER.set((path.to_path_buf(), token.clone()));
+    crate::net::atomic_write_private(path, payload.as_bytes()).ok()?;
+    let owner_token = token.clone();
     let active = Arc::new(AtomicUsize::new(0));
     std::thread::spawn(move || {
         for s in listener.incoming().flatten() {
@@ -111,6 +136,7 @@ fn listen_at(path: &std::path::Path, on_url: Arc<dyn Fn(String) + Send + Sync>) 
             });
         }
     });
+    Some(owner_token)
 }
 
 #[cfg(test)]

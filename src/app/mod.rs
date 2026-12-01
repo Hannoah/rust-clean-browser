@@ -10,6 +10,7 @@
 
 mod actions;
 mod bus;
+mod drag;
 mod find;
 mod helpers;
 mod input;
@@ -98,6 +99,14 @@ pub enum AppEvent {
     },
     /// Another launch (e.g. double-clicked .html file) forwarded a path/URL to this instance.
     OpenUrl(String),
+    /// Another window's tab was dropped on this window's tab strip at screen x `screen_x`.
+    AdoptTab {
+        url: String,
+        js_mode: bool,
+        screen_x: i32,
+    },
+    /// The mouse button was released after this window followed the pointer (torn-off tab).
+    WindowFollowEnded,
     WebViewTitleChanged {
         tab_id: u64,
         title: String,
@@ -282,6 +291,12 @@ pub(super) struct BookmarkDrag {
     pub start_pos: PhysicalPosition<f64>,
     pub active: bool,
     pub hover_folder: Option<String>,
+    /// Bookmarks-bar slot under the pointer (reorder); takes precedence over `hover_folder`.
+    pub gap: Option<usize>,
+    /// When the pointer settled on `hover_folder` (hovering a while opens it).
+    pub hover_since: Option<Instant>,
+    /// Folder row (absolute index) hovered inside the open bookmark popup.
+    pub popup_row: Option<usize>,
 }
 
 /// CLI launch options (supports normal launch, file/URL open, and tab-detach `--new-window`).
@@ -298,6 +313,11 @@ pub struct LaunchOptions {
     pub size: Option<(u32, u32)>,
     /// `--import-bookmarks` (run by the installer): import Chrome bookmarks and exit.
     pub import_bookmarks: bool,
+    /// `--popup`: a page's `window.open` popup; minimal chrome (title + read-only address).
+    pub popup: bool,
+    /// `--follow dx,dy`: a tab torn off mid-drag. The window opens with the cursor at `(dx, dy)`
+    /// (physical px from its top-left) and follows the pointer until the button is released.
+    pub follow: Option<(i32, i32)>,
 }
 
 impl LaunchOptions {
@@ -328,6 +348,10 @@ impl LaunchOptions {
                         opts.import_bookmarks = true;
                         continue;
                     }
+                    "--popup" => {
+                        opts.popup = true;
+                        continue;
+                    }
                     "--zoom" => {
                         if let Some(val) = iter.next()
                             && let Ok(z) = val.parse::<f32>()
@@ -346,12 +370,21 @@ impl LaunchOptions {
                         }
                         continue;
                     }
+                    "--follow" => {
+                        if let Some(val) = iter.next()
+                            && let Some((xs, ys)) = val.split_once(',')
+                            && let (Ok(x), Ok(y)) = (xs.parse::<i32>(), ys.parse::<i32>())
+                        {
+                            opts.follow = Some((x.clamp(0, 4000), y.clamp(0, 400)));
+                        }
+                        continue;
+                    }
                     "--size" => {
                         if let Some(val) = iter.next()
                             && let Some((ws, hs)) = val.split_once('x')
                             && let (Ok(w), Ok(h)) = (ws.parse::<u32>(), hs.parse::<u32>())
                         {
-                            opts.size = Some((w.clamp(520, 4096), h.clamp(360, 2160)));
+                            opts.size = Some((w.clamp(300, 4096), h.clamp(200, 2160)));
                         }
                         continue;
                     }
@@ -376,12 +409,19 @@ impl LaunchOptions {
         if self.reader_mode {
             out.push("--reader".to_string());
         }
+        if self.popup {
+            out.push("--popup".to_string());
+        }
         if let Some(z) = self.zoom {
             out.push("--zoom".to_string());
             out.push(format!("{z:.1}"));
         }
         if let Some((x, y)) = self.position {
             out.push("--pos".to_string());
+            out.push(format!("{x},{y}"));
+        }
+        if let Some((x, y)) = self.follow {
+            out.push("--follow".to_string());
             out.push(format!("{x},{y}"));
         }
         if let Some((w, h)) = self.size {
@@ -402,6 +442,10 @@ pub(super) struct TabDrag {
     pub active: bool,
     /// True while dragged outside the tab strip (not over a bookmark folder) to open in a new window.
     pub detaching: bool,
+    /// Pointer x minus the tab's left edge at press (logical px), so the tab slides with the grip.
+    pub grab_dx: f32,
+    /// Pointer is in the tab strip: the tab slides with it (reorder).
+    pub in_strip: bool,
 }
 
 pub(super) struct ClosedTab {
@@ -593,6 +637,10 @@ pub struct BrowserApp {
     cached_ram_mb: f64,
     cached_ram_at: Option<Instant>,
     chrome_motion_timer_armed: bool,
+    /// Launched with `--popup`: minimal chrome, no tabs/toolbar/bookmarks bar.
+    popup_window: bool,
+    /// `--follow` grab offset, consumed when the window is created.
+    follow_grab: Option<(i32, i32)>,
 }
 
 const FRESH_TAB_MS: u64 = 130;
@@ -611,6 +659,14 @@ impl BrowserApp {
         if !launch.new_window {
             let forwarded = bus.clone();
             crate::single::listen(move |u| forwarded.send(AppEvent::OpenUrl(u)));
+        }
+        if !launch.popup {
+            let adopt = bus.clone();
+            crate::single::listen_window(move |msg| {
+                if let Some(ev) = drag::parse_adopt_msg(&msg) {
+                    adopt.send(ev);
+                }
+            });
         }
         let shared_font_ctx = FontContext::default();
         let cookie_jar = Arc::new(PersistentCookieJar::load(
@@ -717,6 +773,8 @@ impl BrowserApp {
             downloads: Vec::new(),
             next_download_id: 1,
             unseen_downloads: 0,
+            popup_window: launch.popup,
+            follow_grab: launch.follow,
             initial_position: launch.position.map(|(x, y)| PhysicalPosition::new(x, y)),
             initial_size: launch.size.map(|(w, h)| LogicalSize::new(w as f64, h as f64)),
             sidebar_open: false,
@@ -804,7 +862,11 @@ impl BrowserApp {
     }
 
     pub(super) fn chrome_height(&self) -> u32 {
-        chrome_height(self.prefs.show_bookmarks_bar)
+        if self.popup_window {
+            crate::chrome_ui::POPUP_CHROME_HEIGHT
+        } else {
+            chrome_height(self.prefs.show_bookmarks_bar)
+        }
     }
 
     fn chrome_phys_height(&self) -> u32 {
@@ -1191,7 +1253,22 @@ impl BrowserApp {
         let motion = self.chrome_motion();
         let working_set_mb = self.cached_working_set_mb();
         let js_webview_count = self.tabs.iter().filter(|t| t.js_mode).count();
-        let drop_target = self.bm_drag.as_ref().and_then(|d| d.hover_folder.as_deref());
+        let drop_target = self
+            .bm_drag
+            .as_ref()
+            .filter(|d| d.gap.is_none())
+            .and_then(|d| d.hover_folder.as_deref());
+        let dragging_tab_id = self
+            .tab_drag
+            .as_ref()
+            .filter(|d| d.active && d.in_strip)
+            .map(|d| d.tab_id);
+        let bm_active = self.bm_drag.as_ref().filter(|d| d.active);
+        let bm_drag_src = bm_active.map(|d| d.src_spec.as_str());
+        let bm_insert_gap = bm_active.and_then(|d| d.gap);
+        let drag_ghost = bm_active
+            .filter(|_| dragging_tab_id.is_none())
+            .map(|d| self.drag_ghost_html(d));
         let detaching_tab_id = self
             .tab_drag
             .as_ref()
@@ -1230,12 +1307,17 @@ impl BrowserApp {
             url_override: typing.as_deref(),
             drop_target_folder: drop_target,
             detaching_tab_id,
+            dragging_tab_id,
+            bm_drag_src,
+            bm_insert_gap,
+            drag_ghost: drag_ghost.as_deref(),
             downloads_in_progress,
             downloads_unseen: self.unseen_downloads,
             sidebar_open: self.sidebar_open,
             js_webview_count,
             update_version: self.update_info.as_ref().map(|i| i.version.as_str()),
             popup_blocked: self.blocked_popup.is_some(),
+            popup_window: self.popup_window,
             motion,
         });
         self.update_window_title();
@@ -1251,6 +1333,7 @@ impl BrowserApp {
         doc.resolve(self.anim_time());
         self.chrome_doc = doc;
         self.last_chrome_html = html;
+        self.apply_drag_layers();
         if let Some(text) = typing {
             self.restore_url_bar_focus_and_caret(&text, saved_url_state);
         }
@@ -1260,7 +1343,8 @@ impl BrowserApp {
     fn update_window_title(&self) {
         if let Some(win) = &self.window {
             let tab = &self.tabs[self.active_tab];
-            win.set_title(&format!("{} — Rust Clean Browser", tab.title));
+            let suffix = if self.popup_window { " (popup)" } else { "" };
+            win.set_title(&format!("{} — {}{suffix}", tab.title, helpers::WINDOW_TITLE_SUFFIX));
         }
     }
 
@@ -1692,11 +1776,21 @@ impl ApplicationHandler for BrowserApp {
             let init_size = self.initial_size.take().unwrap_or(LogicalSize::new(1280.0, 820.0));
             let mut attrs = WindowAttributes::default()
                 .with_title("Rust Clean Browser")
-                .with_min_surface_size(LogicalSize::new(520.0, 360.0))
+                .with_min_surface_size(if self.popup_window {
+                    LogicalSize::new(300.0, 200.0)
+                } else {
+                    LogicalSize::new(520.0, 360.0)
+                })
                 .with_surface_size(init_size)
                 .with_window_icon(app_icon());
             if let Some(pos) = self.initial_position.take() {
                 attrs = attrs.with_position(pos);
+            }
+            // Torn-off tab: put the window's tab right under the pointer, wherever it is now.
+            if let Some((dx, dy)) = self.follow_grab
+                && let Some((cx, cy)) = helpers::cursor_screen_pos()
+            {
+                attrs = attrs.with_position(PhysicalPosition::new(cx - dx, cy - dy));
             }
             let win: Arc<dyn Window> = match event_loop.create_window(main_window_style(attrs)) {
                 Ok(w) => Arc::from(w),
@@ -1749,6 +1843,9 @@ impl ApplicationHandler for BrowserApp {
             self.renderer.set_size(w, h);
             self.request_redraw();
         }
+        if self.follow_grab.take().is_some() && helpers::is_primary_mouse_button_down() {
+            self.begin_window_follow();
+        }
     }
 
     fn destroy_surfaces(&mut self, _event_loop: &dyn ActiveEventLoop) {
@@ -1781,6 +1878,9 @@ impl ApplicationHandler for BrowserApp {
             self.next_anim_frame = None;
             self.request_redraw();
         }
+        if self.drag_hover_deadline().is_some_and(|d| now >= d) {
+            self.drag_hover_open(event_loop);
+        }
         if let Some(popup) = &mut self.popup
             && popup.next_anim_frame.is_some_and(|d| now >= d)
         {
@@ -1791,6 +1891,7 @@ impl ApplicationHandler for BrowserApp {
             self.next_anim_frame,
             self.status_note_until,
             self.popup.as_ref().and_then(|p| p.next_anim_frame),
+            self.drag_hover_deadline(),
         ]
         .into_iter()
         .flatten()

@@ -406,7 +406,8 @@ impl BrowserApp {
             x,
             self.chrome_height() as f64 - 1.0,
             POPUP_WIDTH,
-            true,
+            // Opened by hovering during a drag: don't steal focus (that would cancel the drag).
+            !self.bm_drag.as_ref().is_some_and(|d| d.active),
         );
     }
 

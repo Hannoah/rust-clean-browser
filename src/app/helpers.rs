@@ -817,6 +817,103 @@ pub(super) fn normalize_url_input(raw: &str) -> String {
     format!("https://www.google.com/search?q={encoded}")
 }
 
+/// Window title suffix of a normal browser window; `--popup` windows use a different one so a
+/// dragged tab is never dropped into a window without a tab strip.
+pub(super) const WINDOW_TITLE_SUFFIX: &str = "Rust Clean Browser";
+
+/// Screen position of the mouse cursor in physical pixels.
+#[cfg(target_os = "windows")]
+pub(super) fn cursor_screen_pos() -> Option<(i32, i32)> {
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetCursorPos(p: *mut Point) -> i32;
+    }
+    let mut p = Point { x: 0, y: 0 };
+    (unsafe { GetCursorPos(&mut p) } != 0).then_some((p.x, p.y))
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(super) fn cursor_screen_pos() -> Option<(i32, i32)> {
+    None
+}
+
+/// Another browser window whose tab strip is under the cursor (the topmost window there,
+/// skipping `own`): `(its process id, cursor screen x)`.
+#[cfg(target_os = "windows")]
+pub(super) fn tab_strip_window_at_cursor(own: &dyn winit::window::Window) -> Option<(u32, i32)> {
+    use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    #[repr(C)]
+    #[derive(Default)]
+    struct Rect {
+        l: i32,
+        t: i32,
+        r: i32,
+        b: i32,
+    }
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetTopWindow(hwnd: isize) -> isize;
+        fn GetWindow(hwnd: isize, cmd: u32) -> isize;
+        fn IsWindowVisible(hwnd: isize) -> i32;
+        fn IsIconic(hwnd: isize) -> i32;
+        fn GetWindowRect(hwnd: isize, r: *mut Rect) -> i32;
+        fn ClientToScreen(hwnd: isize, p: *mut Point) -> i32;
+        fn GetDpiForWindow(hwnd: isize) -> u32;
+        fn GetWindowTextW(hwnd: isize, buf: *mut u16, len: i32) -> i32;
+        fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
+    }
+    const GW_HWNDNEXT: u32 = 2;
+    let RawWindowHandle::Win32(h) = own.window_handle().ok()?.as_raw() else {
+        return None;
+    };
+    let own = h.hwnd.get();
+    let (cx, cy) = cursor_screen_pos()?;
+    let mut hwnd = unsafe { GetTopWindow(0) };
+    while hwnd != 0 {
+        let mut r = Rect::default();
+        let hit = hwnd != own
+            && unsafe { IsWindowVisible(hwnd) } != 0
+            && unsafe { IsIconic(hwnd) } == 0
+            && unsafe { GetWindowRect(hwnd, &mut r) } != 0
+            && (r.l..r.r).contains(&cx)
+            && (r.t..r.b).contains(&cy);
+        if hit {
+            let mut buf = [0u16; 512];
+            let n = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) }.max(0) as usize;
+            if !String::from_utf16_lossy(&buf[..n]).ends_with(WINDOW_TITLE_SUFFIX) {
+                return None; // something else covers the spot
+            }
+            let mut o = Point { x: 0, y: 0 };
+            unsafe { ClientToScreen(hwnd, &mut o) };
+            let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f64 / 96.0;
+            let strip = (crate::chrome_ui::TITLEBAR_HEIGHT as f64 * scale) as i32;
+            if !(o.y..o.y + strip).contains(&cy) {
+                return None;
+            }
+            let mut pid = 0u32;
+            unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+            return (pid != 0 && pid != std::process::id()).then_some((pid, cx));
+        }
+        hwnd = unsafe { GetWindow(hwnd, GW_HWNDNEXT) };
+    }
+    None
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(super) fn tab_strip_window_at_cursor(_own: &dyn winit::window::Window) -> Option<(u32, i32)> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
