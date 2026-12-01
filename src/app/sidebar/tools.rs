@@ -112,6 +112,7 @@ impl BrowserApp {
             return;
         };
         let bus = self.bus.clone();
+        let js = crate::i18n::localize(&js);
         let (js_c, desc_c) = (js.clone(), desc.clone());
         let res = wv.evaluate_script_with_callback(&js, move |raw| {
             let v = parse_js_json(&raw).unwrap_or_default();

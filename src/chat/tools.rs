@@ -13,7 +13,7 @@ pub fn find_in_page_js(text: &str) -> String {
     format!(
         r#"(function(){{try{{
   {hl}
-  var want={want}.toLowerCase();if(!want)return JSON.stringify({{ok:false,msg:'빈 검색어'}});
+  var want={want}.toLowerCase();if(!want)return JSON.stringify({{ok:false,msg:'⟦빈 검색어⟧'}});
   var hits=[];
   function scan(root,depth){{
     if(!root||depth>4)return;
@@ -30,13 +30,13 @@ pub fn find_in_page_js(text: &str) -> String {
   }}
   scan(document.body,0);
   var vis=hits.filter(function(h){{var el=h.n.parentElement;if(!el)return false;var r=el.getBoundingClientRect();return r.width>0&&r.height>0;}});
-  if(!vis.length)return JSON.stringify({{ok:false,msg:'"'+{want}+'" 없음'}});
+  if(!vis.length)return JSON.stringify({{ok:false,msg:'"'+{want}+'" ⟦없음⟧'}});
   var first=vis[0].n.parentElement;first.scrollIntoView({{block:'center'}});hi(first);
   var snips=vis.slice(0,5).map(function(h,idx){{
     var t=h.n.nodeValue;var s=Math.max(0,h.i-60);
     return (idx+1)+'. …'+t.slice(s,h.i+want.length+60).replace(/\s+/g,' ').trim()+'…';
   }});
-  return JSON.stringify({{ok:true,msg:vis.length+'곳 일치, 첫 위치로 이동',data:'"'+{want}+'" '+vis.length+'곳 일치 (첫 위치로 스크롤함)\n'+snips.join('\n')}});
+  return JSON.stringify({{ok:true,msg:vis.length+'⟦곳 일치, 첫 위치로 이동⟧',data:'"'+{want}+'" '+vis.length+'⟦곳 일치 (첫 위치로 스크롤함)⟧\n'+snips.join('\n')}});
 }}catch(e){{return JSON.stringify({{ok:false,msg:String(e)}});}}}})()"#,
         hl = super::agent::AGENT_HIGHLIGHT_FN,
     )
@@ -47,7 +47,7 @@ fn pdf_job(nonce: u64, start: &str) -> String {
     format!(
         r#"(function(){{try{{
   var A=window.PDFViewerApplication;
-  if(!A||!A.pdfDocument)return JSON.stringify({{ok:false,msg:'PDF 뷰어가 열린 탭이 아닙니다'}});
+  if(!A||!A.pdfDocument)return JSON.stringify({{ok:false,msg:'⟦PDF 뷰어가 열린 탭이 아닙니다⟧'}});
   var key='rb{nonce}';var J=window.__rbJob;
   if(!J||J.key!==key){{J=window.__rbJob={{key:key,done:false}};
     try{{ {start} }}catch(e){{J.err=String(e);J.done=true;}}
@@ -69,7 +69,7 @@ pub fn pdf_page_js(page: u32, nonce: u64) -> String {
         &format!(
             r#"{PDF_PAGE_TEXT}
     var n={page};var total=A.pagesCount;
-    if(n<1||n>total){{J.err='페이지 범위는 1-'+total+'입니다';J.done=true;}}
+    if(n<1||n>total){{J.err='⟦페이지 범위⟧: 1-'+total;J.done=true;}}
     else{{A.page=n;pageText(n).then(function(t){{J.data='[p.'+n+'/'+total+']\n'+t;J.msg='p.'+n+'/'+total;J.done=true;}},function(e){{J.err=String(e);J.done=true;}});}}"#
         ),
     )
@@ -83,12 +83,12 @@ pub fn pdf_search_js(text: &str, nonce: u64) -> String {
         &format!(
             r#"{PDF_PAGE_TEXT}
     var want={want}.toLowerCase();var total=A.pagesCount;var out=[];var pages=[];
-    if(!want){{J.err='빈 검색어';J.done=true;}}
+    if(!want){{J.err='⟦빈 검색어⟧';J.done=true;}}
     else{{(function next(n){{
       if(n>total||out.length>=20){{
         if(pages.length)A.page=pages[0];
-        J.msg=pages.length?pages.length+'쪽에서 발견':'없음';
-        J.data='"'+{want}+'": '+(pages.length?pages.length+'쪽에서 발견 (p.'+pages.join(', ')+')\n'+out.join('\n'):'PDF에 없음');
+        J.msg=pages.length?pages.length+'⟦쪽에서 발견⟧':'⟦없음⟧';
+        J.data='"'+{want}+'": '+(pages.length?pages.length+'⟦쪽에서 발견⟧ (p.'+pages.join(', ')+')\n'+out.join('\n'):'⟦PDF에 없음⟧');
         J.done=true;return;
       }}
       pageText(n).then(function(t){{
@@ -132,7 +132,7 @@ pub fn fill_form_js(fields: &[(usize, String)]) -> String {
     el.dispatchEvent(new Event('input',{{bubbles:true}}));el.dispatchEvent(new Event('change',{{bubbles:true}}));
     done.push(id);
   }}
-  var msg=done.length+'개 입력'+(miss.length?', 실패 ['+miss.join(',')+']':'');
+  var msg=done.length+'⟦개 입력⟧'+(miss.length?'⟦, 실패⟧ ['+miss.join(',')+']':'');
   return JSON.stringify({{ok:done.length>0,msg:msg,data:''}});
 }}catch(e){{return JSON.stringify({{ok:false,msg:String(e)}});}}}})()"#,
         hl = super::agent::AGENT_HIGHLIGHT_FN,
@@ -152,7 +152,7 @@ pub fn network_idle_js(nonce: u64) -> String {
   if(n!==S.n){{S.n=n;S.t=now;}}
   if(document.readyState!=='complete'||now-S.t<700)return JSON.stringify({{pending:true}});
   window.__rbIdle=null;
-  return JSON.stringify({{ok:true,msg:'네트워크 대기 완료 ('+(now-S.t0)+'ms)',data:''}});
+  return JSON.stringify({{ok:true,msg:'⟦네트워크 대기 완료⟧ ('+(now-S.t0)+'ms)',data:''}});
 }}catch(e){{return JSON.stringify({{ok:false,msg:String(e)}});}}}})()"#
     )
 }
@@ -173,6 +173,9 @@ mod tests {
             fill_form_js(&[(4, "plain".into()), (5, "x".into())]),
             network_idle_js(9),
         ] {
+            // Messages are marked for translation; the app localizes before running them.
+            let js = crate::i18n::localize(&js);
+            assert!(!js.contains(['\u{27E6}', '\u{27E7}']), "{js}");
             let depth = js.chars().fold(0i32, |d, c| match c {
                 '{' | '(' | '[' => d + 1,
                 '}' | ')' | ']' => d - 1,
