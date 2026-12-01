@@ -1,7 +1,14 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.16)
+## 이번 버전 (v0.5.17)
+
+- **자동 업데이트 무결성 검증**: 내려받은 설치 파일의 SHA-256을 GitHub가 공개한 값과 비교해, 손상되거나 변조된 파일은 실행하지 않음
+  *The updater verifies the installer's SHA-256 against GitHub's published digest before running it.*
+- **macOS 자동 업데이트 수정**: macOS에서 Windows 설치 파일을 받으려다 실패하던 문제 수정 — 이제 dmg를 ~/Downloads에 받아 Finder로 열어 줌
+  *macOS: the updater now downloads the dmg (not the Windows exe) and opens it.*
+
+### v0.5.16
 
 - **AI 에이전트 도구 메시지도 영어·중국어·일본어로 표시**: 제어 모드에서 "요소를 찾을 수 없습니다", 페이지 내 찾기·PDF 검색·폼 입력 결과 등 작업 카드에 보이던 한국어 메시지를 화면 언어로 표시
   *AI agent tool messages now follow the UI language too.*
