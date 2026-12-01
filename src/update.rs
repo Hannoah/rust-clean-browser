@@ -21,6 +21,8 @@ pub struct UpdateInfo {
     pub version: String,
     pub setup_url: String,
     pub setup_name: String,
+    /// Lowercase hex SHA-256 GitHub computed for the asset (`digest` field).
+    pub sha256: String,
 }
 
 /// `true` when enough time passed since `last_check_secs` (Unix seconds).
@@ -56,14 +58,30 @@ pub fn is_newer(current: &str, latest_tag: &str) -> bool {
     }
 }
 
-/// Picks the Windows Setup asset out of a `releases/latest` JSON document.
-pub fn find_setup_asset(doc: &Value) -> Option<(String, String)> {
+/// Installer asset for this platform: Windows Setup exe, or the macOS dmg.
+#[cfg(not(target_os = "macos"))]
+const ASSET: (&str, &str) = ("RustCleanBrowser-Setup-", "-x64.exe");
+#[cfg(target_os = "macos")]
+const ASSET: (&str, &str) = ("RustCleanBrowser-", "-macos-arm64.dmg");
+
+/// Picks this platform's installer asset (name, url, sha256 hex) out of a `releases/latest` JSON document.
+/// Assets without a `sha256:` digest are ignored so every download can be verified.
+pub fn find_setup_asset(doc: &Value) -> Option<(String, String, String)> {
+    find_asset(doc, ASSET)
+}
+
+fn find_asset(doc: &Value, (prefix, suffix): (&str, &str)) -> Option<(String, String, String)> {
     let assets = doc.get("assets")?.as_array()?;
     assets.iter().find_map(|a| {
         let name = a.get("name")?.as_str()?;
         let url = a.get("browser_download_url")?.as_str()?;
-        if name.starts_with("RustCleanBrowser-Setup-") && name.ends_with("-x64.exe") {
-            Some((name.to_string(), url.to_string()))
+        let sha = a.get("digest")?.as_str()?.strip_prefix("sha256:")?;
+        if name.starts_with(prefix)
+            && name.ends_with(suffix)
+            && sha.len() == 64
+            && sha.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            Some((name.to_string(), url.to_string(), sha.to_ascii_lowercase()))
         } else {
             None
         }
@@ -109,7 +127,7 @@ pub async fn fetch_latest(current_version: &str) -> Result<Option<UpdateInfo>, S
     if !is_newer(current_version, tag) {
         return Ok(None);
     }
-    let Some((setup_name, setup_url)) = find_setup_asset(&doc) else {
+    let Some((setup_name, setup_url, sha256)) = find_setup_asset(&doc) else {
         return Ok(None);
     };
     if !is_official_asset_url(&setup_url) {
@@ -119,11 +137,12 @@ pub async fn fetch_latest(current_version: &str) -> Result<Option<UpdateInfo>, S
         version: tag.to_string(),
         setup_url,
         setup_name,
+        sha256,
     }))
 }
 
 fn downloads_dir() -> PathBuf {
-    std::env::var_os("USERPROFILE")
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(|p| PathBuf::from(p).join("Downloads"))
         .filter(|p| p.is_dir())
         .unwrap_or_else(std::env::temp_dir)
@@ -154,11 +173,19 @@ pub async fn download_setup(info: &UpdateInfo) -> Result<PathBuf, String> {
     if bytes.len() as u64 > MAX_SETUP_BYTES {
         return Err(tr!("업데이트 파일이 너무 큽니다.").to_string());
     }
+    if sha256_hex(&bytes) != info.sha256 {
+        return Err(tr!("업데이트 파일이 손상되었거나 변조되었습니다.").to_string());
+    }
     let dest = downloads_dir().join(&info.setup_name);
     tokio::task::spawn_blocking(move || std::fs::write(&dest, &bytes).map(|_| dest))
         .await
         .map_err(|e| tr!("업데이트 저장 실패: {e}", e = e))?
         .map_err(|e| tr!("업데이트 저장 실패: {e}", e = e))
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Seconds since the Unix epoch (UTC); used to throttle automatic checks.
@@ -170,9 +197,17 @@ pub fn now_secs() -> u64 {
 }
 
 /// Hands the downloaded installer to the OS; Inno Setup closes the browser itself.
+/// On macOS the dmg is opened in Finder for the usual drag-to-Applications.
 pub fn launch_installer(path: &std::path::Path) -> Result<(), String> {
-    std::process::Command::new(path)
-        .spawn()
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(path);
+        c
+    };
+    #[cfg(not(target_os = "macos"))]
+    let mut cmd = std::process::Command::new(path);
+    cmd.spawn()
         .map(|_| ())
         .map_err(|e| tr!("설치 프로그램 실행 실패: {e}", e = e))
 }
@@ -208,19 +243,36 @@ mod tests {
             "assets": [
                 {"name": "notes.txt", "browser_download_url": "https://example.com/n"},
                 {"name": "RustCleanBrowser-0.5.5-windows-x64-portable.zip", "browser_download_url": "https://example.com/p"},
-                {"name": "RustCleanBrowser-Setup-0.5.5-x64.exe", "browser_download_url": "https://github.com/Hannoah/rust-clean-browser/releases/download/v0.5.5/RustCleanBrowser-Setup-0.5.5-x64.exe"},
+                {"name": "RustCleanBrowser-Setup-0.5.5-x64.exe", "digest": "sha256:89F003ABF1427840B80A7EEA3FD5647BF03711E76DD284BDECD118D111AE2085", "browser_download_url": "https://github.com/Hannoah/rust-clean-browser/releases/download/v0.5.5/RustCleanBrowser-Setup-0.5.5-x64.exe"},
                 {"name": "RustCleanBrowser-0.5.5-macos-arm64.dmg", "browser_download_url": "https://example.com/d"}
             ]
         });
+        let win = ("RustCleanBrowser-Setup-", "-x64.exe");
         assert_eq!(
-            find_setup_asset(&doc),
+            find_asset(&doc, win),
             Some((
                 "RustCleanBrowser-Setup-0.5.5-x64.exe".to_string(),
-                "https://github.com/Hannoah/rust-clean-browser/releases/download/v0.5.5/RustCleanBrowser-Setup-0.5.5-x64.exe".to_string()
+                "https://github.com/Hannoah/rust-clean-browser/releases/download/v0.5.5/RustCleanBrowser-Setup-0.5.5-x64.exe".to_string(),
+                "89f003abf1427840b80a7eea3fd5647bf03711e76dd284bdecd118d111ae2085".to_string()
             ))
         );
+        // No digest → not offered (download could not be verified).
+        let undigested: Value = serde_json::json!({"assets": [
+            {"name": "RustCleanBrowser-Setup-0.5.5-x64.exe", "browser_download_url": "https://github.com/a.exe"}
+        ]});
+        assert_eq!(find_asset(&undigested, win), None);
+        // The macOS build picks the dmg, never the Windows exe.
+        let mac = ("RustCleanBrowser-", "-macos-arm64.dmg");
+        let dmg: Value = serde_json::json!({"assets": [
+            {"name": "RustCleanBrowser-Setup-0.5.5-x64.exe", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "browser_download_url": "https://github.com/a.exe"},
+            {"name": "RustCleanBrowser-0.5.5-macos-arm64.dmg", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "browser_download_url": "https://github.com/a.dmg"}
+        ]});
+        assert_eq!(
+            find_asset(&dmg, mac).map(|a| a.0).as_deref(),
+            Some("RustCleanBrowser-0.5.5-macos-arm64.dmg")
+        );
         let empty: Value = serde_json::json!({"tag_name": "v0.5.5", "assets": []});
-        assert_eq!(find_setup_asset(&empty), None);
+        assert_eq!(find_asset(&empty, win), None);
     }
 
     #[test]
@@ -232,6 +284,14 @@ mod tests {
         assert!(!is_official_asset_url("https://example.com/a.exe"));
         assert!(!is_official_asset_url("http://github.com/a.exe"));
         assert!(!is_official_asset_url("not a url"));
+    }
+
+    #[test]
+    fn sha256_hex_matches_known_vector() {
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 
     #[test]
