@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.22)
+## 이번 버전 (v0.5.23)
+
+- **창 합치기 시 리더 모드·확대 배율 유지**: 떼어낸 탭을 다른 창의 탭 줄에 놓아 합칠 때 리더 모드와 확대 배율이 그대로 유지됨
+  *Merging a torn-off tab into another window keeps its reader mode and zoom.*
+
+### v0.5.22
 
 - **즐겨찾기 드래그 라벨이 페이지 위에서도 보임**: 즐겨찾기를 끌고 페이지 쪽으로 내려가면 라벨이 페이지 뒤로 가려지던 문제 수정. 폴더 드롭다운 위에서도 보이고, 드래그가 끝나면 바로 사라짐
   *The bookmark drag label now stays visible over the page and folder dropdowns.*
