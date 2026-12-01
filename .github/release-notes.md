@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.21)
+## 이번 버전 (v0.5.22)
+
+- **즐겨찾기 드래그 라벨이 페이지 위에서도 보임**: 즐겨찾기를 끌고 페이지 쪽으로 내려가면 라벨이 페이지 뒤로 가려지던 문제 수정. 폴더 드롭다운 위에서도 보이고, 드래그가 끝나면 바로 사라짐
+  *The bookmark drag label now stays visible over the page and folder dropdowns.*
+
+### v0.5.21
 
 - **즐겨찾기 바 드래그 개선**: 끄는 동안 라벨이 커서를 따라오고, 놓을 자리에 삽입선이 표시되며, 바 위에서 순서를 바꿀 수 있음. 폴더 위에 잠시 머물면 폴더가 열려 하위 폴더에도 놓을 수 있음
   *Bookmark bar drag: a label follows the pointer, an insertion line marks the slot, the bar can be reordered, and resting on a folder opens it.*
