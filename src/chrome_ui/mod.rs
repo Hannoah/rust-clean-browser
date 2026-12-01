@@ -498,7 +498,6 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
   border-radius: 1px; background: var(--accent);
 }
 .drag-ghost {
-  position: absolute; left: -999px; top: 0; z-index: 10;
   display: inline-flex; align-items: center; gap: 6px;
   height: 26px; padding: 0 11px; border-radius: 999px;
   background: var(--surface); border: 1px solid var(--border-strong);
@@ -581,8 +580,6 @@ pub struct ChromeRenderState<'a> {
     pub bm_drag_src: Option<&'a str>,
     /// Bookmark-bar slot the dragged item would drop into (insertion line before chip `n`).
     pub bm_insert_gap: Option<usize>,
-    /// Inner HTML of the floating drag label (`#drag-ghost`, positioned by the app).
-    pub drag_ghost: Option<&'a str>,
     /// Number of active in-progress downloads (lights up the toolbar download icon).
     pub downloads_in_progress: usize,
     /// Number of newly finished downloads not yet viewed in the Downloads popup.
@@ -1080,11 +1077,25 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         );
     }
 
-    h.push_str("</div>");
-    if let Some(ghost) = state.drag_ghost {
-        let _ = write!(h, r#"<div id="drag-ghost" class="drag-ghost">{ghost}</div>"#);
-    }
-    h.push_str("</body></html>");
+    h.push_str("</div></body></html>");
+    crate::i18n::localize(&h)
+}
+
+/// Document for the floating drag label window (it is its own always-on-top window so it stays
+/// visible over the page, not just over the chrome).
+pub fn render_drag_ghost_html(inner: &str) -> String {
+    let mut h = String::with_capacity(16 * 1024);
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
+    h.push_str(THEME_CSS);
+    h.push_str(CHROME_CSS);
+    h.push_str(
+        "html, body { margin: 0; background: var(--surface); }
+         .drag-ghost { position: static; border: none; border-radius: 0; box-shadow: none; }",
+    );
+    let _ = write!(
+        h,
+        r#"</style></head><body><div class="drag-ghost">{inner}</div></body></html>"#
+    );
     crate::i18n::localize(&h)
 }
 
@@ -1282,7 +1293,6 @@ mod tests {
             dragging_tab_id: None,
             bm_drag_src: None,
             bm_insert_gap: None,
-            drag_ghost: None,
             downloads_in_progress: 0,
             downloads_unseen: 0,
             sidebar_open: false,
@@ -1326,7 +1336,6 @@ mod tests {
             dragging_tab_id: None,
             bm_drag_src: None,
             bm_insert_gap: None,
-            drag_ghost: None,
             downloads_in_progress: 0,
             downloads_unseen: 0,
             sidebar_open: false,
@@ -1368,7 +1377,6 @@ mod tests {
             dragging_tab_id: None,
             bm_drag_src: None,
             bm_insert_gap: None,
-            drag_ghost: None,
             downloads_in_progress: 0,
             downloads_unseen: 0,
             sidebar_open: false,
@@ -1526,7 +1534,6 @@ mod tests {
             dragging_tab_id: None,
             bm_drag_src: None,
             bm_insert_gap: None,
-            drag_ghost: None,
             downloads_in_progress: 0,
             downloads_unseen: 1,
             sidebar_open: false,
@@ -1950,7 +1957,6 @@ mod motion_tests {
             dragging_tab_id: None,
             bm_drag_src: None,
             bm_insert_gap: None,
-            drag_ghost: None,
             downloads_in_progress: 0,
             downloads_unseen: 0,
             sidebar_open: false,

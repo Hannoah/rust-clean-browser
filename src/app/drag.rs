@@ -7,10 +7,29 @@ use super::{BookmarkDrag, BrowserApp};
 use crate::bookmarks::{BookmarkNode, BookmarkRootKind, parse_folder_spec};
 use crate::chrome_ui::{BMBAR_HEIGHT, TITLEBAR_HEIGHT, TOOLBAR_HEIGHT, favicon_html};
 use crate::icons::{Icon, svg};
+use anyrender::WindowRenderer;
+use anyrender_vello_cpu::VelloCpuWindowRenderer;
 use blitz_dom::LocalName;
+use blitz_html::HtmlDocument;
+use blitz_paint::paint_scene;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use winit::dpi::PhysicalPosition;
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event_loop::ActiveEventLoop;
+use winit::window::{Window, WindowAttributes, WindowLevel};
+
+/// The floating label of a bookmark drag: a tiny always-on-top, click-through window, so it
+/// stays visible over the page (the chrome document only covers the top of the window).
+pub(super) struct DragGhost {
+    pub(super) window: Arc<dyn Window>,
+    renderer: VelloCpuWindowRenderer,
+    doc: HtmlDocument,
+    size: PhysicalSize<u32>,
+    scale: f32,
+}
+
+/// Label offset from the pointer hotspot (logical px).
+const GHOST_OFFSET: f64 = 14.0;
 
 /// How long the pointer rests on a folder before it opens.
 pub(super) const FOLDER_HOVER_OPEN: Duration = Duration::from_millis(550);
@@ -57,7 +76,7 @@ impl BrowserApp {
     /// Moves the dragged tab and the floating bookmark label to the pointer. Runs after every
     /// drag move and chrome rebuild; touches only inline styles, so no HTML re-parse per move.
     pub(super) fn apply_drag_layers(&mut self) {
-        let (lx, ly) = self.pointer_logical();
+        let lx = self.pointer_logical().0;
         let mut changed = false;
         if let Some(d) = self.tab_drag.as_ref().filter(|d| d.active && d.in_strip)
             && let Some(idx) = self.tabs.iter().position(|t| t.id == d.tab_id)
@@ -77,19 +96,110 @@ impl BrowserApp {
                 }
             }
         }
-        if let Some(id) = self.chrome_doc.get_element_by_id("drag-ghost") {
-            // Offset from the hotspot so the label never sits under the pointer's hit test.
-            self.chrome_doc
-                .set_style_property(id, "left", &format!("{:.0}px", lx + 14.0));
-            self.chrome_doc
-                .set_style_property(id, "top", &format!("{:.0}px", ly + 14.0));
-            changed = true;
+        if self.bm_drag.as_ref().is_some_and(|d| d.active) {
+            self.place_drag_ghost();
+        } else {
+            self.drag_ghost = None;
         }
         if changed {
             let t = self.anim_time();
             self.chrome_doc.resolve(t);
             self.request_redraw();
         }
+    }
+
+    /// Shows the floating label for an active bookmark drag (creating its window once).
+    pub(super) fn sync_drag_ghost(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let Some(d) = self.bm_drag.as_ref().filter(|d| d.active) else {
+            self.drag_ghost = None;
+            return;
+        };
+        if self.drag_ghost.is_none() {
+            let html = crate::chrome_ui::render_drag_ghost_html(&self.drag_ghost_html(d));
+            self.drag_ghost = self.create_drag_ghost(event_loop, &html);
+        }
+        self.place_drag_ghost();
+    }
+
+    fn create_drag_ghost(&self, event_loop: &dyn ActiveEventLoop, html: &str) -> Option<DragGhost> {
+        let scale = self.hidpi_scale.max(1.0);
+        // Lay out once at a generous width to measure the label.
+        let probe_vp =
+            blitz_traits::shell::Viewport::new((420.0 * scale) as u32, (26.0 * scale) as u32, scale, self.color_scheme);
+        let mut probe = HtmlDocument::from_html(html, self.doc_config(probe_vp, None));
+        probe.resolve(self.anim_time());
+        let width = probe
+            .query_selector(".drag-ghost")
+            .ok()
+            .flatten()
+            .and_then(|id| probe.get_node(id))
+            .map_or(160.0, |n| n.final_layout().size.width)
+            .clamp(40.0, 420.0)
+            .ceil() as f64;
+        let attrs = WindowAttributes::default()
+            .with_title("Drag")
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_active(false)
+            .with_window_level(WindowLevel::AlwaysOnTop)
+            .with_surface_size(LogicalSize::new(width, 26.0))
+            .with_position(PhysicalPosition::new(-10000, -10000));
+        #[cfg(target_os = "windows")]
+        let attrs = {
+            use winit::platform::windows::{CornerPreference, WindowAttributesWindows};
+            attrs.with_platform_attributes(Box::new(
+                WindowAttributesWindows::default()
+                    .with_skip_taskbar(true)
+                    .with_undecorated_shadow(true)
+                    .with_corner_preference(CornerPreference::Round),
+            ))
+        };
+        let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attrs).ok()?);
+        let _ = window.set_cursor_hittest(false);
+        let size = window.surface_size();
+        let scale = window.scale_factor() as f32;
+        let (w, h) = (size.width.max(1), size.height.max(1));
+        let vp = blitz_traits::shell::Viewport::new(w, h, scale, self.color_scheme);
+        let mut doc = HtmlDocument::from_html(html, self.doc_config(vp, None));
+        doc.resolve(self.anim_time());
+        let mut renderer = VelloCpuWindowRenderer::new();
+        renderer.resume(Arc::new(Arc::clone(&window)), w, h, || {});
+        renderer.complete_resume();
+        renderer.set_size(w, h);
+        window.request_redraw();
+        Some(DragGhost {
+            window,
+            renderer,
+            doc,
+            size,
+            scale,
+        })
+    }
+
+    /// Moves the label window next to the pointer.
+    fn place_drag_ghost(&self) {
+        let (Some(g), Some(main)) = (&self.drag_ghost, &self.window) else {
+            return;
+        };
+        let origin = super::helpers::client_origin_on_screen(&**main);
+        let off = GHOST_OFFSET * self.hidpi_scale.max(1.0) as f64;
+        let pos = PhysicalPosition::new(
+            origin.x + (self.pointer_pos.x + off) as i32,
+            origin.y + (self.pointer_pos.y + off) as i32,
+        );
+        g.window.set_outer_position(pos.into());
+    }
+
+    pub(super) fn redraw_drag_ghost(&mut self) {
+        let t = self.anim_time();
+        let Some(g) = &mut self.drag_ghost else { return };
+        if !g.renderer.is_active() {
+            return;
+        }
+        g.doc.resolve(t);
+        let (w, h, scale) = (g.size.width.max(1), g.size.height.max(1), g.scale as f64);
+        let doc = &mut *g.doc;
+        g.renderer.render(|scene| paint_scene(scene, doc, scale, w, h, 0, 0));
     }
 
     /// Inner HTML of the floating label for a bookmark drag.

@@ -224,6 +224,7 @@ impl BrowserApp {
                     return;
                 }
                 if self.update_bm_drag(position) {
+                    self.sync_drag_ghost(event_loop);
                     return;
                 }
                 if let Some(start_pos) = self.url_bar_select_all_on_click {
