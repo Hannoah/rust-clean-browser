@@ -409,6 +409,8 @@ impl BrowserApp {
             // Opened by hovering during a drag: don't steal focus (that would cancel the drag).
             !self.bm_drag.as_ref().is_some_and(|d| d.active),
         );
+        // The new dropdown is above the drag label; the next pointer move recreates it on top.
+        self.drag_ghost = None;
     }
 
     /// Re-renders the open popup after its content changed (resizing it to fit).

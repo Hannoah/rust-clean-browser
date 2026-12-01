@@ -96,7 +96,7 @@ impl BrowserApp {
                 }
             }
         }
-        if self.bm_drag.as_ref().is_some_and(|d| d.active) {
+        if self.drag_ghost_wanted() {
             self.place_drag_ghost();
         } else {
             self.drag_ghost = None;
@@ -108,12 +108,23 @@ impl BrowserApp {
         }
     }
 
+    /// The label shows for an active bookmark drag, but not while a tab is being slid in the
+    /// strip or marked for detaching over the toolbar (the tab itself is the feedback there).
+    pub(super) fn drag_ghost_wanted(&self) -> bool {
+        self.bm_drag.as_ref().is_some_and(|d| d.active)
+            && !self
+                .tab_drag
+                .as_ref()
+                .is_some_and(|t| t.active && (t.in_strip || t.detaching))
+    }
+
     /// Shows the floating label for an active bookmark drag (creating its window once).
     pub(super) fn sync_drag_ghost(&mut self, event_loop: &dyn ActiveEventLoop) {
-        let Some(d) = self.bm_drag.as_ref().filter(|d| d.active) else {
+        if !self.drag_ghost_wanted() {
             self.drag_ghost = None;
             return;
-        };
+        }
+        let Some(d) = self.bm_drag.as_ref() else { return };
         if self.drag_ghost.is_none() {
             let html = crate::chrome_ui::render_drag_ghost_html(&self.drag_ghost_html(d));
             self.drag_ghost = self.create_drag_ghost(event_loop, &html);
@@ -161,6 +172,7 @@ impl BrowserApp {
         let (w, h) = (size.width.max(1), size.height.max(1));
         let vp = blitz_traits::shell::Viewport::new(w, h, scale, self.color_scheme);
         let mut doc = HtmlDocument::from_html(html, self.doc_config(vp, None));
+        super::helpers::wait_for_images(&mut doc);
         doc.resolve(self.anim_time());
         let mut renderer = VelloCpuWindowRenderer::new();
         renderer.resume(Arc::new(Arc::clone(&window)), w, h, || {});

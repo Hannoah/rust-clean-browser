@@ -1320,6 +1320,10 @@ impl BrowserApp {
             motion,
         });
         self.update_window_title();
+        // Every drag end rebuilds the chrome; drop the label even when the HTML is unchanged.
+        if !self.drag_ghost_wanted() {
+            self.drag_ghost = None;
+        }
         if html == self.last_chrome_html {
             return;
         }
