@@ -282,6 +282,12 @@ impl BrowserApp {
                 }
                 "translate" => self.toggle_translate(),
                 "apply-update" => self.apply_update(),
+                "open-blocked-popup" => {
+                    if let Some(url) = self.blocked_popup.take() {
+                        self.open_popup_window(&url, None);
+                    }
+                    self.rebuild_chrome();
+                }
                 "check-updates" => self.maybe_check_for_updates(true),
                 "skip-update" => self.skip_update(),
                 "chat-test-connection" => self.test_api_connection(),
@@ -707,6 +713,13 @@ impl BrowserApp {
                 }
                 // A denied `about:blank` popup has nothing to show; untrusted JS pages must never
                 // open `rust://` or `file://` tabs via `window.open` / `target="_blank"`.
+                AppEvent::OpenPopupWindow { url, size } => self.open_popup_window(&url, size),
+                AppEvent::PopupBlocked(url) => {
+                    // An `about:blank` popup is filled by its opener's script; there is nothing to reopen.
+                    self.blocked_popup = super::helpers::is_web_http_url(&url).then_some(url);
+                    self.set_status_note(tr!("팝업 차단됨"));
+                    self.rebuild_chrome();
+                }
                 AppEvent::OpenInNewTab(url) if url == "about:blank" => {}
                 AppEvent::OpenInNewTab(url) => {
                     if super::helpers::is_web_http_url(&url) {

@@ -548,6 +548,8 @@ pub struct ChromeRenderState<'a> {
     pub js_webview_count: usize,
     /// Newer release tag (e.g. `"v0.5.5"`) when the updater found one; shows the install pill.
     pub update_version: Option<&'a str>,
+    /// A popup was blocked by the rate limit; shows an "open it" pill.
+    pub popup_blocked: bool,
     pub motion: ChromeMotion,
 }
 
@@ -871,6 +873,16 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         ("ib", "")
     };
     let ai_cls = if state.sidebar_open { "ai-btn on" } else { "ai-btn" };
+    let popup_btn = if state.popup_blocked {
+        format!(
+            r#"<div class="pill js" data-action="open-blocked-popup" title="{tip}">{ic}<span>{label}</span></div><div class="vsep"></div>"#,
+            ic = svg(Icon::ExternalLink, 12),
+            tip = tr!("이 사이트가 연 팝업을 차단했습니다. 눌러서 새 창으로 열기"),
+            label = tr!("팝업 차단됨 · 열기"),
+        )
+    } else {
+        String::new()
+    };
     let update_btn = if let Some(ver) = state.update_version {
         format!(
             r#"<div class="pill js" data-action="apply-update" title="{tip}">{dl_svg}<span>{label}</span></div><div class="vsep"></div>"#,
@@ -884,7 +896,7 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
 
     let _ = write!(
         h,
-        r#"{update_btn}<div class="status-cluster">
+        r#"{popup_btn}{update_btn}<div class="status-cluster">
     <div class="{engine_cls}" data-action="toggle-js" title="{t_engine}">{engine_svg}<span>{engine_label}</span></div>
     <div class="seg-sep"></div>
     <div class="{shield_cls}"{shield_style} data-action="toggle-filter" title="{shield_title}">{shield_svg}<span>{shield_label}</span></div>
@@ -1152,6 +1164,7 @@ mod tests {
             sidebar_open: false,
             js_webview_count: 0,
             update_version: None,
+            popup_blocked: false,
             motion: Default::default(),
         });
         assert!(html.contains(r#"value="typed""#));
@@ -1190,11 +1203,13 @@ mod tests {
             sidebar_open: false,
             js_webview_count: 0,
             update_version: Some("v9.9.9"),
+            popup_blocked: true,
             motion: Default::default(),
         };
         let html = render_chrome_html(&base);
         assert!(html.contains("apply-update"), "{html}");
         assert!(html.contains("v9.9.9"), "{html}");
+        assert!(html.contains("open-blocked-popup"), "{html}");
     }
 
     #[test]
@@ -1225,6 +1240,7 @@ mod tests {
             sidebar_open: false,
             js_webview_count: 0,
             update_version: None,
+            popup_blocked: false,
             motion: Default::default(),
         });
         assert!(html.contains(r#"class="fav-spin""#));
@@ -1377,6 +1393,7 @@ mod tests {
             sidebar_open: false,
             js_webview_count: 0,
             update_version: None,
+            popup_blocked: false,
             motion: Default::default(),
         });
         assert!(chrome_html.contains("open-downloads"));
@@ -1795,6 +1812,7 @@ mod motion_tests {
             sidebar_open: false,
             js_webview_count: 0,
             update_version: None,
+            popup_blocked: false,
             motion: ChromeMotion {
                 fresh_tabs: vec![(2, 40)],
                 progress_done_ms: Some(100),

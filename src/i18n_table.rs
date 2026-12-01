@@ -628,5 +628,8 @@ pub static ROWS: &[(&str, &str, &str, &str)] = &[
     (", 실패", ", failed", "，失败", "、失敗"),
     ("네트워크 대기 완료", "Network idle", "网络等待完成", "ネットワーク待機完了"),
     ("업데이트 파일이 손상되었거나 변조되었습니다.", "The update file is corrupted or was tampered with.", "更新文件已损坏或被篡改。", "更新ファイルが破損しているか改ざんされています。"),
+    ("팝업 차단됨", "Popup blocked", "已阻止弹出窗口", "ポップアップをブロックしました"),
+    ("팝업 차단됨 · 열기", "Popup blocked · Open", "已阻止弹出窗口 · 打开", "ポップアップをブロック · 開く"),
+    ("이 사이트가 연 팝업을 차단했습니다. 눌러서 새 창으로 열기", "This site's popup was blocked. Click to open it in a new window", "已阻止此网站的弹出窗口。点击在新窗口中打开", "このサイトのポップアップをブロックしました。クリックして新しいウィンドウで開く"),
     // @@END
 ];
