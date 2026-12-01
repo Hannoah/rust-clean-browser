@@ -627,5 +627,6 @@ pub static ROWS: &[(&str, &str, &str, &str)] = &[
     ("개 입력", " fields filled", " 项已填写", " 件入力"),
     (", 실패", ", failed", "，失败", "、失敗"),
     ("네트워크 대기 완료", "Network idle", "网络等待完成", "ネットワーク待機完了"),
+    ("업데이트 파일이 손상되었거나 변조되었습니다.", "The update file is corrupted or was tampered with.", "更新文件已损坏或被篡改。", "更新ファイルが破損しているか改ざんされています。"),
     // @@END
 ];
