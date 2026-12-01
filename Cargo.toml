@@ -24,7 +24,7 @@ http = "1"
 keyboard-types = "0.8"
 kurbo = "0.13.1"
 miniz_oxide = "0.8"
-pdf-extract = "0.7"
+pdf-extract = "0.12"
 peniko = "0.6"
 reqwest = { version = "0.13", default-features = false, features = ["gzip", "brotli", "deflate", "cookies"] }
 cookie_store = "0.22"
