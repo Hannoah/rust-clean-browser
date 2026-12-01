@@ -282,6 +282,23 @@ impl BrowserApp {
                 }
                 "translate" => self.toggle_translate(),
                 "apply-update" => self.apply_update(),
+                "toggle-popups" => {
+                    let url = self.tabs[self.active_tab].url.clone();
+                    match self.prefs.toggle_popup_host(&url) {
+                        Some(allowed) => {
+                            if let Ok(mut s) = self.popup_hosts.lock() {
+                                s.clone_from(&self.prefs.popup_hosts);
+                            }
+                            self.set_status_note(if allowed {
+                                tr!("이 사이트의 팝업을 허용했습니다")
+                            } else {
+                                tr!("이 사이트의 팝업 허용을 해제했습니다")
+                            });
+                        }
+                        None => self.set_status_note(tr!("웹 페이지에서만 설정할 수 있습니다")),
+                    }
+                    self.rebuild_chrome();
+                }
                 "open-blocked-popup" => {
                     if let Some(url) = self.blocked_popup.take() {
                         self.open_popup_window(&url, None);
@@ -717,7 +734,7 @@ impl BrowserApp {
                 AppEvent::PopupBlocked(url) => {
                     // An `about:blank` popup is filled by its opener's script; there is nothing to reopen.
                     self.blocked_popup = super::helpers::is_web_http_url(&url).then_some(url);
-                    self.set_status_note(tr!("팝업 차단됨"));
+                    self.set_status_note(tr!("팝업 차단됨 · Ctrl+K → 이 사이트 팝업 허용"));
                     self.rebuild_chrome();
                 }
                 AppEvent::OpenInNewTab(url) if url == "about:blank" => {}

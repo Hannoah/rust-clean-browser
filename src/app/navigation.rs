@@ -141,6 +141,26 @@ const CHAT_DROP_SCRIPT: &str = r#"(function () {
   });
 })();"#;
 
+/// `window.open` returns `null` when we open the popup ourselves (as a tab or our own window), and
+/// many sites then show "popups are blocked, please allow them". Hand those sites a stand-in window.
+/// ponytail: the stand-in can't be scripted (postMessage / document go nowhere); sites that need
+/// that are what the per-site "allow popups" setting is for.
+const POPUP_SCRIPT: &str = r#"(function () {
+  if (window.__rbPopup) return;
+  window.__rbPopup = true;
+  var open = window.open;
+  window.open = function (url) {
+    var w = open.apply(window, arguments);
+    if (w || url === undefined || url === '' || url === 'about:blank') return w;
+    var stub = { closed: false, opener: window, name: arguments[1] || '',
+      location: { href: String(url) }, document: null, frames: [], length: 0,
+      close: function () { stub.closed = true; }, focus: function () {}, blur: function () {},
+      postMessage: function () {}, addEventListener: function () {}, removeEventListener: function () {} };
+    stub.window = stub.self = stub;
+    return stub;
+  };
+})();"#;
+
 const ZOOM_SCRIPT: &str = r#"(function () {
   if (location.hostname === 'rcbpdf.localhost' || location.protocol === 'rcbpdf:') return;
   // `window.ipc` is installed by wry after the page's init scripts ran, so look it up per message.
@@ -325,6 +345,9 @@ impl BrowserApp {
         let bus_dl = self.bus.clone();
         let bus_done = self.bus.clone();
         let bus_zoom = self.bus.clone();
+        let popup_hosts = Arc::clone(&self.popup_hosts);
+        let page_url = Arc::new(std::sync::Mutex::new(load.clone()));
+        let page_url_w = Arc::clone(&page_url);
 
         let builder = if let Some(ctx) = self.web_context.as_mut() {
             WebViewBuilder::new_with_web_context(ctx)
@@ -349,6 +372,7 @@ impl BrowserApp {
             .with_initialization_script(ZOOM_SCRIPT)
             .with_initialization_script(MEDIA_SCRIPT)
             .with_initialization_script(CHAT_DROP_SCRIPT)
+            .with_initialization_script(POPUP_SCRIPT)
             .with_ipc_handler(move |req| {
                 if let Some(ev) = ipc_event(tab_id, req.body()) {
                     bus_zoom.send(ev);
@@ -370,6 +394,9 @@ impl BrowserApp {
             })
             .with_on_page_load_handler(move |ev, loaded_url| {
                 let finished = matches!(ev, PageLoadEvent::Finished);
+                if let Ok(mut u) = page_url_w.lock() {
+                    u.clone_from(&loaded_url);
+                }
                 bus_load.send(AppEvent::WebViewPageLoad {
                     tab_id,
                     url: loaded_url,
@@ -386,6 +413,20 @@ impl BrowserApp {
                 move |target_url, features| {
                     use super::helpers::PopupKind;
                     let has_features = features.size.is_some() || features.position.is_some();
+                    // Sites the user allowed popups for get real popup windows (`window.opener`
+                    // works, no rate limit), like Chrome's per-site "always allow popups".
+                    let allowed_site = page_url
+                        .lock()
+                        .ok()
+                        .and_then(|u| crate::prefs::UiPrefs::host_key(&u))
+                        .is_some_and(|h| popup_hosts.lock().is_ok_and(|s| s.contains(&h)));
+                    if allowed_site
+                        && cfg!(any(target_os = "windows", target_os = "macos"))
+                        && (target_url == "about:blank" || super::helpers::is_web_http_url(&target_url))
+                        && !super::helpers::url_is_dangerous_download(&target_url)
+                    {
+                        return NewWindowResponse::Allow;
+                    }
                     let kind = super::helpers::popup_kind(&target_url, has_features);
                     if kind == PopupKind::Tab {
                         if target_url != "about:blank" {

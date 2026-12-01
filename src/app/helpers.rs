@@ -478,6 +478,14 @@ pub(super) fn is_web_http_url(url: &str) -> bool {
         .is_some_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
 }
 
+/// The URL's last path segment has an executable / script extension.
+pub(super) fn url_is_dangerous_download(url: &str) -> bool {
+    Url::parse(url)
+        .ok()
+        .and_then(|u| u.path_segments().and_then(|mut s| s.next_back()).map(str::to_string))
+        .is_some_and(|last| is_dangerous_download_ext(&last))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PopupKind {
     /// WebView2/WKWebView's own popup: keeps `window.opener` for sign-in flows.
@@ -837,6 +845,8 @@ mod tests {
         assert!(!wants_native_popup("rust://bookmarks", true));
         assert!(!wants_native_popup("https://site.example/x", false));
         // Sized `window.open` → its own window; plain links → tabs; never a window for rust:/file:.
+        assert!(url_is_dangerous_download("https://x.example/setup.EXE"));
+        assert!(!url_is_dangerous_download("https://x.example/pay?id=1"));
         assert_eq!(popup_kind("https://site.example/notice", true), PopupKind::Window);
         assert_eq!(popup_kind("https://site.example/notice", false), PopupKind::Tab);
         assert_eq!(popup_kind("rust://bookmarks", true), PopupKind::Tab);

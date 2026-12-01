@@ -559,6 +559,8 @@ pub struct BrowserApp {
     update_info: Option<crate::update::UpdateInfo>,
     /// Last popup blocked by the rate limit; the toolbar offers to open it.
     blocked_popup: Option<String>,
+    /// `prefs.popup_hosts`, shared with the WebViews' new-window handlers.
+    popup_hosts: Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
     /// An update check or installer download is running.
     update_busy: bool,
     /// Last API connection test result: `(provider id, ok, summary)`.
@@ -682,6 +684,7 @@ impl BrowserApp {
             hidpi_scale: 1.0,
             os_color_scheme: ColorScheme::Light,
             color_scheme: initial_scheme,
+            popup_hosts: Arc::new(std::sync::Mutex::new(prefs.popup_hosts.clone())),
             prefs,
             pointer_pos: PhysicalPosition::new(0.0, 0.0),
             pointer_region: None,
