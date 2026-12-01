@@ -641,6 +641,8 @@ pub struct BrowserApp {
     popup_window: bool,
     /// `--follow` grab offset, consumed when the window is created.
     follow_grab: Option<(i32, i32)>,
+    /// Floating label window shown while a bookmark is dragged.
+    drag_ghost: Option<drag::DragGhost>,
 }
 
 const FRESH_TAB_MS: u64 = 130;
@@ -775,6 +777,7 @@ impl BrowserApp {
             unseen_downloads: 0,
             popup_window: launch.popup,
             follow_grab: launch.follow,
+            drag_ghost: None,
             initial_position: launch.position.map(|(x, y)| PhysicalPosition::new(x, y)),
             initial_size: launch.size.map(|(w, h)| LogicalSize::new(w as f64, h as f64)),
             sidebar_open: false,
@@ -1266,9 +1269,6 @@ impl BrowserApp {
         let bm_active = self.bm_drag.as_ref().filter(|d| d.active);
         let bm_drag_src = bm_active.map(|d| d.src_spec.as_str());
         let bm_insert_gap = bm_active.and_then(|d| d.gap);
-        let drag_ghost = bm_active
-            .filter(|_| dragging_tab_id.is_none())
-            .map(|d| self.drag_ghost_html(d));
         let detaching_tab_id = self
             .tab_drag
             .as_ref()
@@ -1310,7 +1310,6 @@ impl BrowserApp {
             dragging_tab_id,
             bm_drag_src,
             bm_insert_gap,
-            drag_ghost: drag_ghost.as_deref(),
             downloads_in_progress,
             downloads_unseen: self.unseen_downloads,
             sidebar_open: self.sidebar_open,
@@ -1321,6 +1320,10 @@ impl BrowserApp {
             motion,
         });
         self.update_window_title();
+        // Every drag end rebuilds the chrome; drop the label even when the HTML is unchanged.
+        if !self.drag_ghost_wanted() {
+            self.drag_ghost = None;
+        }
         if html == self.last_chrome_html {
             return;
         }
@@ -1860,6 +1863,10 @@ impl ApplicationHandler for BrowserApp {
     fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
         if self.popup_owns(window_id) {
             self.handle_popup_window_event(event_loop, event);
+        } else if self.drag_ghost.as_ref().is_some_and(|g| g.window.id() == window_id) {
+            if matches!(event, winit::event::WindowEvent::RedrawRequested) {
+                self.redraw_drag_ghost();
+            }
         } else if self.window.as_ref().is_some_and(|w| w.id() == window_id) {
             self.handle_main_window_event(event_loop, event);
         }
