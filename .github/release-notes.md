@@ -1,7 +1,16 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.20)
+## 이번 버전 (v0.5.21)
+
+- **즐겨찾기 바 드래그 개선**: 끄는 동안 라벨이 커서를 따라오고, 놓을 자리에 삽입선이 표시되며, 바 위에서 순서를 바꿀 수 있음. 폴더 위에 잠시 머물면 폴더가 열려 하위 폴더에도 놓을 수 있음
+  *Bookmark bar drag: a label follows the pointer, an insertion line marks the slot, the bar can be reordered, and resting on a folder opens it.*
+- **탭 드래그 개선**: 탭이 커서를 부드럽게 따라 움직이고, 창 밖으로 끌어내면 바로 새 창이 생겨 커서를 따라옴. 탭 하나짜리 창을 다른 창의 탭 줄에 놓으면 그 창의 탭으로 합쳐짐
+  *Tabs slide with the pointer; dragging a tab out opens a window that follows the pointer, and dropping it on another window's tab strip merges it back.*
+- **간소한 팝업 창**: 사이트가 여는 팝업 창에 제목과 주소만 표시 (탭·툴바·즐겨찾기 바 없음)
+  *Page popup windows show only the title and address.*
+
+### v0.5.20
 
 - **"팝업이 차단되었습니다" 경고 해결**: 팝업을 새 탭·새 창으로 열어 주는데도 사이트가 "팝업을 허용해 주세요"라고 계속 띄우던 문제 수정
   *Sites no longer claim their popup was blocked when it opened in a tab or window.*
