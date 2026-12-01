@@ -1,7 +1,14 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.19)
+## 이번 버전 (v0.5.20)
+
+- **"팝업이 차단되었습니다" 경고 해결**: 팝업을 새 탭·새 창으로 열어 주는데도 사이트가 "팝업을 허용해 주세요"라고 계속 띄우던 문제 수정
+  *Sites no longer claim their popup was blocked when it opened in a tab or window.*
+- **사이트별 팝업 허용**: 명령 팔레트(`Ctrl+K`) → "이 사이트 팝업 허용". 허용한 사이트는 실제 팝업 창으로 열리고(결제·인증 팝업처럼 원래 페이지와 주고받는 경우도 동작) 개수 제한이 없음. 다시 고르면 해제
+  *Per-site "Allow popups on this site" in the command palette.*
+
+### v0.5.19
 
 - **팝업은 새 창으로**: 사이트가 크기를 지정해 여는 팝업(`window.open`)이 새 탭이 아니라 요청한 크기의 새 창으로 열림. 새 창에도 주소창과 위험 파일 다운로드 차단이 그대로 적용됨. 로그인 팝업은 기존처럼 동작하고, 일반 "새 탭에서 열기" 링크는 크롬처럼 새 탭으로 열림
   *Page popups now open as a window of the requested size instead of a tab.*
