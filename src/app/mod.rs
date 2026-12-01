@@ -108,6 +108,13 @@ pub enum AppEvent {
         finished: bool,
     },
     OpenInNewTab(String),
+    /// A page's sized `window.open` popup: opens as a new browser window.
+    OpenPopupWindow {
+        url: String,
+        size: Option<(u32, u32)>,
+    },
+    /// A popup over the rate limit: the toolbar asks before opening it.
+    PopupBlocked(String),
     /// Ctrl+wheel / zoom key inside a JS-mode page (WebView2 zoom hotkeys are off so the tab zoom stays authoritative).
     ZoomBy(f32),
     /// Raw `deltaY` of a Ctrl+wheel in a page (CSS px: Chromium divides it by the current zoom, 100 per notch at 100%).
@@ -550,6 +557,8 @@ pub struct BrowserApp {
     chat_input_lines: usize,
     /// Newer release found by the update check (toolbar pill offers one-click install).
     update_info: Option<crate::update::UpdateInfo>,
+    /// Last popup blocked by the rate limit; the toolbar offers to open it.
+    blocked_popup: Option<String>,
     /// An update check or installer download is running.
     update_busy: bool,
     /// Last API connection test result: `(provider id, ok, summary)`.
@@ -746,6 +755,7 @@ impl BrowserApp {
             sidebar_reset_drafts: false,
             chat_input_lines: 1,
             update_info: None,
+            blocked_popup: None,
             update_busy: false,
             api_conn: None,
             api_test_busy: false,
@@ -1222,6 +1232,7 @@ impl BrowserApp {
             sidebar_open: self.sidebar_open,
             js_webview_count,
             update_version: self.update_info.as_ref().map(|i| i.version.as_str()),
+            popup_blocked: self.blocked_popup.is_some(),
             motion,
         });
         self.update_window_title();

@@ -376,30 +376,39 @@ impl BrowserApp {
                     finished,
                 });
             })
-            // Sign-in / scripted popups (`window.open` with features, about:blank, OAuth hosts) keep
-            // their `window.opener` link via WebView2's own popup window; plain links become tabs.
-            // At most 3 native popups per 10s so a page can't spam windows.
+            // Sign-in popups (about:blank, OAuth hosts/paths) keep their `window.opener` link via
+            // WebView2's own popup window. Other `window.open` calls with a size/position are popups
+            // too: they open as a new browser window of that size (address bar, download blocking).
+            // Plain links (`target="_blank"`) become tabs, like Chrome.
+            // More than 3 popups per 10s are blocked and the toolbar asks whether to open them.
             .with_new_window_req_handler({
                 let budget = std::cell::Cell::new((std::time::Instant::now(), 0u32));
                 move |target_url, features| {
-                    let wanted = cfg!(any(target_os = "windows", target_os = "macos"))
-                        && super::helpers::wants_native_popup(
-                            &target_url,
-                            features.size.is_some() || features.position.is_some(),
-                        );
+                    use super::helpers::PopupKind;
+                    let has_features = features.size.is_some() || features.position.is_some();
+                    let kind = super::helpers::popup_kind(&target_url, has_features);
+                    if kind == PopupKind::Tab {
+                        if target_url != "about:blank" {
+                            bus_new.send(AppEvent::OpenInNewTab(target_url));
+                        }
+                        return NewWindowResponse::Deny;
+                    }
                     let (since, n) = budget.get();
                     let fresh = since.elapsed() > std::time::Duration::from_secs(10);
-                    if wanted && (fresh || n < 3) {
-                        budget.set(if fresh {
-                            (std::time::Instant::now(), 1)
-                        } else {
-                            (since, n + 1)
-                        });
+                    if !fresh && n >= 3 {
+                        bus_new.send(AppEvent::PopupBlocked(target_url));
+                        return NewWindowResponse::Deny;
+                    }
+                    budget.set(if fresh {
+                        (std::time::Instant::now(), 1)
+                    } else {
+                        (since, n + 1)
+                    });
+                    if kind == PopupKind::Native {
                         return NewWindowResponse::Allow;
                     }
-                    if target_url != "about:blank" {
-                        bus_new.send(AppEvent::OpenInNewTab(target_url));
-                    }
+                    let size = features.size.map(|s| (s.width as u32, s.height as u32));
+                    bus_new.send(AppEvent::OpenPopupWindow { url: target_url, size });
                     NewWindowResponse::Deny
                 }
             })
@@ -1019,6 +1028,19 @@ impl BrowserApp {
 
     /// Spawns a fresh browser window (`Ctrl+N` / palette), keeping logins & size consistent.
     pub(super) fn open_new_window(&mut self, url: Option<&str>) {
+        self.spawn_window(url, None, false);
+    }
+
+    /// A page's `window.open` popup as its own JS-mode browser window, sized like the request
+    /// (`size` is the page area; the tab strip and toolbar are added on top).
+    /// ponytail: separate window, so the popup has no `window.opener`; sign-in popups that need it
+    /// go through `wants_native_popup` instead.
+    pub(super) fn open_popup_window(&mut self, url: &str, size: Option<(u32, u32)>) {
+        let size = size.map(|(w, h)| (w.clamp(360, 1600), (h + 88).clamp(300, 1200)));
+        self.spawn_window(Some(url), size, true);
+    }
+
+    fn spawn_window(&mut self, url: Option<&str>, size_override: Option<(u32, u32)>, js_mode: bool) {
         if let Some(wv) = &self.active_webview {
             persist_session_cookies(wv);
         }
@@ -1035,7 +1057,8 @@ impl BrowserApp {
         let launch = super::LaunchOptions {
             initial_url: url.map(str::to_string),
             new_window: true,
-            size,
+            js_mode,
+            size: size_override.or(size),
             ..Default::default()
         };
         if std::env::current_exe()

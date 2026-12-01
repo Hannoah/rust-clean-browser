@@ -478,6 +478,28 @@ pub(super) fn is_web_http_url(url: &str) -> bool {
         .is_some_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PopupKind {
+    /// WebView2/WKWebView's own popup: keeps `window.opener` for sign-in flows.
+    Native,
+    /// A new browser window of our own (address bar, download blocking).
+    Window,
+    /// A new tab, like Chrome does for `target="_blank"` links.
+    Tab,
+}
+
+/// Where a page's new-window request opens: sign-in popups natively, other sized
+/// `window.open` popups as a browser window, everything else as a tab.
+pub(super) fn popup_kind(url: &str, has_window_features: bool) -> PopupKind {
+    if cfg!(any(target_os = "windows", target_os = "macos")) && wants_native_popup(url, has_window_features) {
+        PopupKind::Native
+    } else if has_window_features && is_web_http_url(url) {
+        PopupKind::Window
+    } else {
+        PopupKind::Tab
+    }
+}
+
 /// Should `window.open` get a real popup window (keeps `window.opener` / `window.close()`) instead
 /// of a new tab? Sign-in popups talk back to their opener, so a detached tab ends up blank.
 /// Never opens an unmanaged native popup for arbitrary URLs or executable downloads.
@@ -814,6 +836,15 @@ mod tests {
         assert!(!wants_native_popup("https://accounts.google.com/payload.exe", true));
         assert!(!wants_native_popup("rust://bookmarks", true));
         assert!(!wants_native_popup("https://site.example/x", false));
+        // Sized `window.open` → its own window; plain links → tabs; never a window for rust:/file:.
+        assert_eq!(popup_kind("https://site.example/notice", true), PopupKind::Window);
+        assert_eq!(popup_kind("https://site.example/notice", false), PopupKind::Tab);
+        assert_eq!(popup_kind("rust://bookmarks", true), PopupKind::Tab);
+        assert_eq!(popup_kind("file:///C:/x.html", true), PopupKind::Tab);
+        assert_eq!(
+            popup_kind("https://accounts.google.com/o/oauth2/auth", false),
+            PopupKind::Native
+        );
         assert!(is_web_http_url("https://example.com/a"));
         assert!(!is_web_http_url("rust://history?clear=1"));
         assert!(!is_web_http_url("file:///C:/Windows/win.ini"));
