@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.15)
+## 이번 버전 (v0.5.16)
+
+- **AI 에이전트 도구 메시지도 영어·중국어·일본어로 표시**: 제어 모드에서 "요소를 찾을 수 없습니다", 페이지 내 찾기·PDF 검색·폼 입력 결과 등 작업 카드에 보이던 한국어 메시지를 화면 언어로 표시
+  *AI agent tool messages now follow the UI language too.*
+
+### v0.5.15
 
 - **English · 简体中文 · 日本語 UI**: 화면 언어를 영어·중국어(간체)·일본어로도 사용 가능(기존 한국어 포함). 처음엔 OS 언어를 따르고, 명령 팔레트에서 `언어`/`language` 검색 또는 환영 페이지에서 바꿀 수 있음. 페이지 번역(`Alt+T`)은 화면 언어로 번역하고, AI는 사용자의 언어로 답함
   *The UI now speaks English, Simplified Chinese and Japanese (follows your OS language; switch from the command palette or the welcome page).*
