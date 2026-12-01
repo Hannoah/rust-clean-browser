@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.17)
+## 이번 버전 (v0.5.18)
+
+- **보안 업데이트**: 의존 라이브러리의 알려진 취약점 3건 패치 — 웹 페이지가 중첩된 `blob:` 주소로 브라우저를 멈추게 할 수 있던 문제(url), 깊게 중첩된 PDF를 첨부하면 멈출 수 있던 문제(lopdf), cookie 난수 재사용(cookie)
+  *Security: patched three known vulnerabilities in dependencies (url, lopdf, cookie).*
+
+### v0.5.17
 
 - **자동 업데이트 무결성 검증**: 내려받은 설치 파일의 SHA-256을 GitHub가 공개한 값과 비교해, 손상되거나 변조된 파일은 실행하지 않음
   *The updater verifies the installer's SHA-256 against GitHub's published digest before running it.*
