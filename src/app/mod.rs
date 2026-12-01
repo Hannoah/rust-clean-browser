@@ -103,6 +103,8 @@ pub enum AppEvent {
     AdoptTab {
         url: String,
         js_mode: bool,
+        reader_mode: bool,
+        zoom: f32,
         screen_x: i32,
     },
     /// The mouse button was released after this window followed the pointer (torn-off tab).
@@ -297,6 +299,8 @@ pub(super) struct BookmarkDrag {
     pub hover_since: Option<Instant>,
     /// Folder row (absolute index) hovered inside the open bookmark popup.
     pub popup_row: Option<usize>,
+    /// The label window could not be created; don't retry on every move of this drag.
+    pub ghost_failed: bool,
 }
 
 /// CLI launch options (supports normal launch, file/URL open, and tab-detach `--new-window`).

@@ -844,7 +844,7 @@ impl BrowserApp {
 
     /// Parks the leaving tab's WebView; a Clean-mode page keeps its DOM if it is among the
     /// `KEPT_CLEAN_DOCS` most recent, otherwise (and for the oldest kept one) the DOM is dropped.
-    fn unload_active(&mut self) {
+    pub(super) fn unload_active(&mut self) {
         self.close_popup();
         self.park_active_webview();
         let tab = &mut self.tabs[self.active_tab];

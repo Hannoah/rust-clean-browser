@@ -657,7 +657,13 @@ impl BrowserApp {
                     }
                     self.rebuild_chrome();
                 }
-                AppEvent::AdoptTab { url, js_mode, screen_x } => self.adopt_tab(&url, js_mode, screen_x),
+                AppEvent::AdoptTab {
+                    url,
+                    js_mode,
+                    reader_mode,
+                    zoom,
+                    screen_x,
+                } => self.adopt_tab(&url, js_mode, reader_mode, zoom, screen_x),
                 AppEvent::WindowFollowEnded => self.on_window_follow_ended(event_loop),
                 AppEvent::OpenUrl(arg) => {
                     self.open_new_tab(&arg_to_url(&arg));
