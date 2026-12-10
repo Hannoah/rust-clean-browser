@@ -525,6 +525,13 @@ impl BrowserApp {
             .iter()
             .filter(|a| matches!(a.kind, crate::chat::AttachKind::Image(_)))
             .count();
+        if self.chat_attachments.len() >= crate::chat::MAX_ATTACHMENTS {
+            self.set_status_note(&tr!(
+                "파일은 한 번에 {n}개까지 첨부할 수 있습니다",
+                n = crate::chat::MAX_ATTACHMENTS
+            ));
+            return;
+        }
         if is_image && images >= crate::chat::MAX_IMAGES {
             self.set_status_note(&tr!(
                 "이미지는 한 번에 {n}개까지 첨부할 수 있습니다",

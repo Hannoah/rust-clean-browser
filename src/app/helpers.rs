@@ -471,6 +471,29 @@ pub(super) fn resume_webview(wv: &WebView) {
     let _ = wv;
 }
 
+/// WebView2 only fills its own child bounds when a page goes fullscreen (YouTube ⛶). Report
+/// WebView2's own state so the app can fullscreen the window; a page can't fake it with a
+/// message, and Esc (handled by WebView2) always exits.
+#[cfg(target_os = "windows")]
+pub(super) fn watch_fullscreen(wv: &WebView, tab_id: u64, bus: super::bus::AppBus) {
+    use webview2_com::ContainsFullScreenElementChangedEventHandler;
+    use wry::WebViewExtWindows;
+    let handler = ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _| {
+        if let Some(sender) = sender {
+            let mut on = windows_core::BOOL::default();
+            unsafe { sender.ContainsFullScreenElement(&mut on)? };
+            bus.send(super::AppEvent::WebViewFullscreen {
+                tab_id,
+                on: on.as_bool(),
+            });
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    // The handler lives as long as the WebView; no need to remove it.
+    let _ = unsafe { wv.webview().add_ContainsFullScreenElementChanged(&handler, &mut token) };
+}
+
 /// True for external web URLs (`http://` or `https://`).
 pub(super) fn is_web_http_url(url: &str) -> bool {
     Url::parse(url)

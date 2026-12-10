@@ -18,7 +18,9 @@ pub enum AttachKind {
 }
 
 pub const MAX_IMAGES: usize = 4;
-const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
+/// Attachments of any kind waiting in the composer (a page script can post `chatdrop:` at will).
+pub const MAX_ATTACHMENTS: usize = 8;
+pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_TEXT_CHARS: usize = 60_000;
 /// Longest image edge sent to a model (bigger ones are downscaled).
 const MAX_EDGE: u32 = 1568;
