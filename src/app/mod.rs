@@ -166,6 +166,8 @@ pub enum AppEvent {
         active: bool,
     },
     /// WebView2 says a page element entered/left fullscreen (`helpers::watch_fullscreen`).
+    /// ponytail: Windows only; macOS (WKWebView element fullscreen) never sends it yet.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     WebViewFullscreen {
         tab_id: u64,
         on: bool,
