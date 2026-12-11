@@ -361,7 +361,10 @@ mod tests {
         let js = web_apply_js(&["a\"b');alert(1)//</script>".into()]);
         assert!(js.contains(r#"["a\"b');alert(1)//</script>"]"#), "{js}");
         assert!(!js.contains("a\"b'"));
-        assert_eq!(target_lang_for_texts(&["안녕하세요 반갑습니다".into()], Lang::Ko), Some("en"));
+        assert_eq!(
+            target_lang_for_texts(&["안녕하세요 반갑습니다".into()], Lang::Ko),
+            Some("en")
+        );
         assert_eq!(target_lang_for_texts(&["Hello there".into()], Lang::Ko), Some("ko"));
         assert_eq!(target_lang_for_texts(&["Hello there".into()], Lang::En), None);
     }
