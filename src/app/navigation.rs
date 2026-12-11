@@ -371,6 +371,8 @@ impl BrowserApp {
 
         let bounds = self.webview_bounds();
         let bus_title = self.bus.clone();
+        // macOS right-click menu item (Windows adds its own via `helpers::add_translate_menu`).
+        let (bus_menu, menu_translated) = (self.bus.clone(), self.tabs[tab_idx].web_translated.clone());
         let bus_load = self.bus.clone();
         let bus_new = self.bus.clone();
         let bus_dl = self.bus.clone();
@@ -423,6 +425,16 @@ impl BrowserApp {
             .with_document_title_changed_handler(move |title| {
                 bus_title.send(AppEvent::WebViewTitleChanged { tab_id, title });
             })
+            .with_context_menu_item(
+                move || {
+                    if menu_translated.load(std::sync::atomic::Ordering::Relaxed) {
+                        tr!("원문 보기").to_string()
+                    } else {
+                        tr!("이 페이지 번역").to_string()
+                    }
+                },
+                move || bus_menu.send(AppEvent::TranslateTab { tab_id }),
+            )
             .with_on_page_load_handler(move |ev, loaded_url| {
                 let finished = matches!(ev, PageLoadEvent::Finished);
                 if let Ok(mut u) = page_url_w.lock() {

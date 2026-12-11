@@ -176,8 +176,9 @@ pub enum AppEvent {
         tl: &'static str,
         result: Result<Vec<String>, String>,
     },
-    /// "Translate" picked in a JS-mode page's right-click menu (`helpers::add_translate_menu`).
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    /// "Translate" picked in a JS-mode page's right-click menu (`helpers::add_translate_menu`
+    /// on Windows, `with_context_menu_item` on macOS).
+    #[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
     TranslateTab {
         tab_id: u64,
     },
