@@ -29,6 +29,9 @@ pub struct WryWebViewIvars {
   pub(crate) drag_drop_handler: Box<dyn Fn(DragDropEvent) -> bool>,
   #[cfg(target_os = "macos")]
   pub(crate) accept_first_mouse: objc2::runtime::Bool,
+  /// rust-browser patch: extra right-click menu item (label, action).
+  #[cfg(target_os = "macos")]
+  pub(crate) context_menu_item: Option<(Box<dyn Fn() -> String>, Box<dyn Fn()>)>,
   #[cfg(target_os = "ios")]
   pub(crate) input_accessory_view_builder: Option<Box<crate::InputAccessoryViewBuilder>>,
   pub(crate) custom_protocol_task_ids: Mutex<HashMap<usize, Retained<NSUUID>>>,
@@ -59,6 +62,39 @@ define_class!(
     #[unsafe(method(acceptsFirstMouse:))]
     fn accept_first_mouse(&self, _event: &NSEvent) -> Bool {
       self.ivars().accept_first_mouse
+    }
+
+    /// rust-browser patch: append `context_menu_item` to WebKit's own right-click menu.
+    #[cfg(target_os = "macos")]
+    #[unsafe(method(willOpenMenu:withEvent:))]
+    fn will_open_menu(&self, menu: &objc2_app_kit::NSMenu, event: &NSEvent) {
+      unsafe {
+        let _: () = objc2::msg_send![super(self), willOpenMenu: menu, withEvent: event];
+      }
+      if let Some((label, _)) = &self.ivars().context_menu_item {
+        use objc2::MainThreadOnly;
+        let mtm = objc2::MainThreadMarker::from(self);
+        let title = objc2_foundation::NSString::from_str(&label());
+        let item = unsafe {
+          objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+            objc2_app_kit::NSMenuItem::alloc(mtm),
+            &title,
+            Some(objc2::sel!(rbContextMenuItem:)),
+            objc2_foundation::ns_string!(""),
+          )
+        };
+        unsafe { item.setTarget(Some(self)) };
+        menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
+        menu.addItem(&item);
+      }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[unsafe(method(rbContextMenuItem:))]
+    fn rb_context_menu_item(&self, _sender: Option<&objc2::runtime::AnyObject>) {
+      if let Some((_, on_select)) = &self.ivars().context_menu_item {
+        on_select();
+      }
     }
 
     #[cfg(target_os = "ios")]

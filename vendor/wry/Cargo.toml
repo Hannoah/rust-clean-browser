@@ -291,6 +291,7 @@ features = [
     "NSOpenPanel",
     "NSSavePanel",
     "NSMenu",
+    "NSMenuItem",
     "NSGraphics",
     "NSScreen",
 ]

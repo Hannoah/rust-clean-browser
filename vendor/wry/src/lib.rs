@@ -743,6 +743,14 @@ struct WebViewAttributes<'a> {
   /// Set a handler closure to process the change of the webview's document title.
   pub document_title_changed_handler: Option<Box<dyn Fn(String)>>,
 
+  /// rust-browser patch: one extra item at the end of the native right-click menu:
+  /// (label, called each time the menu opens; action).
+  ///
+  /// ## Platform-specific:
+  ///
+  /// - **macOS:** Supported. Other platforms ignore it.
+  pub context_menu_item: Option<(Box<dyn Fn() -> String>, Box<dyn Fn()>)>,
+
   /// Run the WebView with incognito mode. Note that WebContext will be ignored if incognito is
   /// enabled.
   ///
@@ -877,6 +885,7 @@ impl Default for WebViewAttributes<'_> {
       accept_first_mouse: false,
       back_forward_navigation_gestures: false,
       document_title_changed_handler: None,
+      context_menu_item: None,
       incognito: false,
       autoplay: true,
       on_page_load_handler: None,
@@ -1428,6 +1437,16 @@ impl<'a> WebViewBuilder<'a> {
     callback: impl Fn(String) + 'static,
   ) -> Self {
     self.attrs.document_title_changed_handler = Some(Box::new(callback));
+    self
+  }
+
+  /// rust-browser patch: see [`WebViewAttributes::context_menu_item`] (macOS only).
+  pub fn with_context_menu_item(
+    mut self,
+    label: impl Fn() -> String + 'static,
+    on_select: impl Fn() + 'static,
+  ) -> Self {
+    self.attrs.context_menu_item = Some((Box::new(label), Box::new(on_select)));
     self
   }
 
