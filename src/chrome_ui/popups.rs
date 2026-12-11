@@ -39,6 +39,77 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .ftr:hover { background: var(--hover); color: var(--text); }
 "#;
 
+/// Logical width of the page right-click menu.
+pub const PAGE_MENU_WIDTH: u32 = 220;
+/// `(action, label, icon, enabled)` rows of the page right-click menu; `None` = divider.
+type MenuRow = Option<(&'static str, &'static str, Icon, bool)>;
+
+fn page_menu_rows(translated: bool, can_back: bool, can_forward: bool) -> [MenuRow; 5] {
+    [
+        Some(("back", "⟦뒤로⟧", Icon::ArrowLeft, can_back)),
+        Some(("forward", "⟦앞으로⟧", Icon::ArrowRight, can_forward)),
+        Some(("reload", "⟦새로고침⟧", Icon::Reload, true)),
+        None,
+        Some((
+            "translate",
+            if translated {
+                "⟦원문 보기⟧"
+            } else {
+                "⟦이 페이지 번역⟧"
+            },
+            Icon::Translate,
+            true,
+        )),
+    ]
+}
+
+pub fn page_menu_height() -> u32 {
+    // 4 rows × 30 + divider 9 + padding 2×5 + border 2.
+    4 * 30 + 9 + 12
+}
+
+/// Page right-click menu (Clean mode). Rows post `pm:<chrome action>`.
+pub fn render_page_menu_html(translated: bool, can_back: bool, can_forward: bool) -> String {
+    let mut h = String::with_capacity(4096);
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
+    h.push_str(THEME_CSS);
+    h.push_str(
+        r#"
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
+.menu { width: 100%; height: 100%; padding: 5px; border: 1px solid var(--border-strong); border-radius: 0; background: var(--surface); }
+.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; color: var(--text); }
+.mi:hover { background: var(--hover); }
+.mi:active { background: var(--press); }
+.mi .ico { color: var(--text-2); display: inline-flex; }
+.mi.off { color: var(--text-3); }
+.mi.off .ico { color: var(--text-3); }
+.mi.off:hover { background: transparent; }
+.sep { height: 1px; margin: 4px 6px; background: var(--divider); }
+</style></head><body><div class="menu">"#,
+    );
+    for row in page_menu_rows(translated, can_back, can_forward) {
+        match row {
+            None => h.push_str(r#"<div class="sep"></div>"#),
+            Some((action, label, icon, true)) => {
+                let _ = write!(
+                    h,
+                    r#"<div class="mi" data-action="pm:{action}"><span class="ico">{}</span><span>{label}</span></div>"#,
+                    svg(icon, 14)
+                );
+            }
+            Some((_, label, icon, false)) => {
+                let _ = write!(
+                    h,
+                    r#"<div class="mi off"><span class="ico">{}</span><span>{label}</span></div>"#,
+                    svg(icon, 14)
+                );
+            }
+        }
+    }
+    h.push_str("</div></body></html>");
+    crate::i18n::localize(&h)
+}
+
 pub fn render_bookmark_popup_html(
     title: &str,
     nodes: &[BookmarkNode],

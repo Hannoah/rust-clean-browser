@@ -17,6 +17,16 @@ impl BrowserApp {
         self.ensure_active_valid();
         let idx = self.active_tab;
         let tab_id = self.tabs[idx].id;
+        // JS-mode page: translate the live DOM's text (or restore it).
+        if self.tabs[idx].js_mode
+            && let Some(wv) = &self.active_webview
+        {
+            let bus = self.bus.clone();
+            let _ = wv.evaluate_script_with_callback(crate::translate::WEB_TOGGLE_JS, move |json| {
+                bus.send(AppEvent::WebTranslateTexts { tab_id, json });
+            });
+            return;
+        }
         let tab = &mut self.tabs[idx];
         if tab.translated.take().is_some() {
             if let Some(raw) = tab.raw_html.clone() {
@@ -687,6 +697,65 @@ impl BrowserApp {
                         self.attach_to_chat(vec![att]);
                     }
                 }
+                AppEvent::TranslateTab { tab_id } => {
+                    if self.tabs.get(self.active_tab).is_some_and(|t| t.id == tab_id) {
+                        self.toggle_translate();
+                    }
+                }
+                AppEvent::WebTranslateTexts { tab_id, json } => {
+                    let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
+                        continue;
+                    };
+                    match serde_json::from_str::<serde_json::Value>(&json) {
+                        Ok(serde_json::Value::String(s)) if s == "restored" => {
+                            self.tabs[idx]
+                                .web_translated
+                                .store(false, std::sync::atomic::Ordering::Relaxed);
+                            self.set_status_note(tr!("원문으로 복원됨"));
+                        }
+                        Ok(v) => {
+                            let texts: Vec<String> = serde_json::from_value(v).unwrap_or_default();
+                            if texts.is_empty() {
+                                self.set_status_note(tr!("번역할 텍스트가 없음"));
+                            } else if let Some(tl) =
+                                crate::translate::target_lang_for_texts(&texts, crate::i18n::current())
+                            {
+                                self.set_status_note(&tr!("{lang}로 번역 중…", lang = crate::translate::lang_name(tl)));
+                                let bus = self.bus.clone();
+                                tokio::spawn(async move {
+                                    let result = crate::translate::translate(texts, tl).await;
+                                    bus.send(AppEvent::WebTranslated { tab_id, tl, result });
+                                });
+                            } else {
+                                self.set_status_note(tr!("이미 사용 중인 언어로 된 페이지입니다"));
+                            }
+                        }
+                        Err(_) => self.set_status_note(tr!("번역할 텍스트가 없음")),
+                    }
+                    self.rebuild_chrome();
+                }
+                AppEvent::WebTranslated { tab_id, tl, result } => {
+                    // Only the WebView on screen still holds the collected nodes.
+                    let Some(wv) = self
+                        .active_webview
+                        .as_ref()
+                        .filter(|_| self.tabs.get(self.active_tab).is_some_and(|t| t.id == tab_id))
+                    else {
+                        continue;
+                    };
+                    match result {
+                        Ok(texts) => {
+                            let _ = wv.evaluate_script(&crate::translate::web_apply_js(&texts));
+                            self.tabs[self.active_tab]
+                                .web_translated
+                                .store(true, std::sync::atomic::Ordering::Relaxed);
+                            let to = crate::translate::lang_name(tl);
+                            self.set_status_note(&tr!("{to}로 번역됨 · Alt+T로 원문 보기", to = to));
+                        }
+                        Err(e) => self.set_status_note(&e),
+                    }
+                    self.rebuild_chrome();
+                }
                 AppEvent::WebViewFullscreen { tab_id, on } => {
                     // Only the WebView on screen may take over the window.
                     let active = self.tabs.get(self.active_tab).is_some_and(|t| t.id == tab_id);
@@ -723,6 +792,12 @@ impl BrowserApp {
                 AppEvent::WebViewPageLoad { tab_id, url, finished } => {
                     if let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) {
                         self.tabs[idx].is_loading = !finished;
+                        if !finished {
+                            // A new document: its text is the original again.
+                            self.tabs[idx]
+                                .web_translated
+                                .store(false, std::sync::atomic::Ordering::Relaxed);
+                        }
                         // The annotator's own viewer URL must not replace the PDF's real URL.
                         if !url.is_empty()
                             && url != "about:blank"

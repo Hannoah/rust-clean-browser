@@ -46,6 +46,9 @@ pub struct Tab {
     /// The JS-mode page is using the camera/mic or playing audible media (video call, music):
     /// its WebView must never be suspended or evicted while parked, or the call drops.
     pub media_active: bool,
+    /// The JS-mode page's text is translated (`translate::WEB_TOGGLE_JS`). Shared with the
+    /// WebView's right-click menu, which labels its item "translate" / "show original".
+    pub web_translated: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Tab {
@@ -73,6 +76,7 @@ impl Tab {
             pdf_editor: None,
             is_error_page: false,
             media_active: false,
+            web_translated: Arc::default(),
         }
     }
 

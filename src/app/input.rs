@@ -313,6 +313,16 @@ impl BrowserApp {
                 }
 
                 let region = self.region_at(position);
+                // Right-click on a Clean-mode page: our own menu (a JS-mode WebView shows its own).
+                if state == ElementState::Released
+                    && btn == MouseEventButton::Secondary
+                    && region == UiRegion::Content
+                    && self.active_webview.is_none()
+                    && self.tabs[self.active_tab].doc.is_some()
+                {
+                    self.open_page_menu(event_loop, position);
+                    return;
+                }
                 let in_chrome = region == UiRegion::Chrome;
                 let mut force_url_caret_at_pos = false;
                 if state == ElementState::Pressed {

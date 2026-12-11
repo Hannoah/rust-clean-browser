@@ -142,6 +142,68 @@ pub fn target_lang(segs: &[Seg], ui: Lang) -> Option<&'static str> {
     }
 }
 
+/// JS-mode pages (WebView): translation works on the live DOM's text nodes instead of HTML.
+/// Run in the page; returns `"restored"` when it undid an earlier translation, else the visible
+/// text of up to ~70k chars of text nodes (kept in `window.__rbTr` for [`web_apply_js`]).
+/// ponytail: one snapshot; text the page adds later (infinite scroll) stays untranslated.
+pub const WEB_TOGGLE_JS: &str = r#"(function () {
+  var s = window.__rbTr;
+  if (s && s.on) {
+    for (var i = 0; i < s.nodes.length; i++) s.nodes[i].nodeValue = s.orig[i];
+    window.__rbTr = null;
+    return 'restored';
+  }
+  var skip = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, CODE: 1, PRE: 1, SVG: 1, TEMPLATE: 1 };
+  var w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, {
+    acceptNode: function (n) {
+      if (!/\p{L}/u.test(n.nodeValue)) return NodeFilter.FILTER_REJECT;
+      for (var p = n.parentElement; p; p = p.parentElement) {
+        if (skip[p.tagName.toUpperCase()] || p.isContentEditable) return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  var nodes = [], out = [], total = 0, n;
+  while ((n = w.nextNode()) && nodes.length < 4000) {
+    var t = n.nodeValue.replace(/\s+/g, ' ').trim();
+    if (total + t.length > 70000) break;
+    total += t.length;
+    nodes.push(n);
+    out.push(t);
+  }
+  window.__rbTr = { nodes: nodes, orig: nodes.map(function (x) { return x.nodeValue; }), on: false };
+  return out;
+})()"#;
+
+/// Puts `translated[i]` into the text nodes [`WEB_TOGGLE_JS`] collected (keeps their outer
+/// whitespace). Text goes in as `nodeValue`, never as HTML.
+pub fn web_apply_js(translated: &[String]) -> String {
+    let json = serde_json::to_string(translated).unwrap_or_else(|_| "[]".into());
+    format!(
+        r#"(function (t) {{
+  var s = window.__rbTr;
+  if (!s) return;
+  for (var i = 0; i < s.nodes.length && i < t.length; i++) {{
+    var o = s.orig[i];
+    s.nodes[i].nodeValue = o.match(/^\s*/)[0] + t[i] + o.match(/\s*$/)[0];
+  }}
+  s.on = true;
+}})({json})"#
+    )
+}
+
+/// [`target_lang`] for plain texts (a JS-mode page's text nodes).
+pub fn target_lang_for_texts(texts: &[String], ui: Lang) -> Option<&'static str> {
+    let segs: Vec<Seg> = texts
+        .iter()
+        .map(|t| Seg {
+            range: 0..0,
+            text: t.clone(),
+        })
+        .collect();
+    target_lang(&segs, ui)
+}
+
 /// Name of a target code in the UI language.
 pub fn lang_name(code: &str) -> &'static str {
     match code {
@@ -291,6 +353,18 @@ pub async fn translate(texts: Vec<String>, tl: &'static str) -> Result<Vec<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Translated text reaches the page only as a JSON string literal (no script injection),
+    /// and page language detection works on plain texts.
+    #[test]
+    fn web_translation_escapes_and_detects() {
+        let js = web_apply_js(&["a\"b');alert(1)//</script>".into()]);
+        assert!(js.contains(r#"["a\"b');alert(1)//</script>"]"#), "{js}");
+        assert!(!js.contains("a\"b'"));
+        assert_eq!(target_lang_for_texts(&["안녕하세요 반갑습니다".into()], Lang::Ko), Some("en"));
+        assert_eq!(target_lang_for_texts(&["Hello there".into()], Lang::Ko), Some("ko"));
+        assert_eq!(target_lang_for_texts(&["Hello there".into()], Lang::En), None);
+    }
 
     #[test]
     fn segments_skip_code_and_roundtrip() {
