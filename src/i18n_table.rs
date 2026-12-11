@@ -595,6 +595,7 @@ pub static ROWS: &[(&str, &str, &str, &str)] = &[
     ("업데이트 저장 실패: {e}", "Couldn't save the update: {e}", "保存更新失败：{e}", "アップデートの保存に失敗: {e}"),
     ("설치 프로그램 실행 실패: {e}", "Couldn't start the installer: {e}", "启动安装程序失败：{e}", "インストーラーの起動に失敗: {e}"),
     ("출처: {who}, \"{title}\", {url} ({date} 접속)", "Source: {who}, \"{title}\", {url} (accessed {date})", "来源：{who}，\"{title}\"，{url}（{date} 访问）", "出典: {who}, \"{title}\", {url} ({date} アクセス)"),
+    ("파일은 한 번에 {n}개까지 첨부할 수 있습니다", "You can attach up to {n} files at a time", "一次最多可附加 {n} 个文件", "ファイルは一度に {n} 個まで添付できます"),
     ("이미지는 한 번에 {n}개까지 첨부할 수 있습니다", "You can attach up to {n} images at a time", "一次最多可附加 {n} 张图片", "画像は一度に {n} 枚まで添付できます"),
     ("{p} 키가 설정되지 않았습니다. 우측 상단 설정(⚙)에서 API 키를 입력하세요.", "{p} key isn't set. Enter an API key in Settings (⚙) at the top right.", "{p} 密钥未设置。请在右上角设置 (⚙) 中输入 API 密钥。", "{p} のキーが設定されていません。右上の設定 (⚙) で API キーを入力してください。"),
     ("빠른 명령", "Commands", "快捷命令", "コマンド"),

@@ -165,6 +165,13 @@ pub enum AppEvent {
         tab_id: u64,
         active: bool,
     },
+    /// WebView2 says a page element entered/left fullscreen (`helpers::watch_fullscreen`).
+    /// ponytail: Windows only; macOS (WKWebView element fullscreen) never sends it yet.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    WebViewFullscreen {
+        tab_id: u64,
+        on: bool,
+    },
     ChromeAction(String),
     SidebarAction(String),
     ChatPageContext {
@@ -524,6 +531,9 @@ pub struct BrowserApp {
     last_titlebar_press: Option<Instant>,
     resize_hover: Option<ResizeDirection>,
     maximized: bool,
+    /// A page element (e.g. a YouTube player) is fullscreen: the window is borderless
+    /// fullscreen and the active WebView covers all of it.
+    page_fullscreen: bool,
     /// Target timestamp for the next animation frame (~60 FPS cap when chrome/content animates).
     next_anim_frame: Option<Instant>,
     /// Active mouse drag of a bookmark or tab onto a bookmark folder.
@@ -771,6 +781,7 @@ impl BrowserApp {
             last_titlebar_press: None,
             resize_hover: None,
             maximized: false,
+            page_fullscreen: false,
             next_anim_frame: None,
             bm_drag: None,
             tab_drag: None,

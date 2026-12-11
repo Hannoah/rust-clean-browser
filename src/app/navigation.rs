@@ -182,6 +182,12 @@ const ZOOM_SCRIPT: &str = r#"(function () {
 impl BrowserApp {
     pub(super) fn webview_bounds(&self) -> WryRect {
         let scale = self.hidpi_scale as f64;
+        if self.page_fullscreen {
+            return WryRect {
+                position: dpi::LogicalPosition::new(0, 0).into(),
+                size: dpi::PhysicalSize::new(self.win_size.width.max(1), self.win_size.height.max(1)).into(),
+            };
+        }
         let logical_w = (((self.win_size.width as f64) / scale) - self.sidebar_logical_width() as f64)
             .round()
             .max(1.0) as u32;
@@ -201,7 +207,31 @@ impl BrowserApp {
         }
     }
 
+    /// Enters/leaves page fullscreen: borderless fullscreen window, WebView over all of it.
+    pub(super) fn set_page_fullscreen(&mut self, on: bool) {
+        if self.page_fullscreen == on {
+            return;
+        }
+        self.page_fullscreen = on;
+        if let Some(win) = &self.window {
+            win.set_fullscreen(on.then_some(winit::monitor::Fullscreen::Borderless(None)));
+        }
+        self.sync_viewports();
+    }
+
+    /// The active WebView is going away (parked/destroyed): drop page fullscreen with it, and
+    /// tell the page so it isn't still "fullscreen" when its tab comes back.
+    fn leave_page_fullscreen(&mut self) {
+        if self.page_fullscreen {
+            if let Some(wv) = &self.active_webview {
+                let _ = wv.evaluate_script("if(document.fullscreenElement)document.exitFullscreen()");
+            }
+            self.set_page_fullscreen(false);
+        }
+    }
+
     pub(super) fn destroy_active_webview(&mut self) {
+        self.leave_page_fullscreen();
         if let Some(wv) = self.active_webview.take() {
             if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                 tab.media_active = false;
@@ -241,6 +271,7 @@ impl BrowserApp {
     /// back is instant (no reload, session preserved). Up to `MAX_PARKED_WEBVIEWS` are kept in LRU
     /// order; when full, the least-recently-used one is evicted and freed.
     fn park_active_webview(&mut self) {
+        self.leave_page_fullscreen();
         let Some(wv) = self.active_webview.take() else {
             return;
         };
@@ -482,6 +513,8 @@ impl BrowserApp {
                 #[cfg(debug_assertions)]
                 eprintln!("[webview] mounted OK for {url}");
                 let _ = wv.zoom(self.tabs[tab_idx].zoom as f64);
+                #[cfg(target_os = "windows")]
+                super::helpers::watch_fullscreen(&wv, self.tabs[tab_idx].id, self.bus.clone());
                 self.tabs[tab_idx].is_loading = true;
                 self.active_webview = Some(wv);
             }

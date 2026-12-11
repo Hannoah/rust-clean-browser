@@ -675,7 +675,9 @@ impl BrowserApp {
                 AppEvent::ChatDroppedFile { tab_id, name, b64 } => {
                     // Only the page the user is looking at can hand over a dropped file.
                     if self.tabs.get(self.active_tab).is_some_and(|t| t.id == tab_id) {
-                        let att = if b64.is_empty() {
+                        // The 20MB check in the page script is advisory: any page script can post
+                        // `chatdrop:`, so reject oversized base64 before decoding it.
+                        let att = if b64.is_empty() || b64.len() as u64 / 4 * 3 > crate::chat::MAX_FILE_BYTES {
                             Err(tr!("{name}: 20MB보다 큰 파일은 첨부할 수 없습니다", name = name))
                         } else {
                             crate::chat::decode_base64(&b64)
@@ -683,6 +685,13 @@ impl BrowserApp {
                                 .and_then(|bytes| crate::chat::attachment_from_bytes(&name, bytes))
                         };
                         self.attach_to_chat(vec![att]);
+                    }
+                }
+                AppEvent::WebViewFullscreen { tab_id, on } => {
+                    // Only the WebView on screen may take over the window.
+                    let active = self.tabs.get(self.active_tab).is_some_and(|t| t.id == tab_id);
+                    if active && self.active_webview.is_some() {
+                        self.set_page_fullscreen(on);
                     }
                 }
                 AppEvent::WebViewMedia { tab_id, active } => {
