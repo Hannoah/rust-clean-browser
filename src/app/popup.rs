@@ -58,6 +58,12 @@ pub(super) enum PopupKind {
     },
     /// Recent downloads flyout (`Ctrl+J` or auto-opened on download start/finish).
     Downloads,
+    /// Right-click menu on a Clean-mode page (back/forward/reload/translate).
+    PageMenu {
+        translated: bool,
+        can_back: bool,
+        can_forward: bool,
+    },
 }
 
 pub(super) struct Popup {
@@ -198,6 +204,14 @@ impl BrowserApp {
                 render_downloads_popup_html(&self.downloads),
                 downloads_popup_height(self.downloads.len()),
             )),
+            PopupKind::PageMenu {
+                translated,
+                can_back,
+                can_forward,
+            } => Some((
+                crate::chrome_ui::render_page_menu_html(*translated, *can_back, *can_forward),
+                crate::chrome_ui::page_menu_height(),
+            )),
         }
     }
 
@@ -289,7 +303,7 @@ impl BrowserApp {
             return;
         };
         let (x, y) = match &popup.kind {
-            PopupKind::Bookmarks { .. } => {
+            PopupKind::Bookmarks { .. } | PopupKind::PageMenu { .. } => {
                 self.close_popup();
                 return;
             }
@@ -487,7 +501,39 @@ impl BrowserApp {
         self.open_downloads_popup(event_loop, true);
     }
 
+    /// Opens the page right-click menu at main-window physical `pos` (kept inside the window).
+    pub(super) fn open_page_menu(&mut self, event_loop: &dyn ActiveEventLoop, pos: PhysicalPosition<f64>) {
+        let tab = &self.tabs[self.active_tab];
+        let kind = PopupKind::PageMenu {
+            translated: tab.translated.is_some(),
+            can_back: !tab.history_back.is_empty(),
+            can_forward: !tab.history_forward.is_empty(),
+        };
+        let scale = self.hidpi_scale.max(1.0) as f64;
+        let (win_w, win_h) = (self.win_size.width as f64 / scale, self.win_size.height as f64 / scale);
+        let (w, h) = (
+            crate::chrome_ui::PAGE_MENU_WIDTH as f64,
+            crate::chrome_ui::page_menu_height() as f64,
+        );
+        let x = (pos.x / scale + 2.0).min(win_w - w - 4.0).max(0.0);
+        let y = (pos.y / scale + 2.0).min(win_h - h - 4.0).max(0.0);
+        self.show_popup(
+            event_loop,
+            "page-menu".to_string(),
+            kind,
+            x,
+            y,
+            crate::chrome_ui::PAGE_MENU_WIDTH,
+            true,
+        );
+    }
+
     pub(super) fn handle_popup_action(&mut self, action: &str, new_tab: bool, event_loop: &dyn ActiveEventLoop) {
+        if let Some(cmd) = action.strip_prefix("pm:") {
+            self.close_popup();
+            self.handle_chrome_action(cmd, event_loop);
+            return;
+        }
         if let Some(rest) = action.strip_prefix("dl-open:") {
             if let Ok(id) = rest.parse::<u64>()
                 && let Some(path) = self

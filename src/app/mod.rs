@@ -165,6 +165,22 @@ pub enum AppEvent {
         tab_id: u64,
         active: bool,
     },
+    /// A JS-mode page answered `translate::WEB_TOGGLE_JS` (JSON: `"restored"` or its texts).
+    WebTranslateTexts {
+        tab_id: u64,
+        json: String,
+    },
+    /// Translation of a JS-mode page's texts finished.
+    WebTranslated {
+        tab_id: u64,
+        tl: &'static str,
+        result: Result<Vec<String>, String>,
+    },
+    /// "Translate" picked in a JS-mode page's right-click menu (`helpers::add_translate_menu`).
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    TranslateTab {
+        tab_id: u64,
+    },
     /// WebView2 says a page element entered/left fullscreen (`helpers::watch_fullscreen`).
     /// ponytail: Windows only; macOS (WKWebView element fullscreen) never sends it yet.
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
@@ -633,10 +649,11 @@ pub struct BrowserApp {
     /// Tab id that was loading at the last chrome render, to catch the moment it finishes.
     loading_tab_seen: Option<u64>,
     progress_done_at: Option<Instant>,
-    /// Placeholder painted while a Clean-mode page loads into an empty content area.
-    skeleton_doc: Option<HtmlDocument>,
+    /// Placeholder painted while a Clean-mode page loads into an empty content area, with the
+    /// `chrome_ui::page_skeleton_key` of the URL it was built for.
+    skeleton_doc: Option<(u64, HtmlDocument)>,
     /// Static skeleton painted under a WebView about to appear (see `paint_under_webview`).
-    skeleton_static: Option<HtmlDocument>,
+    skeleton_static: Option<(u64, HtmlDocument)>,
     /// Set only while `paint_under_webview` renders its one frame.
     prepaint_skeleton: bool,
     sidebar_opened_at: Option<Instant>,
@@ -1066,7 +1083,7 @@ impl BrowserApp {
             sdoc.resolve(anim_time);
         }
         let sk_vp = self.content_viewport(1.0);
-        for sk in [&mut self.skeleton_doc, &mut self.skeleton_static]
+        for (_, sk) in [&mut self.skeleton_doc, &mut self.skeleton_static]
             .into_iter()
             .flatten()
         {
@@ -1445,6 +1462,11 @@ impl BrowserApp {
     }
 
     pub(super) fn exit_app(&mut self, event_loop: &dyn ActiveEventLoop) {
+        // Close like Chrome: the window disappears at once, saving and CLI shutdown happen behind it
+        // (otherwise the page blanks, then the frame lingers until the work is done).
+        if let Some(win) = &self.window {
+            win.set_visible(false);
+        }
         self.close_popup();
         // All WebViews share one `WebContext` / `CookieManager`, so persisting once is enough.
         if let Some(wv) = self
@@ -1660,21 +1682,24 @@ impl BrowserApp {
                 && self.tabs[self.active_tab].doc.is_none()
                 && self.tabs[self.active_tab].is_loading);
         let animated = !self.prepaint_skeleton;
-        let slot_empty = if animated {
-            self.skeleton_doc.is_none()
+        let sk_url = self.tabs[self.active_tab].url.clone();
+        let sk_key = crate::chrome_ui::page_skeleton_key(&sk_url);
+        let slot_key = if animated {
+            self.skeleton_doc.as_ref()
         } else {
-            self.skeleton_static.is_none()
-        };
-        if show_skeleton && slot_empty {
+            self.skeleton_static.as_ref()
+        }
+        .map(|(k, _)| *k);
+        if show_skeleton && slot_key != Some(sk_key) {
             let mut sk = HtmlDocument::from_html(
-                &crate::chrome_ui::render_page_skeleton_html(animated),
+                &crate::chrome_ui::render_page_skeleton_html(animated, &sk_url),
                 self.doc_config(self.content_viewport(1.0), self.shell_provider.clone()),
             );
             sk.resolve(anim_time);
             if animated {
-                self.skeleton_doc = Some(sk);
+                self.skeleton_doc = Some((sk_key, sk));
             } else {
-                self.skeleton_static = Some(sk);
+                self.skeleton_static = Some((sk_key, sk));
             }
         }
         let skeleton_slot = if animated {
@@ -1683,7 +1708,7 @@ impl BrowserApp {
             &mut self.skeleton_static
         };
         let skeleton = if show_skeleton {
-            skeleton_slot.as_mut().map(|sk| {
+            skeleton_slot.as_mut().map(|(_, sk)| {
                 sk.resolve(anim_time);
                 needs_more_frames |= animated && sk.is_animating();
                 &mut **sk

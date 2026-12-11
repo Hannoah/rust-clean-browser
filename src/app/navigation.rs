@@ -514,7 +514,11 @@ impl BrowserApp {
                 eprintln!("[webview] mounted OK for {url}");
                 let _ = wv.zoom(self.tabs[tab_idx].zoom as f64);
                 #[cfg(target_os = "windows")]
-                super::helpers::watch_fullscreen(&wv, self.tabs[tab_idx].id, self.bus.clone());
+                {
+                    let tab = &self.tabs[tab_idx];
+                    super::helpers::watch_fullscreen(&wv, tab.id, self.bus.clone());
+                    super::helpers::add_translate_menu(&wv, tab.id, tab.web_translated.clone(), self.bus.clone());
+                }
                 self.tabs[tab_idx].is_loading = true;
                 self.active_webview = Some(wv);
             }
@@ -1001,6 +1005,14 @@ impl BrowserApp {
                 js_mode: self.tabs[idx].js_mode,
             });
         }
+        // Last tab: quit straight away (no WebView teardown first, which blanked the page for a
+        // moment before the window went).
+        if self.tabs.len() <= 1
+            && let Some(el) = event_loop
+        {
+            self.exit_app(el);
+            return;
+        }
         if idx == self.active_tab {
             self.destroy_active_webview();
             self.focus_region = super::UiRegion::Content;
@@ -1008,15 +1020,11 @@ impl BrowserApp {
         }
         self.drop_parked_webview(self.tabs[idx].id);
         if self.tabs.len() <= 1 {
-            if let Some(el) = event_loop {
-                self.exit_app(el);
-            } else {
-                self.tabs[0].unload();
-                trim_process_working_set();
-                self.tabs[0] = Tab::new(self.next_tab_id, "rust://home".to_string());
-                self.next_tab_id += 1;
-                self.load_active_tab(false, None);
-            }
+            self.tabs[0].unload();
+            trim_process_working_set();
+            self.tabs[0] = Tab::new(self.next_tab_id, "rust://home".to_string());
+            self.next_tab_id += 1;
+            self.load_active_tab(false, None);
             return;
         }
 

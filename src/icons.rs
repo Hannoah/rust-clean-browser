@@ -48,6 +48,7 @@ pub enum Icon {
     Paperclip,
     Copy,
     MoveHorizontal,
+    Translate,
 }
 
 impl Icon {
@@ -139,6 +140,9 @@ impl Icon {
                 r#"<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"/><path d="M3.5 10.5H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h6.5a1 1 0 0 1 1 1v.5"/>"#
             }
             Icon::MoveHorizontal => r#"<path d="M5 5L2 8l3 3M11 5l3 3-3 3M2.5 8h11"/>"#,
+            Icon::Translate => {
+                r#"<path d="M2 3.5h6.5M5.2 2v1.5M3.6 3.5c.6 2.2 2 3.8 4 4.8M6.9 3.5C6.3 5.8 4.8 7.6 2.5 8.7"/><path d="M8.5 14l2.6-6.2L13.7 14M9.4 12h3.4"/>"#
+            }
         }
     }
 }

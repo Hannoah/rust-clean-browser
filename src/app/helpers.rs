@@ -494,6 +494,65 @@ pub(super) fn watch_fullscreen(wv: &WebView, tab_id: u64, bus: super::bus::AppBu
     let _ = unsafe { wv.webview().add_ContainsFullScreenElementChanged(&handler, &mut token) };
 }
 
+/// Adds "Translate this page" / "Show original" to a WebView's right-click menu on the page
+/// itself (not on links, images or selections), after Back/Forward/Reload like Chrome.
+#[cfg(target_os = "windows")]
+pub(super) fn add_translate_menu(
+    wv: &WebView,
+    tab_id: u64,
+    translated: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    bus: super::bus::AppBus,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::{ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler};
+    use windows_core::{HSTRING, Interface};
+    use wry::WebViewExtWindows;
+    let core = wv.webview();
+    let (Ok(core11), Ok(core2)) = (core.cast::<ICoreWebView2_11>(), core.cast::<ICoreWebView2_2>()) else {
+        return;
+    };
+    let Some(env) = unsafe { core2.Environment() }
+        .ok()
+        .and_then(|e| e.cast::<ICoreWebView2Environment9>().ok())
+    else {
+        return;
+    };
+    let handler = ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut kind = COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND::default();
+        unsafe { args.ContextMenuTarget()?.Kind(&mut kind)? };
+        if kind != COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_PAGE {
+            return Ok(());
+        }
+        let label = if translated.load(std::sync::atomic::Ordering::Relaxed) {
+            tr!("원문 보기")
+        } else {
+            tr!("이 페이지 번역")
+        };
+        let item = unsafe {
+            env.CreateContextMenuItem(&HSTRING::from(label), None, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND)?
+        };
+        let bus = bus.clone();
+        let mut token = 0i64;
+        unsafe {
+            item.add_CustomItemSelected(
+                &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                    bus.send(super::AppEvent::TranslateTab { tab_id });
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            let items = args.MenuItems()?;
+            let mut count = 0u32;
+            items.Count(&mut count)?;
+            items.InsertValueAtIndex(count.min(3), &item)?;
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    let _ = unsafe { core11.add_ContextMenuRequested(&handler, &mut token) };
+}
+
 /// True for external web URLs (`http://` or `https://`).
 pub(super) fn is_web_http_url(url: &str) -> bool {
     Url::parse(url)
