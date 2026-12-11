@@ -1,7 +1,14 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.23)
+## 이번 버전 (v0.5.24)
+
+- **유튜브 등 동영상 전체 화면이 창 전체를 채움**: 전체 화면 버튼을 누르면 탭·툴바·사이드바 없이 화면 전체로 커지고, Esc로 돌아옴 (Windows)
+  *Page fullscreen (e.g. YouTube) now fills the whole screen; Esc exits (Windows).*
+- **채팅 첨부 제한 강화**: 페이지가 보내는 파일은 디코딩 전에 20MB 제한을 확인하고, 한 번에 최대 8개까지 첨부
+  *Files a page hands to the chat are size-checked before decoding, and at most 8 can be attached at once.*
+
+### v0.5.23
 
 - **창 합치기 시 리더 모드·확대 배율 유지**: 떼어낸 탭을 다른 창의 탭 줄에 놓아 합칠 때 리더 모드와 확대 배율이 그대로 유지됨
   *Merging a torn-off tab into another window keeps its reader mode and zoom.*
