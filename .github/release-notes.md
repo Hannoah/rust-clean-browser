@@ -1,7 +1,16 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.24)
+## 이번 버전 (v0.5.25)
+
+- **우클릭 페이지 번역**: 페이지를 우클릭해 "이 페이지 번역"을 누르면 전체가 번역되고, 같은 메뉴의 "원문 보기"로 되돌림. JS 모드 페이지도 번역 가능 (Alt+T도 동일)
+  *Right-click → "Translate this page" translates the whole page (JS-mode pages too); "Show original" restores it.*
+- **페이지 모양에 맞춘 로딩 화면**: 검색 결과·동영상·카드 목록·기사 모양으로 표시되고, 은은한 빛이 지나가는 효과
+  *The loading placeholder now matches the page (search results, video, card grid, article) with a soft shimmer.*
+- **마지막 탭 닫기가 매끄러워짐**: 화면이 잠깐 비었다가 꺼지던 문제 없이 창이 바로 닫힘
+  *Closing the last tab closes the window at once, without a blank flash.*
+
+### v0.5.24
 
 - **유튜브 등 동영상 전체 화면이 창 전체를 채움**: 전체 화면 버튼을 누르면 탭·툴바·사이드바 없이 화면 전체로 커지고, Esc로 돌아옴 (Windows)
   *Page fullscreen (e.g. YouTube) now fills the whole screen; Esc exits (Windows).*
