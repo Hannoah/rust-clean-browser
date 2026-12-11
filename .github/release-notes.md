@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.25)
+## 이번 버전 (v0.5.26)
+
+- **macOS에서도 우클릭 페이지 번역**: JS 모드 페이지의 우클릭 메뉴에 "이 페이지 번역" / "원문 보기" 추가
+  *macOS: "Translate this page" / "Show original" in the right-click menu of JS-mode pages.*
+
+### v0.5.25
 
 - **우클릭 페이지 번역**: 페이지를 우클릭해 "이 페이지 번역"을 누르면 전체가 번역되고, 같은 메뉴의 "원문 보기"로 되돌림. JS 모드 페이지도 번역 가능 (Alt+T도 동일)
   *Right-click → "Translate this page" translates the whole page (JS-mode pages too); "Show original" restores it.*
