@@ -3680,7 +3680,7 @@ dependencies = [
 
 [[package]]
 name = "rust-browser"
-version = "0.5.26"
+version = "0.5.27"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",

@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.26)
+## 이번 버전 (v0.5.27)
+
+- **macOS에서 Backspace 동작**: 주소창·AI 채팅·명령 팔레트 등 모든 입력칸에서 ⌫ (⌥⌫ 단어 삭제, ⌘⌫ 줄 삭제 포함)가 다시 동작
+  *macOS: Backspace (plus ⌥⌫ / ⌘⌫) works again in the address bar and every other text field.*
+
+### v0.5.26
 
 - **macOS에서도 우클릭 페이지 번역**: JS 모드 페이지의 우클릭 메뉴에 "이 페이지 번역" / "원문 보기" 추가
   *macOS: "Translate this page" / "Show original" in the right-click menu of JS-mode pages.*
