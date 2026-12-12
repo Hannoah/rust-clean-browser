@@ -660,7 +660,7 @@ impl BrowserApp {
         }
     }
 
-    fn dispatch_popup_ui(&mut self, event: UiEvent) {
+    pub(super) fn dispatch_popup_ui(&mut self, event: UiEvent) {
         let Some(popup) = &mut self.popup else {
             return;
         };

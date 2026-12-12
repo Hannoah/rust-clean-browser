@@ -139,14 +139,7 @@ impl BrowserApp {
                 } else {
                     UiEvent::KeyUp(key_data)
                 });
-                self.process_app_events(event_loop);
-                if self.focus_region == UiRegion::Chrome {
-                    self.update_suggestions(event_loop);
-                } else if self.focus_region == UiRegion::Sidebar {
-                    self.sync_chat_input_height();
-                    self.sync_key_mask();
-                }
-                self.request_redraw();
+                self.after_key_input(event_loop);
             }
             WindowEvent::PointerLeft {
                 position,
@@ -523,6 +516,50 @@ impl BrowserApp {
                 self.request_redraw();
             }
             _ => {}
+        }
+    }
+
+    fn after_key_input(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.process_app_events(event_loop);
+        if self.focus_region == UiRegion::Chrome {
+            self.update_suggestions(event_loop);
+        } else if self.focus_region == UiRegion::Sidebar {
+            self.sync_chat_input_height();
+            self.sync_key_mask();
+        }
+        self.request_redraw();
+    }
+
+    /// macOS: Blitz ignores the Backspace key there and expects AppKit's `deleteBackward:` etc.
+    /// Only backward deletes are forwarded; arrows, Delete and Enter already arrive as key events.
+    #[cfg(target_os = "macos")]
+    pub(super) fn apple_key_binding(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        window_id: winit::window::WindowId,
+        action: &str,
+    ) {
+        if !matches!(
+            action,
+            "deleteBackward:"
+                | "deleteBackwardByDecomposingPreviousCharacter:"
+                | "deleteWordBackward:"
+                | "deleteToBeginningOfLine:"
+                | "deleteToBeginningOfParagraph:"
+        ) {
+            return;
+        }
+        let ev = UiEvent::AppleStandardKeybinding(action.into());
+        if self.popup_owns(window_id) {
+            self.dispatch_popup_ui(ev);
+            self.update_palette_from_input();
+            self.update_find_from_input();
+            if let Some(p) = &self.popup {
+                p.window.request_redraw();
+            }
+        } else if self.window.as_ref().is_some_and(|w| w.id() == window_id) {
+            self.dispatch_focused(ev);
+            self.after_key_input(event_loop);
         }
     }
 
