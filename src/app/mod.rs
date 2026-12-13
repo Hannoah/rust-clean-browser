@@ -1833,6 +1833,13 @@ fn safe_blitz_base_url(base_url: &str) -> String {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl winit::application::macos::ApplicationHandlerExtMacOS for BrowserApp {
+    fn standard_key_binding(&mut self, event_loop: &dyn ActiveEventLoop, window_id: WindowId, action: &str) {
+        self.apple_key_binding(event_loop, window_id, action);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1904,12 +1911,5 @@ mod tests {
             },
         );
         assert!(doc.base_url().as_str().starts_with("https://invalid.local/"));
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl winit::application::macos::ApplicationHandlerExtMacOS for BrowserApp {
-    fn standard_key_binding(&mut self, event_loop: &dyn ActiveEventLoop, window_id: WindowId, action: &str) {
-        self.apple_key_binding(event_loop, window_id, action);
     }
 }
