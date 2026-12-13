@@ -49,7 +49,12 @@ pub fn sanitize_svg(svg: &str) -> String {
 
 fn strip_tag_blocks_fixed_point(html: &str, tags: &[&str]) -> String {
     let mut cur = strip_tag_blocks(html, tags);
+    // A removal can splice a new `<script` together (`<scr<script></script>ipt>`): pass again,
+    // but only while one could still be found: a full pass costs a lowercase copy of the page.
     for _ in 0..3 {
+        if !has_tag_open(&cur, tags) {
+            break;
+        }
         let next = strip_tag_blocks(&cur, tags);
         if next == cur {
             break;
@@ -57,6 +62,18 @@ fn strip_tag_blocks_fixed_point(html: &str, tags: &[&str]) -> String {
         cur = next;
     }
     cur
+}
+
+/// Whether `<tag` (any case) occurs anywhere for one of `tags`. A cheap, conservative
+/// precheck for `strip_tag_blocks`, which removes nothing when this is false.
+fn has_tag_open(html: &str, tags: &[&str]) -> bool {
+    let b = html.as_bytes();
+    html.match_indices('<').any(|(i, _)| {
+        tags.iter().any(|t| {
+            b.get(i + 1..i + 1 + t.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(t.as_bytes()))
+        })
+    })
 }
 
 fn strip_dtd_declarations(input: &str) -> String {
@@ -158,7 +175,7 @@ fn sanitize_attrs_with_policy(html: &str, svg_local_refs_only: bool) -> String {
                 // EOF inside a tag: HTML parsers drop it, so drop the rest instead of passing it unsanitized.
                 break;
             };
-            out.push_str(&sanitize_tag(&html[i..=end], svg_local_refs_only));
+            sanitize_tag(&html[i..=end], svg_local_refs_only, &mut out);
             i = end + 1;
         } else {
             // `a < b`: a lone `<` is text, not a tag.
@@ -219,6 +236,22 @@ fn scan_tag_end(b: &[u8], from: usize, stop_on_unquoted_lt: bool) -> Option<usiz
 /// accept: leading or embedded tab/newline/control chars and numeric (even semicolon-less /
 /// zero-padded) or named entities.
 fn is_script_url(v: &str) -> bool {
+    const SCHEMES: [&str; 6] = [
+        "javascript:",
+        "vbscript:",
+        "data:text/html",
+        "data:image/svg+xml",
+        "data:application/xhtml+xml",
+        "rust:",
+    ];
+    // Fast path (nearly every URL): plain printable ASCII has no entity or control char to
+    // decode or drop, so the scheme check runs on `v` itself without allocating.
+    if v.bytes().all(|c| c > b' ' && c < 0x7f && c != b'&') {
+        let b = v.as_bytes();
+        return SCHEMES
+            .iter()
+            .any(|s| b.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s.as_bytes())));
+    }
     let mut s = String::with_capacity(v.len());
     let mut rest = v;
     while let Some(p) = rest.find('&') {
@@ -272,20 +305,17 @@ fn is_script_url(v: &str) -> bool {
         .filter(|c| !c.is_ascii_control() && !c.is_whitespace())
         .collect::<String>()
         .to_ascii_lowercase();
-    s.starts_with("javascript:")
-        || s.starts_with("vbscript:")
-        || s.starts_with("data:text/html")
-        || s.starts_with("data:image/svg+xml")
-        || s.starts_with("data:application/xhtml+xml")
-        || s.starts_with("rust:")
+    SCHEMES.iter().any(|p| s.starts_with(p))
 }
 
-fn sanitize_tag(tag: &str, svg_local_refs_only: bool) -> String {
+/// Appends `tag` to `out` minus event handlers, `srcdoc`, meta refresh and script URLs.
+/// Works on slices of `tag` only: it runs for every tag of every page.
+fn sanitize_tag(tag: &str, svg_local_refs_only: bool, out: &mut String) {
     if tag.starts_with("</") || tag.starts_with("<!") || tag.starts_with("<?") {
-        return tag.to_string();
+        out.push_str(tag);
+        return;
     }
     let bytes = tag.as_bytes();
-    let mut out = String::with_capacity(tag.len());
     let mut i = 0;
     // Copy `<tagname` verbatim (by slice: pushing bytes as chars would mangle multi-byte names).
     i += 1;
@@ -324,32 +354,26 @@ fn sanitize_tag(tag: &str, svg_local_refs_only: bool) -> String {
         {
             i += 1;
         }
-        let name = tag[name_start..i].to_ascii_lowercase();
+        let name = &tag[name_start..i];
         // Skip whitespace before `=`.
         while i < bytes.len() && bytes[i].is_ascii_whitespace() {
             i += 1;
         }
-        let mut value: Option<String> = None;
-        let mut raw_attr = tag[name_start..i].to_string();
+        let mut value: Option<&str> = None;
         if i < bytes.len() && bytes[i] == b'=' {
-            raw_attr.push('=');
             i += 1;
             while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-                raw_attr.push(bytes[i] as char);
                 i += 1;
             }
             if i < bytes.len() && (bytes[i] == b'"' || bytes[i] == b'\'') {
-                let q = bytes[i] as char;
-                raw_attr.push(q);
+                let q = bytes[i];
                 i += 1;
                 let v_start = i;
-                while i < bytes.len() && (bytes[i] as char) != q {
+                while i < bytes.len() && bytes[i] != q {
                     i += 1;
                 }
-                value = Some(tag[v_start..i].to_string());
-                raw_attr.push_str(&tag[v_start..i]);
+                value = Some(&tag[v_start..i]);
                 if i < bytes.len() {
-                    raw_attr.push(q);
                     i += 1;
                 }
             } else {
@@ -357,26 +381,24 @@ fn sanitize_tag(tag: &str, svg_local_refs_only: bool) -> String {
                 while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
                     i += 1;
                 }
-                value = Some(tag[v_start..i].to_string());
-                raw_attr.push_str(&tag[v_start..i]);
+                value = Some(&tag[v_start..i]);
             }
         }
+        // The attribute exactly as written: name, `=`, whitespace, quotes and value.
+        let raw_attr = &tag[name_start..i];
+        let is = |n: &str| name.eq_ignore_ascii_case(n);
         // Drop event handlers and inline frame documents entirely.
-        if (name.starts_with("on") && name.len() > 2) || name == "srcdoc" {
+        if (name.len() > 2 && name.as_bytes()[..2].eq_ignore_ascii_case(b"on")) || is("srcdoc") {
             continue;
         }
-        if name == "http-equiv"
-            && value
-                .as_deref()
-                .is_some_and(|v| v.trim().eq_ignore_ascii_case("refresh"))
-        {
+        if is("http-equiv") && value.is_some_and(|v| v.trim().eq_ignore_ascii_case("refresh")) {
             continue;
         }
         // Neutralize dangerous URLs (and external resource beacons inside untrusted SVGs).
-        if matches!(
-            name.as_str(),
-            "href" | "src" | "action" | "xlink:href" | "formaction" | "data" | "poster"
-        ) && let Some(v) = &value
+        if ["href", "src", "action", "xlink:href", "formaction", "data", "poster"]
+            .into_iter()
+            .any(is)
+            && let Some(v) = value
         {
             if is_script_url(v) {
                 continue;
@@ -385,9 +407,8 @@ fn sanitize_tag(tag: &str, svg_local_refs_only: bool) -> String {
                 continue;
             }
         }
-        out.push_str(&raw_attr);
+        out.push_str(raw_attr);
     }
-    out
 }
 
 /// Rewrites `http://` subresource/form URLs to `https://` on https pages
@@ -535,7 +556,12 @@ pub const NOT_HTML_ERR: &str = "HTML 문서가 아닌 바이너리/이미지/PDF
 /// Keycloak/SAML sign-in forms, or Cloudflare-style JS gates only work with scripts and WebView2 cookies.
 /// Deliberately specific: a generic `type="password"` or "enable JavaScript" `<noscript>` notice
 /// appears on a large share of ordinary pages (header login boxes) and would turn Clean mode off.
-pub fn uses_social_login_sdk(raw_html: &str) -> bool {
+#[cfg(test)]
+fn uses_social_login_sdk(raw_html: &str) -> bool {
+    uses_social_login_sdk_lower(&raw_html.to_ascii_lowercase())
+}
+
+fn uses_social_login_sdk_lower(lower: &str) -> bool {
     const MARKERS: &[&str] = &[
         "accounts.google.com/gsi/client",
         "apis.google.com/js/platform.js",
@@ -559,7 +585,6 @@ pub fn uses_social_login_sdk(raw_html: &str) -> bool {
         "data-sap-theme=",
         "id=\"__nuxt\"",
     ];
-    let lower = raw_html.to_ascii_lowercase();
     if MARKERS.iter().any(|m| lower.contains(m)) {
         return true;
     }
@@ -568,11 +593,15 @@ pub fn uses_social_login_sdk(raw_html: &str) -> bool {
 
 /// A local `.html` you opened yourself (resume builder, dashboard, tool) that runs scripts or has
 /// inline handlers is an app, not an article: Clean mode would strip its JS and kill every button.
-pub fn is_local_script_app(url: &str, raw_html: &str) -> bool {
+#[cfg(test)]
+fn is_local_script_app(url: &str, raw_html: &str) -> bool {
+    is_local_script_app_lower(url, &raw_html.to_ascii_lowercase())
+}
+
+fn is_local_script_app_lower(url: &str, lower: &str) -> bool {
     if !url.starts_with("file://") {
         return false;
     }
-    let lower = raw_html.to_ascii_lowercase();
     // `<script type="application/json">` data blocks alone don't count.
     let runs_js = lower.match_indices("<script").any(|(i, _)| {
         let tag = &lower[i..lower[i..].find('>').map_or(lower.len(), |e| i + e)];
@@ -611,7 +640,12 @@ pub fn process_fetched_document(bytes: &[u8], url: &str, strip_iframes: bool) ->
         || head_lower.contains("<head")
         || head_lower.contains("<body");
     if looks_like_html {
-        let spa = is_js_spa_shell(&text) || uses_social_login_sdk(&text) || is_local_script_app(url, &text);
+        // One lowercase copy shared by the classifiers (each used to make its own).
+        let lower = text.to_ascii_lowercase();
+        let spa = is_js_spa_shell_lower(&lower)
+            || uses_social_login_sdk_lower(&lower)
+            || is_local_script_app_lower(url, &lower);
+        drop(lower);
         let cleaned = strip_scripts_and_bloat(&text, strip_iframes);
         let cleaned = upgrade_mixed_content(&cleaned, url.starts_with("https://"));
         Ok((cleaned, spa))
@@ -794,14 +828,34 @@ fn strip_large_comments(input: &str, max_keep: usize) -> String {
 
 /// Detect client-side-rendered JavaScript SPA shells (such as Naver PC `<div id="root"></div>`)
 /// that contain virtually no static HTML body until JS executes.
-pub fn is_js_spa_shell(raw_html: &str) -> bool {
-    let lower = raw_html.to_ascii_lowercase();
+#[cfg(test)]
+fn is_js_spa_shell(raw_html: &str) -> bool {
+    is_js_spa_shell_lower(&raw_html.to_ascii_lowercase())
+}
+
+/// `is_js_spa_shell` on an already lowercased page (ASCII lowercasing keeps byte lengths).
+fn is_js_spa_shell_lower(lower: &str) -> bool {
     if !lower.contains("<script") {
         return false;
     }
 
-    let body_fragment = extract_primary_fragment(&lower);
-    let cleaned = strip_tag_blocks(body_fragment, &["script", "style", "noscript", "svg", "title"]);
+    let body_fragment = extract_primary_fragment(lower);
+    const HIDDEN: &[&str] = &["script", "style", "noscript", "svg", "title"];
+    // Every "shell" verdict below needs < 600 visible chars, and stripping a head can only show
+    // fewer than stripping the whole. So a 64 KB head that already shows 600 settles a big
+    // article without a full extra pass over the page.
+    // ponytail: assumes head-monotonicity; a tag left open across the cut can skew it slightly.
+    const HEAD: usize = 64 * 1024;
+    if body_fragment.len() > HEAD {
+        let mut end = HEAD;
+        while !body_fragment.is_char_boundary(end) {
+            end -= 1;
+        }
+        if count_visible_text_chars(&strip_tag_blocks(&body_fragment[..end], HIDDEN)) >= 600 {
+            return false;
+        }
+    }
+    let cleaned = strip_tag_blocks(body_fragment, HIDDEN);
 
     let visible_len = count_visible_text_chars(&cleaned);
     let has_empty_spa_mount = lower.contains("id=\"root\"></div>")
@@ -830,7 +884,7 @@ pub fn is_js_spa_shell(raw_html: &str) -> bool {
     }
 
     let script_count = lower.matches("<script").count();
-    script_count >= 2 && visible_len < 100 && raw_html.len() > 4096
+    script_count >= 2 && visible_len < 100 && lower.len() > 4096
 }
 
 fn count_visible_text_chars(html: &str) -> usize {
@@ -1285,6 +1339,10 @@ mod tests {
             " 
  JaVaScRiPt:x",
             "&#x6A;avascript:x",
+            // Plain-ASCII fast path: case-insensitive scheme match, no decoding.
+            "JAVASCRIPT:alert(1)",
+            "VBScript:x",
+            "Data:Text/HTML,<p>",
             "rust://history?clear=1",
             "rust&colon;//open-js?url=file:///C:/x",
         ] {
@@ -1358,6 +1416,16 @@ mod tests {
 
         let article_like = r#"<!doctype html><html><head><script src="a.js"></script></head><body><article><h1>Rust Browser</h1><p>This is a full server-rendered article with plenty of readable content and links.</p></article></body></html>"#;
         assert!(!is_js_spa_shell(article_like));
+
+        // Past the 64 KB head check: a huge script-only shell is still a shell, a huge article is not.
+        let pad = format!("<script>{}</script>", "x".repeat(70 * 1024));
+        let big_shell = format!(r#"<html><body>{pad}<script src="a.js"></script><div id="root"></div></body></html>"#);
+        assert!(is_js_spa_shell(&big_shell));
+        let big_article = format!(
+            "<html><body><script src=\"a.js\"></script><article>{}</article></body></html>",
+            "<p>Readable text.</p>".repeat(5000)
+        );
+        assert!(!is_js_spa_shell(&big_article));
 
         let okta_like = r#"<!doctype html><html><head><script src="https://ok6static2.oktacdn.com/assets/js/sdk/okta-signin-widget/7.51.0/js/okta-sign-in.min.js"></script></head><body><div id="okta-login-container"></div><div class="hidden">Cookies are required. Cookies are disabled on your browser. Please enable Cookies and refresh this page to continue signing in.</div></body></html>"#;
         assert!(uses_social_login_sdk(okta_like));
