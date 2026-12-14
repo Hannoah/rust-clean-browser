@@ -3700,6 +3700,7 @@ dependencies = [
  "keyboard-types",
  "kurbo",
  "libc",
+ "memchr",
  "miniz_oxide 0.8.9",
  "pdf-extract",
  "peniko",

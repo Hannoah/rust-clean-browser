@@ -131,13 +131,21 @@ pub(crate) fn comment_end(html: &str, start: usize) -> usize {
     if rest.starts_with("<!--->") {
         return start + 6;
     }
-    let body = &html[start + 4..];
-    let a = body.find("-->").map(|p| start + 4 + p + 3);
-    let b = body.find("--!>").map(|p| start + 4 + p + 4);
-    match (a, b) {
-        (Some(x), Some(y)) => x.min(y),
-        (x, y) => x.or(y).unwrap_or(html.len()),
+    // One forward scan for whichever of `-->` / `--!>` comes first. (Searching for each
+    // separately ran the missing `--!>` to the end of the page for every comment.)
+    let mut from = start + 4;
+    while let Some(p) = html[from..].find("--") {
+        let dashes = from + p;
+        let after = &html.as_bytes()[dashes + 2..];
+        if after.starts_with(b">") {
+            return dashes + 3;
+        }
+        if after.starts_with(b"!>") {
+            return dashes + 4;
+        }
+        from = dashes + 1;
     }
+    html.len()
 }
 
 /// Removes inline event-handler attributes (`on*`) and `javascript:` URLs from
@@ -585,10 +593,12 @@ fn uses_social_login_sdk_lower(lower: &str) -> bool {
         "data-sap-theme=",
         "id=\"__nuxt\"",
     ];
-    if MARKERS.iter().any(|m| lower.contains(m)) {
+    // memchr's SIMD search: 19 needles over a whole page add up with std's `contains`.
+    let has = |m: &&str| memchr::memmem::find(lower.as_bytes(), m.as_bytes()).is_some();
+    if MARKERS.iter().any(has) {
         return true;
     }
-    lower.contains("<script") && INTERACTIVE_JS_MARKERS.iter().any(|m| lower.contains(m))
+    has(&"<script") && INTERACTIVE_JS_MARKERS.iter().any(has)
 }
 
 /// A local `.html` you opened yourself (resume builder, dashboard, tool) that runs scripts or has
@@ -902,6 +912,23 @@ fn count_visible_text_chars(html: &str) -> usize {
 }
 
 pub fn extract_title(html: &str) -> Option<String> {
+    // The title sits in `<head>`: try the first 32 KB before stripping the whole page (this runs
+    // on the UI thread for every load). Stripping goes left to right, so a title found whole
+    // inside the head is also the full page's answer; anything else falls back to the full scan.
+    const HEAD: usize = 32 * 1024;
+    if html.len() > HEAD {
+        let mut end = HEAD;
+        while !html.is_char_boundary(end) {
+            end -= 1;
+        }
+        if let Some(title) = title_in(&html[..end]) {
+            return Some(title);
+        }
+    }
+    title_in(html)
+}
+
+fn title_in(html: &str) -> Option<String> {
     let stripped = strip_tag_blocks(html, &["script", "style", "svg"]);
     let lower = stripped.to_ascii_lowercase();
     let lb = lower.as_bytes();
@@ -1225,7 +1252,12 @@ pub fn build_reader_html_with_options(raw_html: &str, url: &str, opts: ReaderOpt
 }
 
 fn extract_primary_fragment(html: &str) -> &str {
-    let lower = html.to_ascii_lowercase();
+    // The SPA check passes an already-lowercased page: don't copy it again.
+    let lower: std::borrow::Cow<str> = if html.bytes().any(|b| b.is_ascii_uppercase()) {
+        html.to_ascii_lowercase().into()
+    } else {
+        html.into()
+    };
     let lb = lower.as_bytes();
     for tag in ["<article", "<main", "<body"] {
         let tag_name = &tag[1..];
@@ -1407,6 +1439,50 @@ mod tests {
         assert!(sepia.contains("max-width: 56ch"));
         assert!(sepia.contains("font-size: 20px"));
         assert!(sepia.contains("Noto Serif KR"));
+    }
+
+    #[test]
+    fn title_found_past_the_head_window_and_not_inside_scripts() {
+        let pad = "x".repeat(40 * 1024);
+        // Title beyond the 32 KB head: falls back to the full scan.
+        let late = format!("<html><head><style>{pad}</style><title>Late</title></head></html>");
+        assert_eq!(extract_title(&late).as_deref(), Some("Late"));
+        // A `<title>` inside a script that is cut by the window is not the page title.
+        let scripted = format!("<head><script>{pad}<title>Fake</title></script><title>Real</title></head>");
+        assert_eq!(extract_title(&scripted).as_deref(), Some("Real"));
+        // An SVG `<title>` in the body never wins over the head's.
+        let svg = format!("<head><title>Doc</title></head><body><svg><title>Icon</title></svg>{pad}</body>");
+        assert_eq!(extract_title(&svg).as_deref(), Some("Doc"));
+    }
+
+    #[test]
+    fn comment_end_finds_the_first_terminator() {
+        // Reference: the earliest of `-->` and `--!>`, as the spec defines it.
+        let reference = |h: &str| {
+            let body = &h[4..];
+            let a = body.find("-->").map(|p| 4 + p + 3);
+            let b = body.find("--!>").map(|p| 4 + p + 4);
+            match (a, b) {
+                (Some(x), Some(y)) => x.min(y),
+                (x, y) => x.or(y).unwrap_or(h.len()),
+            }
+        };
+        for h in [
+            "<!---->x",
+            "<!-- a -->b",
+            "<!-- a --->b",
+            "<!-- a ---->b",
+            "<!-- a --!>b-->",
+            "<!-- a -- b -->c",
+            "<!-- a - -> -!> --!>x",
+            "<!-- 가 -->나",
+            "<!-- never closed --",
+            "<!-- never closed",
+        ] {
+            assert_eq!(comment_end(h, 0), reference(h), "{h}");
+        }
+        assert_eq!(comment_end("<!-->x", 0), 5);
+        assert_eq!(comment_end("<!--->x", 0), 6);
     }
 
     #[test]
