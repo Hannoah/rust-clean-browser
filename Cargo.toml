@@ -23,6 +23,7 @@ image = { version = "0.25", default-features = false, features = ["png", "ico", 
 http = "1"
 keyboard-types = "0.8"
 kurbo = "0.13.1"
+memchr = "2"
 miniz_oxide = "0.8"
 pdf-extract = "0.12"
 peniko = "0.6"
