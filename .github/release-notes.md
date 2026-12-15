@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.29)
+## 이번 버전 (v0.5.30)
+
+- **화면을 미리 그려 보내는 웹 앱이 제대로 동작**: Prompt Vault처럼 버튼·입력칸이 많고 링크가 거의 없는 앱은 자동으로 JS 모드로 열려, 화면만 보이고 아무것도 안 되던 문제 해결
+  *Web apps that pre-render their screen (many buttons and fields, almost no links, e.g. Prompt Vault) now open in JS mode automatically instead of drawing but not working.*
+
+### v0.5.29
 
 - **페이지 로딩이 한 번 더 빨라짐**: 주석이 많은 큰 페이지에서 정리 단계가 다시 절반으로 단축 (위키백과·GitHub -47%), 페이지 제목 찾기는 거의 즉시
   *Faster page loads again: cleaning big pages with HTML comments takes half the time (Wikipedia, GitHub -47%), and finding the page title is near-instant.*
