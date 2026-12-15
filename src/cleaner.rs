@@ -612,12 +612,45 @@ fn is_local_script_app_lower(url: &str, lower: &str) -> bool {
     if !url.starts_with("file://") {
         return false;
     }
-    // `<script type="application/json">` data blocks alone don't count.
-    let runs_js = lower.match_indices("<script").any(|(i, _)| {
+    runs_script(lower) || lower.contains(" onclick=")
+}
+
+/// A web app whose screen ships pre-rendered (lots of labels and buttons, so it is not an empty
+/// SPA shell) but only works with its script: many form controls and almost no links. Documents
+/// with plenty of controls (news with comment/share widgets, GitHub, Wikipedia) carry far more
+/// links than controls; measured gap on real pages: apps < 1 link per control, documents > 2.
+/// ponytail: count heuristic; tune the 20 / 4x thresholds if a document trips it.
+fn is_prerendered_app_lower(lower: &str) -> bool {
+    let b = lower.as_bytes();
+    let tags = |name: &str| {
+        lower
+            .match_indices(name)
+            .filter(|&(i, _)| is_tag_boundary(b.get(i + name.len())))
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>()
+    };
+    let hidden_inputs = tags("<input")
+        .into_iter()
+        .filter(|&i| {
+            let end = lower[i..].find('>').map_or(lower.len(), |e| i + e);
+            let tag = &lower[i..end];
+            tag.contains("type=\"hidden\"") || tag.contains("type=hidden") || tag.contains("type='hidden'")
+        })
+        .count();
+    let controls = ["<button", "<input", "<textarea", "<select"]
+        .iter()
+        .map(|n| tags(n).len())
+        .sum::<usize>()
+        - hidden_inputs;
+    controls >= 20 && tags("<a").len() * 4 < controls && runs_script(lower)
+}
+
+/// Whether the page has a script that runs (`<script type="application/json">` data blocks don't).
+fn runs_script(lower: &str) -> bool {
+    lower.match_indices("<script").any(|(i, _)| {
         let tag = &lower[i..lower[i..].find('>').map_or(lower.len(), |e| i + e)];
         !(tag.contains("application/json") || tag.contains("ld+json"))
-    });
-    runs_js || lower.contains(" onclick=")
+    })
 }
 
 /// Decode, classify and clean a fetched document in one go (runs on the network thread).
@@ -653,6 +686,7 @@ pub fn process_fetched_document(bytes: &[u8], url: &str, strip_iframes: bool) ->
         // One lowercase copy shared by the classifiers (each used to make its own).
         let lower = text.to_ascii_lowercase();
         let spa = is_js_spa_shell_lower(&lower)
+            || is_prerendered_app_lower(&lower)
             || uses_social_login_sdk_lower(&lower)
             || is_local_script_app_lower(url, &lower);
         drop(lower);
@@ -1453,6 +1487,35 @@ mod tests {
         // An SVG `<title>` in the body never wins over the head's.
         let svg = format!("<head><title>Doc</title></head><body><svg><title>Icon</title></svg>{pad}</body>");
         assert_eq!(extract_title(&svg).as_deref(), Some("Doc"));
+    }
+
+    #[test]
+    fn prerendered_web_apps_open_in_js_mode() {
+        let page = |controls: &str, links: &str, script: &str| {
+            format!(
+                "<html><head>{script}</head><body><main><h1>Vault</h1>{controls}{links}<p>Plenty of static label text here.</p></main></body></html>"
+            )
+        };
+        let buttons = "<button>Add</button>".repeat(30);
+        let js = r#"<script src="bundle.js"></script>"#;
+        let spa = |h: &str| {
+            process_fetched_document(h.as_bytes(), "https://a.test/", true)
+                .unwrap()
+                .1
+        };
+        // Many controls, no links, a bundle: an app (e.g. Prompt Vault) -> JS mode.
+        assert!(spa(&page(&buttons, "", js)));
+        // Same controls on a link-rich document (news with share buttons): stays Clean.
+        assert!(!spa(&page(&buttons, &"<a href=\"/n\">story</a>".repeat(200), js)));
+        // No script to run, or only a JSON data block: nothing to switch to.
+        assert!(!spa(&page(&buttons, "", "")));
+        assert!(!spa(&page(
+            &buttons,
+            "",
+            r#"<script type="application/json">{}</script>"#
+        )));
+        // Hidden form fields don't count as controls.
+        assert!(!spa(&page(&r#"<input type="hidden" name="t">"#.repeat(30), "", js)));
     }
 
     #[test]
