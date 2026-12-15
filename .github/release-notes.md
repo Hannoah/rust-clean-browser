@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.28)
+## 이번 버전 (v0.5.29)
+
+- **페이지 로딩이 한 번 더 빨라짐**: 주석이 많은 큰 페이지에서 정리 단계가 다시 절반으로 단축 (위키백과·GitHub -47%), 페이지 제목 찾기는 거의 즉시
+  *Faster page loads again: cleaning big pages with HTML comments takes half the time (Wikipedia, GitHub -47%), and finding the page title is near-instant.*
+
+### v0.5.28
 
 - **페이지 로딩이 더 빨라짐**: 페이지를 정리(스크립트·추적 코드 제거)하는 단계가 큰 문서에서 최대 절반으로 단축 (위키백과 문서 -52%, GitHub -39%)
   *Faster page loads: cleaning a page (removing scripts and trackers) takes up to half the time on big documents (Wikipedia -52%, GitHub -39%).*
