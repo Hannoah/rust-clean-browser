@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.30)
+## 이번 버전 (v0.5.31)
+
+- **네이버페이 결제창 연동 수정**: 쇼핑몰에서 네이버페이 결제창을 띄울 때 결제 결과가 원래 페이지로 전달되지 않아 넘어가지 않던 문제 해결
+  *Naver Pay checkout popups now keep their link to the shop page, so the payment result reaches it.*
+
+### v0.5.30
 
 - **화면을 미리 그려 보내는 웹 앱이 제대로 동작**: Prompt Vault처럼 버튼·입력칸이 많고 링크가 거의 없는 앱은 자동으로 JS 모드로 열려, 화면만 보이고 아무것도 안 되던 문제 해결
   *Web apps that pre-render their screen (many buttons and fields, almost no links, e.g. Prompt Vault) now open in JS mode automatically instead of drawing but not working.*
