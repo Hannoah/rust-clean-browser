@@ -629,7 +629,14 @@ pub(super) fn wants_native_popup(url: &str, has_window_features: bool) -> bool {
         parsed.path().to_ascii_lowercase(),
         parsed.query().unwrap_or("").to_ascii_lowercase()
     );
-    if AUTH_HOSTS.contains(&host.as_str())
+    // Naver Pay checkout popups report the result back through `window.opener`; a detached
+    // window/tab leaves the merchant page waiting forever.
+    let naver_pay = host == "pay.naver.com"
+        || host.ends_with(".pay.naver.com")
+        || host == "naverpay.com"
+        || host.ends_with(".naverpay.com");
+    if naver_pay
+        || AUTH_HOSTS.contains(&host.as_str())
         || (host == "github.com" && path_and_query.contains("/login/oauth"))
         || ((host == "facebook.com" || host.ends_with(".facebook.com")) && path_and_query.contains("/dialog/"))
         || host.ends_with(".okta.com")
@@ -1032,6 +1039,10 @@ mod tests {
         assert_eq!(popup_kind("file:///C:/x.html", true), PopupKind::Tab);
         assert_eq!(
             popup_kind("https://accounts.google.com/o/oauth2/auth", false),
+            PopupKind::Native
+        );
+        assert_eq!(
+            popup_kind("https://orders.pay.naver.com/pc/order/sheet", true),
             PopupKind::Native
         );
         assert!(is_web_http_url("https://example.com/a"));
