@@ -98,9 +98,6 @@ fn ipc_event(tab_id: u64, body: &str) -> Option<AppEvent> {
     }
 }
 
-/// Ctrl/Cmd + wheel (also trackpad pinch) and Ctrl +/-/0 inside a JS-mode page. WebView2's own zoom hotkeys
-/// are off, so these are forwarded to the app, which owns the per-tab zoom (address-bar label, restore on tab
-/// switch). The PDF annotator (pdf.js) has its own zoom and is left alone.
 /// A file dropped on a JS-mode page that the page itself does not take (no drop zone called
 /// `preventDefault`) goes to the AI chat instead of WebView2 navigating away to the file.
 /// Gmail-style upload areas keep working: they handle the drop first.
@@ -153,22 +150,38 @@ const POPUP_SCRIPT: &str = r#"(function () {
   };
 })();"#;
 
+/// Ctrl/Cmd + wheel (also trackpad pinch) and Ctrl +/-/0 inside a JS-mode page. WebView2's own zoom hotkeys
+/// are off, so these are forwarded to the app, which owns the per-tab zoom (address-bar label, restore on tab
+/// switch). Listeners run in the bubble phase and yield whenever the page already called `preventDefault()`
+/// (so canvas/map/editor apps keep their own Ctrl+wheel / zoom shortcuts). The PDF annotator (pdf.js) has
+/// its own zoom and is left alone.
 const ZOOM_SCRIPT: &str = r#"(function () {
   if (location.hostname === 'rcbpdf.localhost' || location.protocol === 'rcbpdf:') return;
   // `window.ipc` is installed by wry after the page's init scripts ran, so look it up per message.
   var post = function (m) { try { window.ipc.postMessage(m); } catch (e) {} };
-  addEventListener('wheel', function (e) {
-    if (!(e.ctrlKey || e.metaKey)) return;
+  var wheelOpts = { passive: false, capture: false };
+  function onWheel(e) {
+    if (e.defaultPrevented || !(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
     post('zoomwheel:' + (e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY));
-  }, { passive: false, capture: true });
-  addEventListener('keydown', function (e) {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  }
+  function onKeydown(e) {
+    if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey) return;
     var k = e.key === '=' || e.key === '+' ? 'in' : e.key === '-' || e.key === '_' ? 'out' : e.key === '0' ? 'reset' : '';
     if (!k) return;
     e.preventDefault();
     post('zoomkey:' + k);
-  }, true);
+  }
+  function attach() {
+    removeEventListener('wheel', onWheel, wheelOpts);
+    removeEventListener('keydown', onKeydown, false);
+    addEventListener('wheel', onWheel, wheelOpts);
+    addEventListener('keydown', onKeydown, false);
+  }
+  attach();
+  // Re-append behind any `window` bubble listeners the page registers during load.
+  addEventListener('DOMContentLoaded', attach, { once: true });
+  addEventListener('load', attach, { once: true });
 })();"#;
 
 impl BrowserApp {
@@ -1367,6 +1380,15 @@ mod tests {
         assert!(ipc_event(7, "media:yes").is_none());
         assert!(matches!(ipc_event(1, "zoomkey:in"), Some(AppEvent::ZoomBy(_))));
         assert!(ipc_event(1, "rust://evil").is_none());
+    }
+
+    #[test]
+    fn zoom_script_yields_to_page_handlers() {
+        assert!(ZOOM_SCRIPT.contains("e.defaultPrevented"));
+        assert!(ZOOM_SCRIPT.contains("capture: false"));
+        assert!(!ZOOM_SCRIPT.contains("capture: true"));
+        assert!(ZOOM_SCRIPT.contains("zoomwheel:"));
+        assert!(ZOOM_SCRIPT.contains("zoomkey:"));
     }
 
     #[test]
