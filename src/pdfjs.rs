@@ -519,20 +519,27 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         'font:600 12px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none;opacity:0;' +
         'transition:opacity .18s ease;box-shadow:0 6px 20px rgba(0,0,0,0.24);}' +
         '#rcb-pdf-toast.show{opacity:1;}' +
-        '#toolbarContainer{height:40px !important;box-shadow:0 1px 0 rgba(0,0,0,0.08) !important;' +
+        '#toolbarContainer{box-shadow:0 1px 0 rgba(0,0,0,0.08) !important;' +
         'background:rgba(249,250,251,0.92) !important;backdrop-filter:blur(12px);}' +
-        '#toolbarViewer{height:40px !important;padding:0 6px !important;}' +
+        ':root{--toolbar-height:38px;}' +
+        '#toolbarViewer{padding:0 6px !important;}' +
+        '.toolbarButton.rcb-svg-btn::before{display:none !important;content:none !important;}' +
+        '.toolbarButton.rcb-svg-btn{color:var(--toolbar-icon-bg-color);}' +
+        '.toolbarButton.rcb-svg-btn:is(:hover,:focus-visible){color:var(--toolbar-icon-hover-bg-color);}' +
+        '.toolbarButton.rcb-svg-btn.toggled{color:#2563eb !important;}' +
+        '.toolbarButton.rcb-svg-btn svg{display:block;flex-shrink:0;}' +
         '#toolbarContainer .toolbarButton,#toolbarContainer .dropdownToolbarButton{' +
         'border-radius:6px !important;transition:background-color .14s ease,color .14s ease;}' +
         '#toolbarContainer .toolbarButton.toggled{background:rgba(37,99,235,0.14) !important;color:#2563eb !important;}' +
-        '#viewerContainer{top:40px !important;background:#eceff4 !important;}' +
+        '#viewerContainer{background:#eceff4 !important;}' +
         '#viewer .page{border:none !important;box-shadow:0 2px 10px rgba(0,0,0,0.12) !important;border-radius:4px;overflow:hidden;}' +
         '@media(prefers-color-scheme:dark){' +
         '#toolbarContainer{background:rgba(26,28,34,0.92) !important;box-shadow:0 1px 0 rgba(255,255,255,0.08) !important;}' +
         '#toolbarContainer .toolbarButton.toggled{background:rgba(59,130,246,0.22) !important;color:#60a5fa !important;}' +
+        '.toolbarButton.rcb-svg-btn.toggled{color:#60a5fa !important;}' +
         '#viewerContainer{background:#181a20 !important;}' +
         '#viewer .page{box-shadow:0 4px 16px rgba(0,0,0,0.45) !important;}}' +
-        '#rcb-pdf-progress{position:fixed;top:40px;left:0;height:2.5px;width:0;z-index:9998;' +
+        '#rcb-pdf-progress{position:fixed;top:var(--toolbar-height);left:0;height:2.5px;width:0;z-index:9998;' +
         'background:#2563eb;pointer-events:none;transition:width .15s ease;}' +
         '#downloadButton{position:relative;}' +
         '#downloadButton.rcb-dirty::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;' +
@@ -592,7 +599,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         var saveAsBtn = document.createElement('button');
         saveAsBtn.id = 'rcb-pdf-saveas-btn';
         saveAsBtn.type = 'button';
-        saveAsBtn.className = 'toolbarButton';
+        saveAsBtn.className = 'toolbarButton rcb-svg-btn';
         saveAsBtn.title = '⟦다른 이름으로 저장 (Ctrl+Shift+S)⟧';
         saveAsBtn.innerHTML =
           '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" ' +
@@ -711,7 +718,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           var b = document.createElement('button');
           b.id = id;
           b.type = 'button';
-          b.className = 'toolbarButton';
+          b.className = 'toolbarButton rcb-svg-btn';
           b.title = title;
           b.innerHTML = svg;
           b.addEventListener('click', function (e) { e.preventDefault(); onClick(); });
@@ -1219,6 +1226,7 @@ mod tests {
         assert!(INIT_SCRIPT.contains("rcb-pdf-theme-btn"));
         assert!(INIT_SCRIPT.contains("rcb-pdf-spread-btn"));
         assert!(INIT_SCRIPT.contains("rcb-pdf-progress"));
+        assert!(INIT_SCRIPT.contains("rcb-svg-btn::before"));
         let resp = reply(200, "text/plain", "no-store", b"ok".to_vec());
         assert_eq!(resp.headers().get("X-Frame-Options").unwrap(), "DENY");
         assert_eq!(
