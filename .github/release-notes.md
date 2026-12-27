@@ -1,7 +1,22 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.35)
+## 이번 버전 (v0.5.36)
+
+- **굿노트 스타일 PDF 필기·발표 기능 강화**:
+  - **획 지우개 (`E`)**: 클릭 또는 드래그로 지나가는 필기/형광펜/텍스트를 즉시 삭제 (`Ctrl+Z` 실행 취소 지원)
+  - **레이저 포인터 (`L`)**: 발표·강의용 붉은 레이저 포인트와 650ms 잔상 궤적 오버레이
+  - **확장된 필기 플로팅 독**: 그리기 8색 팔레트·4단계 두께(`1/3/6/12`)·볼펜(100%)/마커(40%) 투명도 전환, 텍스트 5색·4단계 크기(`12/16/22/30`), 형광펜 표시/숨기기 토글, 모든 도구 공통 실행 취소(`↶`)/다시 실행(`↷`)
+  *GoodNotes-style PDF annotator: stroke eraser (`E`), laser pointer (`L`), 8-color ink palette with pen/marker opacity, text color & size controls, highlight visibility toggle, and dock Undo/Redo.*
+- **PDF 책갈피 & 전자책 리더 기능**:
+  - **페이지 책갈피 (`B` / `Shift+B`)**: 페이지별 책갈피 추가/해제, 인라인 메모 편집, 진행률 바 위 주황색 위치 틱 표시
+  - **집중 읽기 모드 (`F`) & 우하단 리딩 HUD**: 툴바를 숨겨 몰입 읽기(상단 마우스 오버 시 잠깐 표시), 현재/전체 쪽·진행률·남은 쪽수 표시 및 클릭으로 빠른 이동
+  - **점프 히스토리 (`[` / `]`) & 연녹색 테마 (`Shift+T`)**: 3페이지 이상 이동 시 이전/다음 위치 왕복, 기본·세피아·연녹색·다크 4종 테마
+  *E-reader & bookmarks: page bookmarks with notes and progress ticks (`B`/`Shift+B`), focus reading mode (`F`), reading HUD, jump history (`[`/`]`), and Sage paper theme.*
+- **안정성 버그 7건 수정**: 읽기 모드 필기 선택 레이스, `pagesloaded` 이전 페이지 복원 레이스, 저장 후 미저장 배지 재점등, `Shift+R` 반시계 회전, `scalechanging` 맞춤 버튼 동기화, 프레젠테이션 모드 진행률 바 숨김 등 해결
+  *Fixed 7 stability & UX issues (annotation selection race, last-page resume timing, dirty badge after save, `Shift+R` CCW rotation, fit-button sync, and presentation mode progress bar).*
+
+### v0.5.35
 
 - **PDF 저장 시 원본 파일 덮어쓰기 기본값 고정**: `Ctrl+S` 및 pdf.js 내부 `downloadOrSave()` 호출이 WebView2 기본 다운로드 폴더로 빠지지 않고 항상 원본 로컬 파일 덮어쓰기를 기본으로 실행하도록 수정 (다른 이름으로 저장은 `Ctrl+Shift+S` 또는 별도 버튼 사용)
   *PDF save now always defaults to overwriting the original local file (`Ctrl+S` captured on `window` and `downloadOrSave()` overridden); use `Ctrl+Shift+S` or the Save As button for a new copy.*
