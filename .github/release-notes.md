@@ -1,7 +1,15 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.36)
+## 이번 버전 (v0.5.37)
+
+- **레이저 포인터 HiDPI/배율 좌표 정렬 및 PDF UI 다듬기**:
+  - Windows 디스플레이 배율(125%/150% 등)과 줌 배율에서도 레이저 포인터와 궤적이 실제 마우스 커서 위치와 1:1로 정확히 일치하도록 수정 (`width/height: 100%` + `getBoundingClientRect()` 기준 좌표 변환)
+  - 레이저/지우개 모드 중 의도치 않은 텍스트 선택·링크 클릭 방지, 포인터 이탈/창 비활성화 시 잔여 커서 정리
+  - 형광펜 표시/숨기기 버튼(`👁`) 상태 동기화(`aria-pressed`), 지우개·자동선택 모드 중 형광펜 버튼 오표시 제거, 커스텀 툴바 버튼 크기 정리
+  *Fixed laser pointer HiDPI/zoom coordinate offset, blocked accidental text selection/clicks during laser & eraser modes, fixed highlight visibility button state, and tidied custom toolbar button sizing.*
+
+### v0.5.36
 
 - **굿노트 스타일 PDF 필기·발표 기능 강화**:
   - **획 지우개 (`E`)**: 클릭 또는 드래그로 지나가는 필기/형광펜/텍스트를 즉시 삭제 (`Ctrl+Z` 실행 취소 지원)
