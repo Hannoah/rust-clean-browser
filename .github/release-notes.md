@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.32)
+## 이번 버전 (v0.5.33)
+
+- **PDF 툴바 아이콘 옆 검정 사각형 표시 수정**: 커스텀 SVG 버튼(다른 이름으로 저장, 폭/페이지 맞춤, 두 페이지 보기, 회전, 읽기 테마)에 pdf.js 기본 `::before` 사각형이 함께 그려지던 문제 해결 및 툴바 높이 정렬 개선
+  *Fixed stray black squares next to custom PDF toolbar icons (`::before` mask suppression) and aligned toolbar height.*
+
+### v0.5.32
 
 - **JS 모드 탭 세션 유지 개수 제한 해제**: 백그라운드에 일시정지 상태로 유지되는 JS 모드 탭의 최대 5개 제한을 없애, 많은 탭을 오가도 다시 로드되거나 세션이 끊기지 않음 (닫은 탭 메모리 정리도 함께 보강)
   *Unlimited background JS tabs: removed the 5-tab cap on suspended JS-mode WebViews so switching back never reloads or drops your session.*
