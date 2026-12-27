@@ -257,6 +257,14 @@ pub fn handle(
         return responder.respond(reply(403, "text/plain", "no-store", b"forbidden".to_vec()));
     }
     let path = req.uri().path().to_string();
+    if path == "/rcb.css" {
+        return responder.respond(reply(
+            200,
+            "text/css; charset=utf-8",
+            "no-store",
+            CUSTOM_CSS.as_bytes().to_vec(),
+        ));
+    }
     if let Some(rest) = path.strip_prefix("/meta/") {
         let token = rest.split('/').next().unwrap_or("");
         let Some(src) = sources.get(token) else {
@@ -445,6 +453,47 @@ pub fn extract_pdf_text(bytes: &[u8], max_chars: usize) -> Result<String, String
     }
 }
 
+/// Served from `/rcb.css` (same-origin) so `viewer.html`'s `style-src 'self'` CSP allows it.
+const CUSTOM_CSS: &str = r#"#rcb-pdf-pill{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9999;display:none;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,0.88);backdrop-filter:blur(12px);color:#14161a;border:1px solid rgba(0,0,0,0.12);box-shadow:0 8px 24px rgba(0,0,0,0.16);font:600 12px/1 system-ui,-apple-system,sans-serif;user-select:none;}
+@media(prefers-color-scheme:dark){#rcb-pdf-pill{background:rgba(28,30,36,0.9);color:#f1f2f5;border-color:rgba(255,255,255,0.16);box-shadow:0 8px 24px rgba(0,0,0,0.45);}}
+#rcb-pdf-pill .rcb-lbl{padding:0 4px;opacity:.75;font-size:11px;}
+#rcb-pdf-pill .rcb-dot{width:18px;height:18px;border-radius:999px;border:2px solid transparent;padding:0;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(0,0,0,0.18);}
+#rcb-pdf-pill .rcb-dot.on{border-color:#2563eb;transform:scale(1.12);}
+#rcb-pdf-pill .rcb-btn{border:none;background:rgba(128,128,128,0.14);color:inherit;height:24px;min-width:24px;padding:0 7px;border-radius:999px;cursor:pointer;font:inherit;}
+#rcb-pdf-pill .rcb-btn.on{background:#2563eb;color:#fff;}
+#rcb-pdf-pill .rcb-btn.danger{background:rgba(239,68,68,0.16);color:#dc2626;}
+@media(prefers-color-scheme:dark){#rcb-pdf-pill .rcb-btn.danger{background:rgba(239,68,68,0.24);color:#f87171;}}
+#rcb-pdf-pill .rcb-sep{width:1px;height:16px;background:rgba(128,128,128,0.28);margin:0 2px;}
+#rcb-pdf-toast{position:fixed;bottom:58px;left:50%;transform:translateX(-50%);z-index:10000;padding:7px 14px;border-radius:999px;background:rgba(20,22,26,0.9);color:#fff;font:600 12px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none;opacity:0;transition:opacity .18s ease;box-shadow:0 6px 20px rgba(0,0,0,0.24);}
+#rcb-pdf-toast.show{opacity:1;}
+#toolbarContainer{box-shadow:0 1px 0 rgba(0,0,0,0.08) !important;background:rgba(249,250,251,0.92) !important;backdrop-filter:blur(12px);}
+:root{--toolbar-height:38px;}
+#toolbarViewer{padding:0 6px !important;}
+.toolbarButton.rcb-svg-btn::before{display:none !important;content:none !important;}
+.toolbarButton.rcb-svg-btn{color:var(--toolbar-icon-bg-color);}
+.toolbarButton.rcb-svg-btn:is(:hover,:focus-visible){color:var(--toolbar-icon-hover-bg-color);}
+.toolbarButton.rcb-svg-btn.toggled{color:#2563eb !important;}
+.toolbarButton.rcb-svg-btn svg{display:block;flex-shrink:0;}
+#toolbarContainer .toolbarButton,#toolbarContainer .dropdownToolbarButton{border-radius:6px !important;transition:background-color .14s ease,color .14s ease;}
+#toolbarContainer .toolbarButton.toggled{background:rgba(37,99,235,0.14) !important;color:#2563eb !important;}
+#viewerContainer{background:#eceff4 !important;}
+#viewer .page{border:none !important;box-shadow:0 2px 10px rgba(0,0,0,0.12) !important;border-radius:4px;overflow:hidden;}
+@media(prefers-color-scheme:dark){
+#toolbarContainer{background:rgba(26,28,34,0.92) !important;box-shadow:0 1px 0 rgba(255,255,255,0.08) !important;}
+#toolbarContainer .toolbarButton.toggled{background:rgba(59,130,246,0.22) !important;color:#60a5fa !important;}
+.toolbarButton.rcb-svg-btn.toggled{color:#60a5fa !important;}
+#viewerContainer{background:#181a20 !important;}
+#viewer .page{box-shadow:0 4px 16px rgba(0,0,0,0.45) !important;}
+}
+#rcb-pdf-progress{position:fixed;top:var(--toolbar-height);left:0;height:2.5px;width:0;z-index:9998;background:#2563eb;pointer-events:none;transition:width .15s ease;}
+#downloadButton{position:relative;}
+#downloadButton.rcb-dirty::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:999px;background:#2563eb;box-shadow:0 0 0 1.5px #fff;}
+html[data-rcb-pdf-theme="sepia"] #viewerContainer{background:#e8dfd0 !important;}
+html[data-rcb-pdf-theme="sepia"] .page .canvasWrapper{filter:sepia(0.24) brightness(0.97) contrast(0.98);}
+html[data-rcb-pdf-theme="dark"] #viewerContainer{background:#14161b !important;}
+html[data-rcb-pdf-theme="dark"] .page .canvasWrapper{filter:invert(0.88) hue-rotate(180deg) contrast(0.95);}
+"#;
+
 /// Runs in every WebView page; only acts on the annotator origin. Turns PDF JavaScript off
 /// (a PDF is untrusted input), opens documents fit-to-width, enables selection floating
 /// highlights, keeps bulky parameter popovers hidden while annotating, and mounts a slim
@@ -495,60 +544,13 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         return null;
       }
 
-      var style = document.createElement('style');
-      style.textContent =
-        '#rcb-pdf-pill{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9999;' +
-        'display:none;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;' +
-        'background:rgba(255,255,255,0.88);backdrop-filter:blur(12px);color:#14161a;' +
-        'border:1px solid rgba(0,0,0,0.12);box-shadow:0 8px 24px rgba(0,0,0,0.16);' +
-        'font:600 12px/1 system-ui,-apple-system,sans-serif;user-select:none;}' +
-        '@media(prefers-color-scheme:dark){#rcb-pdf-pill{background:rgba(28,30,36,0.9);color:#f1f2f5;' +
-        'border-color:rgba(255,255,255,0.16);box-shadow:0 8px 24px rgba(0,0,0,0.45);}}' +
-        '#rcb-pdf-pill .rcb-lbl{padding:0 4px;opacity:.75;font-size:11px;}' +
-        '#rcb-pdf-pill .rcb-dot{width:18px;height:18px;border-radius:999px;border:2px solid transparent;' +
-        'padding:0;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(0,0,0,0.18);}' +
-        '#rcb-pdf-pill .rcb-dot.on{border-color:#2563eb;transform:scale(1.12);}' +
-        '#rcb-pdf-pill .rcb-btn{border:none;background:rgba(128,128,128,0.14);color:inherit;' +
-        'height:24px;min-width:24px;padding:0 7px;border-radius:999px;cursor:pointer;font:inherit;}' +
-        '#rcb-pdf-pill .rcb-btn.on{background:#2563eb;color:#fff;}' +
-        '#rcb-pdf-pill .rcb-btn.danger{background:rgba(239,68,68,0.16);color:#dc2626;}' +
-        '@media(prefers-color-scheme:dark){#rcb-pdf-pill .rcb-btn.danger{background:rgba(239,68,68,0.24);color:#f87171;}}' +
-        '#rcb-pdf-pill .rcb-sep{width:1px;height:16px;background:rgba(128,128,128,0.28);margin:0 2px;}' +
-        '#rcb-pdf-toast{position:fixed;bottom:58px;left:50%;transform:translateX(-50%);z-index:10000;' +
-        'padding:7px 14px;border-radius:999px;background:rgba(20,22,26,0.9);color:#fff;' +
-        'font:600 12px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none;opacity:0;' +
-        'transition:opacity .18s ease;box-shadow:0 6px 20px rgba(0,0,0,0.24);}' +
-        '#rcb-pdf-toast.show{opacity:1;}' +
-        '#toolbarContainer{box-shadow:0 1px 0 rgba(0,0,0,0.08) !important;' +
-        'background:rgba(249,250,251,0.92) !important;backdrop-filter:blur(12px);}' +
-        ':root{--toolbar-height:38px;}' +
-        '#toolbarViewer{padding:0 6px !important;}' +
-        '.toolbarButton.rcb-svg-btn::before{display:none !important;content:none !important;}' +
-        '.toolbarButton.rcb-svg-btn{color:var(--toolbar-icon-bg-color);}' +
-        '.toolbarButton.rcb-svg-btn:is(:hover,:focus-visible){color:var(--toolbar-icon-hover-bg-color);}' +
-        '.toolbarButton.rcb-svg-btn.toggled{color:#2563eb !important;}' +
-        '.toolbarButton.rcb-svg-btn svg{display:block;flex-shrink:0;}' +
-        '#toolbarContainer .toolbarButton,#toolbarContainer .dropdownToolbarButton{' +
-        'border-radius:6px !important;transition:background-color .14s ease,color .14s ease;}' +
-        '#toolbarContainer .toolbarButton.toggled{background:rgba(37,99,235,0.14) !important;color:#2563eb !important;}' +
-        '#viewerContainer{background:#eceff4 !important;}' +
-        '#viewer .page{border:none !important;box-shadow:0 2px 10px rgba(0,0,0,0.12) !important;border-radius:4px;overflow:hidden;}' +
-        '@media(prefers-color-scheme:dark){' +
-        '#toolbarContainer{background:rgba(26,28,34,0.92) !important;box-shadow:0 1px 0 rgba(255,255,255,0.08) !important;}' +
-        '#toolbarContainer .toolbarButton.toggled{background:rgba(59,130,246,0.22) !important;color:#60a5fa !important;}' +
-        '.toolbarButton.rcb-svg-btn.toggled{color:#60a5fa !important;}' +
-        '#viewerContainer{background:#181a20 !important;}' +
-        '#viewer .page{box-shadow:0 4px 16px rgba(0,0,0,0.45) !important;}}' +
-        '#rcb-pdf-progress{position:fixed;top:var(--toolbar-height);left:0;height:2.5px;width:0;z-index:9998;' +
-        'background:#2563eb;pointer-events:none;transition:width .15s ease;}' +
-        '#downloadButton{position:relative;}' +
-        '#downloadButton.rcb-dirty::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;' +
-        'border-radius:999px;background:#2563eb;box-shadow:0 0 0 1.5px #fff;}' +
-        'html[data-rcb-pdf-theme="sepia"] #viewerContainer{background:#e8dfd0 !important;}' +
-        'html[data-rcb-pdf-theme="sepia"] .page .canvasWrapper{filter:sepia(0.24) brightness(0.97) contrast(0.98);}' +
-        'html[data-rcb-pdf-theme="dark"] #viewerContainer{background:#14161b !important;}' +
-        'html[data-rcb-pdf-theme="dark"] .page .canvasWrapper{filter:invert(0.88) hue-rotate(180deg) contrast(0.95);}';
-      document.head.appendChild(style);
+      if (!document.getElementById('rcb-pdf-css')) {
+        var cssLink = document.createElement('link');
+        cssLink.id = 'rcb-pdf-css';
+        cssLink.rel = 'stylesheet';
+        cssLink.href = '/rcb.css';
+        document.head.appendChild(cssLink);
+      }
 
       var pill = document.createElement('div');
       pill.id = 'rcb-pdf-pill';
@@ -1226,7 +1228,11 @@ mod tests {
         assert!(INIT_SCRIPT.contains("rcb-pdf-theme-btn"));
         assert!(INIT_SCRIPT.contains("rcb-pdf-spread-btn"));
         assert!(INIT_SCRIPT.contains("rcb-pdf-progress"));
-        assert!(INIT_SCRIPT.contains("rcb-svg-btn::before"));
+        assert!(INIT_SCRIPT.contains("/rcb.css"));
+        assert!(!INIT_SCRIPT.contains("createElement('style')"));
+        assert!(CUSTOM_CSS.contains("rcb-svg-btn::before"));
+        assert!(CUSTOM_CSS.contains("rcb-pdf-progress"));
+        assert!(CUSTOM_CSS.contains("data-rcb-pdf-theme=\"sepia\""));
         let resp = reply(200, "text/plain", "no-store", b"ok".to_vec());
         assert_eq!(resp.headers().get("X-Frame-Options").unwrap(), "DENY");
         assert_eq!(
