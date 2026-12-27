@@ -624,7 +624,6 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         var A = window.PDFViewerApplication;
         var doc = A && A.pdfDocument;
         if (!pdfToken || !doc) {
-          if (dlBtn) dlBtn.click();
           return;
         }
         saving = true;
@@ -633,7 +632,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           if (uiMgr && typeof uiMgr.endCurrentEditing === 'function') {
             uiMgr.endCurrentEditing();
           }
-          var hasEdits = doc.annotationStorage && doc.annotationStorage.size > 0;
+          var hasEdits = !!(doc.annotationStorage && (doc.annotationStorage.size > 0 || doc.annotationStorage.modified));
           var bytes = hasEdits ? await doc.saveDocument() : await doc.getData();
           var resp = await fetch('/save/' + encodeURIComponent(pdfToken) + '?mode=' + (mode === 'saveas' ? 'saveas' : 'overwrite'), {
             method: 'POST',
@@ -1013,6 +1012,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         var A = window.PDFViewerApplication;
         if (!A || !A.eventBus) return;
         statesHooked = true;
+        A.downloadOrSave = function () { return savePdf('overwrite'); };
         A.eventBus.on('annotationeditorstateschanged', function () {
           syncDirtyBadge();
           var uiMgr = getUiManager();
@@ -1131,11 +1131,12 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         });
       }
 
-      document.addEventListener('keydown', function (e) {
+      window.addEventListener('keydown', function (e) {
         var tgt = e.target;
         var editing = tgt && (tgt.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tgt.tagName));
         if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S')) {
           e.preventDefault();
+          e.stopImmediatePropagation();
           savePdf(e.shiftKey ? 'saveas' : 'overwrite');
           return;
         }
@@ -1157,7 +1158,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           var act = activeTool();
           if (act) { act.btn.click(); }
         }
-      });
+      }, true);
 
       renderPill();
     } catch (e) {}
@@ -1229,6 +1230,8 @@ mod tests {
         assert!(INIT_SCRIPT.contains("rcb-pdf-spread-btn"));
         assert!(INIT_SCRIPT.contains("rcb-pdf-progress"));
         assert!(INIT_SCRIPT.contains("/rcb.css"));
+        assert!(INIT_SCRIPT.contains("A.downloadOrSave"));
+        assert!(INIT_SCRIPT.contains("stopImmediatePropagation"));
         assert!(!INIT_SCRIPT.contains("createElement('style')"));
         assert!(CUSTOM_CSS.contains("rcb-svg-btn::before"));
         assert!(CUSTOM_CSS.contains("rcb-pdf-progress"));
