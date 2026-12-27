@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.34)
+## 이번 버전 (v0.5.35)
+
+- **PDF 저장 시 원본 파일 덮어쓰기 기본값 고정**: `Ctrl+S` 및 pdf.js 내부 `downloadOrSave()` 호출이 WebView2 기본 다운로드 폴더로 빠지지 않고 항상 원본 로컬 파일 덮어쓰기를 기본으로 실행하도록 수정 (다른 이름으로 저장은 `Ctrl+Shift+S` 또는 별도 버튼 사용)
+  *PDF save now always defaults to overwriting the original local file (`Ctrl+S` captured on `window` and `downloadOrSave()` overridden); use `Ctrl+Shift+S` or the Save As button for a new copy.*
+
+### v0.5.34
 
 - **PDF 뷰어 커스텀 스타일 적용(CSP `style-src 'self'` 대응)**: 인라인 `<style>`이 pdf.js 뷰어 CSP에 차단되어 툴바 아이콘 옆 검정 박스가 남고 리더 UI(Fluent 툴바·진행률 바·세피아/다크 테마·플로팅 필)가 적용되지 않던 문제를 동일 출처 `/rcb.css` 서빙으로 근본 해결
   *Fixed PDF viewer custom CSS being blocked by `style-src 'self'` CSP by serving `/rcb.css` same-origin—resolves stray black boxes next to toolbar icons and enables the Fluent toolbar, reading progress bar, themes, and floating pill.*
