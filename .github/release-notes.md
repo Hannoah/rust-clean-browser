@@ -1,7 +1,15 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.37)
+## 이번 버전 (v0.5.38)
+
+- **자체 줌을 쓰는 웹 앱에서 Ctrl+휠 / 확대·축소 단축키 양보**:
+  - JS 모드 페이지의 `ZOOM_SCRIPT`가 캡처 단계(`capture: true`)에서 무조건 이벤트를 가로채던 문제를 수정해, 표준 브라우저와 동일하게 버블 단계(`capture: false`)에서 `e.defaultPrevented`를 확인한 뒤에만 브라우저 줌을 적용하도록 변경
+  - Noah's Press, Figma, Google Maps 등 자체 `Ctrl+휠` / 확대·축소 단축키(`preventDefault()`)를 처리하는 웹 앱에서는 앱 자체 줌이 동작하고, 일반 웹페이지에서는 기존처럼 브라우저 줌이 동작
+  - 페이지가 로드 중 `window`에 직접 버블 리스너를 등록하는 경우에도 뒤에 실행되도록 `DOMContentLoaded` / `load` 시점에 리스너를 재등록
+  *Yield Ctrl+wheel and zoom keys to JS-mode web apps that call `preventDefault()` (e.g. Noah's Press, Figma, Google Maps) by switching `ZOOM_SCRIPT` from capture phase to bubble phase, checking `e.defaultPrevented`, and re-attaching after `DOMContentLoaded`/`load`.*
+
+### v0.5.37
 
 - **레이저 포인터 HiDPI/배율 좌표 정렬 및 PDF UI 다듬기**:
   - Windows 디스플레이 배율(125%/150% 등)과 줌 배율에서도 레이저 포인터와 궤적이 실제 마우스 커서 위치와 1:1로 정확히 일치하도록 수정 (`width/height: 100%` + `getBoundingClientRect()` 기준 좌표 변환)
