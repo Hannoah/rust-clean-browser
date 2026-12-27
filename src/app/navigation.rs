@@ -17,8 +17,6 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 use wry::{NewWindowResponse, PageLoadEvent, Rect as WryRect, WebContext, WebView, WebViewBuilder};
 
-/// Maximum number of background JS-mode WebViews kept alive (hidden + suspended) in LRU order.
-const MAX_PARKED_WEBVIEWS: usize = 5;
 /// Recently left Clean-mode tabs whose DOM stays in memory (switching back is instant and keeps
 /// scroll, expanded sections and typed input). Older ones are unloaded as before.
 /// ponytail: fixed count, not a memory budget; make it size-based if heavy pages bloat RAM.
@@ -98,12 +96,6 @@ fn ipc_event(tab_id: u64, body: &str) -> Option<AppEvent> {
         }),
         _ => None,
     }
-}
-
-/// Which parked WebView to free when the park is full: the oldest one that isn't in a call /
-/// playing media; only if every one is, the oldest overall.
-fn eviction_index(media_active: impl Iterator<Item = bool> + Clone) -> usize {
-    media_active.clone().position(|m| !m).unwrap_or(0)
 }
 
 /// Ctrl/Cmd + wheel (also trackpad pinch) and Ctrl +/-/0 inside a JS-mode page. WebView2's own zoom hotkeys
@@ -268,15 +260,15 @@ impl BrowserApp {
     }
 
     /// Leaving a JS-mode tab: hide and suspend its WebView instead of destroying it, so switching
-    /// back is instant (no reload, session preserved). Up to `MAX_PARKED_WEBVIEWS` are kept in LRU
-    /// order; when full, the least-recently-used one is evicted and freed.
+    /// back is instant (no reload, session preserved). Parked WebViews are freed when closed,
+    /// switched back to Clean mode / `rust://`, or on exit.
     fn park_active_webview(&mut self) {
         self.leave_page_fullscreen();
         let Some(wv) = self.active_webview.take() else {
             return;
         };
         let tab_id = self.tabs[self.active_tab].id;
-        // Session cookies survive while the WebView stays parked; persist only on eviction/close/exit.
+        // Session cookies survive while the WebView stays parked; persist only on close/exit.
         let _ = wv.set_visible(false);
         self.repaint_uncovered_content();
         // `TrySuspend` pauses all script (Edge sleeping tabs): a video call's signaling stops and
@@ -288,17 +280,6 @@ impl BrowserApp {
             super::helpers::focus_main_window(&**win, false);
         }
         self.parked_webviews.retain(|(id, _)| *id != tab_id);
-        while self.parked_webviews.len() >= MAX_PARKED_WEBVIEWS {
-            let tabs = &self.tabs;
-            let in_media = self
-                .parked_webviews
-                .iter()
-                .map(|(id, _)| tabs.iter().any(|t| t.id == *id && t.media_active));
-            let victim = eviction_index(in_media);
-            if let Some((_, old)) = self.parked_webviews.remove(victim) {
-                self.discard_webview(old);
-            }
-        }
         self.parked_webviews.push_back((tab_id, wv));
         trim_process_working_set();
     }
@@ -1043,6 +1024,7 @@ impl BrowserApp {
         let had_doc = self.tabs[idx].unload();
         let closed_id = self.tabs[idx].id;
         self.tabs.remove(idx);
+        self.kept_docs.retain(|k| *k != closed_id);
         self.tab_chats.remove(&closed_id);
         self.sidebar_tabs.remove(&closed_id);
         if had_doc {
@@ -1057,7 +1039,10 @@ impl BrowserApp {
             let restore_y = Some(self.tabs[self.active_tab].scroll_y);
             self.load_active_tab(false, restore_y);
         } else {
+            let active_id = self.tabs[self.active_tab].id;
+            self.kept_docs.retain(|k| *k != active_id);
             self.rebuild_chrome();
+            self.rebuild_sidebar(true);
         }
     }
 
@@ -1397,12 +1382,5 @@ mod tests {
         assert!(matches!(att.kind, crate::chat::AttachKind::Text(ref t) if t == "hi"));
         assert!(ipc_event(3, "chatdrop:not json").is_none());
         assert!(crate::chat::attachment_from_bytes("a.bin", vec![0, 159, 146, 150]).is_err());
-    }
-
-    #[test]
-    fn eviction_spares_tabs_in_a_call() {
-        assert_eq!(eviction_index([true, true, false, false].into_iter()), 2);
-        assert_eq!(eviction_index([false, true].into_iter()), 0);
-        assert_eq!(eviction_index([true, true].into_iter()), 0, "all live: oldest goes");
     }
 }
