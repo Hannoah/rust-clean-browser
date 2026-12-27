@@ -62,6 +62,32 @@ impl PdfSources {
             .find(|(t, _)| t == token)
             .map(|(_, s)| s.clone())
     }
+
+    pub fn set(&self, token: &str, new_src: String) {
+        let mut tokens = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, s)) = tokens.iter_mut().find(|(t, _)| t == token) {
+            *s = new_src;
+        }
+    }
+}
+
+fn local_path(src: &str) -> Option<std::path::PathBuf> {
+    url::Url::parse(src)
+        .ok()
+        .filter(|u| u.scheme() == "file")
+        .and_then(|u| u.to_file_path().ok())
+}
+
+fn write_pdf_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("pdf");
+    let tmp = path.with_file_name(format!(".{fname}.rcb.tmp"));
+    if std::fs::write(&tmp, bytes).is_ok() {
+        if std::fs::rename(&tmp, path).is_ok() {
+            return Ok(());
+        }
+        let _ = std::fs::remove_file(&tmp);
+    }
+    std::fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
 fn enc(s: &str) -> String {
@@ -137,6 +163,15 @@ fn reply(status: u16, content_type: &str, cache_control: &str, body: Vec<u8>) ->
         .header("Referrer-Policy", "no-referrer")
         .body(Cow::Owned(body))
         .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[][..])))
+}
+
+fn json_reply(status: u16, value: serde_json::Value) -> Response<Cow<'static, [u8]>> {
+    reply(
+        status,
+        "application/json; charset=utf-8",
+        "no-store",
+        value.to_string().into_bytes(),
+    )
 }
 
 fn pdf_http_client(cookies: Arc<PersistentCookieJar>) -> Result<&'static reqwest::Client, String> {
@@ -222,6 +257,102 @@ pub fn handle(
         return responder.respond(reply(403, "text/plain", "no-store", b"forbidden".to_vec()));
     }
     let path = req.uri().path().to_string();
+    if let Some(rest) = path.strip_prefix("/meta/") {
+        let token = rest.split('/').next().unwrap_or("");
+        let Some(src) = sources.get(token) else {
+            return responder.respond(json_reply(404, serde_json::json!({ "error": "unknown PDF token" })));
+        };
+        return responder.respond(json_reply(
+            200,
+            serde_json::json!({
+                "canOverwrite": local_path(&src).is_some(),
+                "fileName": file_name(&src),
+            }),
+        ));
+    }
+    if let Some(rest) = path.strip_prefix("/save/") {
+        if req.method() != wry::http::Method::POST {
+            return responder.respond(json_reply(
+                405,
+                serde_json::json!({ "status": "error", "message": "method not allowed" }),
+            ));
+        }
+        let token = rest.split('/').next().unwrap_or("").to_string();
+        let Some(src) = sources.get(&token) else {
+            return responder.respond(json_reply(
+                404,
+                serde_json::json!({ "status": "error", "message": "unknown PDF token" }),
+            ));
+        };
+        let saveas = req
+            .uri()
+            .query()
+            .is_some_and(|q| q.split('&').any(|kv| kv == "mode=saveas"));
+        let body = req.into_body();
+        if body.is_empty() || body.len() as u64 > MAX_PDF_BYTES || !body.starts_with(b"%PDF-") {
+            return responder.respond(json_reply(
+                400,
+                serde_json::json!({ "status": "error", "message": "invalid PDF payload" }),
+            ));
+        }
+        let sources = Arc::clone(sources);
+        rt.spawn(async move {
+            let res = tokio::task::spawn_blocking(move || -> Response<Cow<'static, [u8]>> {
+                if !saveas && let Some(path) = local_path(&src) {
+                    return match write_pdf_file(&path, &body) {
+                        Ok(()) => json_reply(
+                            200,
+                            serde_json::json!({
+                                "status": "saved",
+                                "fileName": file_name(&src),
+                                "canOverwrite": true,
+                            }),
+                        ),
+                        Err(e) => json_reply(500, serde_json::json!({ "status": "error", "message": e })),
+                    };
+                }
+                let mut dialog = rfd::FileDialog::new()
+                    .add_filter("PDF", &["pdf"])
+                    .set_file_name(file_name(&src));
+                if let Some(dir) = local_path(&src).and_then(|p| p.parent().map(std::path::Path::to_path_buf)) {
+                    dialog = dialog.set_directory(dir);
+                }
+                let Some(mut dest) = dialog.save_file() else {
+                    return json_reply(200, serde_json::json!({ "status": "cancelled" }));
+                };
+                if dest.extension().is_none() {
+                    dest.set_extension("pdf");
+                }
+                match write_pdf_file(&dest, &body) {
+                    Ok(()) => {
+                        if let Ok(u) = url::Url::from_file_path(&dest) {
+                            sources.set(&token, u.to_string());
+                        }
+                        let saved_name = dest
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("document.pdf")
+                            .to_string();
+                        json_reply(
+                            200,
+                            serde_json::json!({
+                                "status": "saved",
+                                "fileName": saved_name,
+                                "canOverwrite": true,
+                            }),
+                        )
+                    }
+                    Err(e) => json_reply(500, serde_json::json!({ "status": "error", "message": e })),
+                }
+            })
+            .await;
+            responder.respond(match res {
+                Ok(r) => r,
+                Err(e) => json_reply(500, serde_json::json!({ "status": "error", "message": e.to_string() })),
+            });
+        });
+        return;
+    }
     if let Some(rest) = path.strip_prefix("/pdf/") {
         let token = rest.split('/').next().unwrap_or("");
         let Some(src) = sources.get(token) else {
@@ -380,12 +511,251 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         '#rcb-pdf-pill .rcb-btn{border:none;background:rgba(128,128,128,0.14);color:inherit;' +
         'height:24px;min-width:24px;padding:0 7px;border-radius:999px;cursor:pointer;font:inherit;}' +
         '#rcb-pdf-pill .rcb-btn.on{background:#2563eb;color:#fff;}' +
-        '#rcb-pdf-pill .rcb-sep{width:1px;height:16px;background:rgba(128,128,128,0.28);margin:0 2px;}';
+        '#rcb-pdf-pill .rcb-btn.danger{background:rgba(239,68,68,0.16);color:#dc2626;}' +
+        '@media(prefers-color-scheme:dark){#rcb-pdf-pill .rcb-btn.danger{background:rgba(239,68,68,0.24);color:#f87171;}}' +
+        '#rcb-pdf-pill .rcb-sep{width:1px;height:16px;background:rgba(128,128,128,0.28);margin:0 2px;}' +
+        '#rcb-pdf-toast{position:fixed;bottom:58px;left:50%;transform:translateX(-50%);z-index:10000;' +
+        'padding:7px 14px;border-radius:999px;background:rgba(20,22,26,0.9);color:#fff;' +
+        'font:600 12px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none;opacity:0;' +
+        'transition:opacity .18s ease;box-shadow:0 6px 20px rgba(0,0,0,0.24);}' +
+        '#rcb-pdf-toast.show{opacity:1;}' +
+        '#toolbarContainer{height:40px !important;box-shadow:0 1px 0 rgba(0,0,0,0.08) !important;' +
+        'background:rgba(249,250,251,0.92) !important;backdrop-filter:blur(12px);}' +
+        '#toolbarViewer{height:40px !important;padding:0 6px !important;}' +
+        '#toolbarContainer .toolbarButton,#toolbarContainer .dropdownToolbarButton{' +
+        'border-radius:6px !important;transition:background-color .14s ease,color .14s ease;}' +
+        '#toolbarContainer .toolbarButton.toggled{background:rgba(37,99,235,0.14) !important;color:#2563eb !important;}' +
+        '#viewerContainer{top:40px !important;background:#eceff4 !important;}' +
+        '#viewer .page{border:none !important;box-shadow:0 2px 10px rgba(0,0,0,0.12) !important;border-radius:4px;overflow:hidden;}' +
+        '@media(prefers-color-scheme:dark){' +
+        '#toolbarContainer{background:rgba(26,28,34,0.92) !important;box-shadow:0 1px 0 rgba(255,255,255,0.08) !important;}' +
+        '#toolbarContainer .toolbarButton.toggled{background:rgba(59,130,246,0.22) !important;color:#60a5fa !important;}' +
+        '#viewerContainer{background:#181a20 !important;}' +
+        '#viewer .page{box-shadow:0 4px 16px rgba(0,0,0,0.45) !important;}}' +
+        '#rcb-pdf-progress{position:fixed;top:40px;left:0;height:2.5px;width:0;z-index:9998;' +
+        'background:#2563eb;pointer-events:none;transition:width .15s ease;}' +
+        '#downloadButton{position:relative;}' +
+        '#downloadButton.rcb-dirty::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;' +
+        'border-radius:999px;background:#2563eb;box-shadow:0 0 0 1.5px #fff;}' +
+        'html[data-rcb-pdf-theme="sepia"] #viewerContainer{background:#e8dfd0 !important;}' +
+        'html[data-rcb-pdf-theme="sepia"] .page .canvasWrapper{filter:sepia(0.24) brightness(0.97) contrast(0.98);}' +
+        'html[data-rcb-pdf-theme="dark"] #viewerContainer{background:#14161b !important;}' +
+        'html[data-rcb-pdf-theme="dark"] .page .canvasWrapper{filter:invert(0.88) hue-rotate(180deg) contrast(0.95);}';
       document.head.appendChild(style);
 
       var pill = document.createElement('div');
       pill.id = 'rcb-pdf-pill';
       document.body.appendChild(pill);
+
+      var progressBar = document.createElement('div');
+      progressBar.id = 'rcb-pdf-progress';
+      document.body.appendChild(progressBar);
+
+      var toast = document.createElement('div');
+      toast.id = 'rcb-pdf-toast';
+      document.body.appendChild(toast);
+      var toastTimer = null;
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 2200);
+      }
+
+      var fileParam = new URLSearchParams(location.search).get('file') || '';
+      var tokenMatch = fileParam.match(/^\/pdf\/([^\/]+)\//);
+      var pdfToken = tokenMatch ? decodeURIComponent(tokenMatch[1]) : '';
+      var meta = { canOverwrite: false, fileName: '' };
+      var dlBtn = document.getElementById('downloadButton');
+      var secDlBtn = document.getElementById('secondaryDownload');
+
+      function syncSaveTitles() {
+        if (dlBtn) {
+          dlBtn.title = meta.canOverwrite ? '⟦저장 · 덮어쓰기 (Ctrl+S)⟧' : '⟦저장 (Ctrl+S)⟧';
+        }
+      }
+
+      if (pdfToken) {
+        fetch('/meta/' + encodeURIComponent(pdfToken))
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) {
+            if (j) {
+              meta.canOverwrite = !!j.canOverwrite;
+              meta.fileName = j.fileName || '';
+              syncSaveTitles();
+            }
+          })
+          .catch(function () {});
+      }
+
+      if (dlBtn && !document.getElementById('rcb-pdf-saveas-btn')) {
+        var saveAsBtn = document.createElement('button');
+        saveAsBtn.id = 'rcb-pdf-saveas-btn';
+        saveAsBtn.type = 'button';
+        saveAsBtn.className = 'toolbarButton';
+        saveAsBtn.title = '⟦다른 이름으로 저장 (Ctrl+Shift+S)⟧';
+        saveAsBtn.innerHTML =
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" ' +
+          'stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '<path d="M3 2.5h7.5L13 5v8.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/>' +
+          '<path d="M5 2.5v3.5h5V2.5"/>' +
+          '<path d="M5 10.5h6M8 8.5v4"/>' +
+          '</svg>';
+        saveAsBtn.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          savePdf('saveas');
+        });
+        dlBtn.insertAdjacentElement('afterend', saveAsBtn);
+      }
+
+      var saving = false;
+      async function savePdf(mode) {
+        if (saving) return;
+        var A = window.PDFViewerApplication;
+        var doc = A && A.pdfDocument;
+        if (!pdfToken || !doc) {
+          if (dlBtn) dlBtn.click();
+          return;
+        }
+        saving = true;
+        try {
+          var uiMgr = getUiManager();
+          if (uiMgr && typeof uiMgr.endCurrentEditing === 'function') {
+            uiMgr.endCurrentEditing();
+          }
+          var hasEdits = doc.annotationStorage && doc.annotationStorage.size > 0;
+          var bytes = hasEdits ? await doc.saveDocument() : await doc.getData();
+          var resp = await fetch('/save/' + encodeURIComponent(pdfToken) + '?mode=' + (mode === 'saveas' ? 'saveas' : 'overwrite'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/pdf' },
+            body: bytes
+          });
+          var res = await resp.json();
+          if (res && res.status === 'saved') {
+            meta.canOverwrite = !!res.canOverwrite;
+            meta.fileName = res.fileName || meta.fileName;
+            syncSaveTitles();
+            if (doc.annotationStorage && typeof doc.annotationStorage.resetModified === 'function') {
+              doc.annotationStorage.resetModified();
+            }
+            if (dlBtn) dlBtn.classList.remove('rcb-dirty');
+            showToast('⟦저장됨⟧: ' + (meta.fileName || 'PDF'));
+          } else if (res && res.status === 'error') {
+            showToast('⟦저장 실패⟧: ' + (res.message || ''));
+          }
+        } catch (err) {
+          showToast('⟦저장 실패⟧');
+        } finally {
+          saving = false;
+        }
+      }
+
+      var scaleSelectContainer = document.getElementById('scaleSelectContainer');
+      var themeKey = 'rcb.pdf.theme';
+      var themes = ['', 'sepia', 'dark'];
+      var currentTheme = '';
+      try {
+        var savedTheme = localStorage.getItem(themeKey) || '';
+        if (themes.indexOf(savedTheme) >= 0) currentTheme = savedTheme;
+      } catch (e) {}
+
+      function applyTheme(t) {
+        currentTheme = t || '';
+        if (currentTheme) {
+          document.documentElement.dataset.rcbPdfTheme = currentTheme;
+        } else {
+          delete document.documentElement.dataset.rcbPdfTheme;
+        }
+        try { localStorage.setItem(themeKey, currentTheme); } catch (e) {}
+        var tb = document.getElementById('rcb-pdf-theme-btn');
+        if (tb) tb.classList.toggle('toggled', !!currentTheme);
+      }
+      applyTheme(currentTheme);
+
+      function toggleFit() {
+        var A = window.PDFViewerApplication;
+        var pv = A && A.pdfViewer;
+        if (!pv) return;
+        var next = pv.currentScaleValue === 'page-fit' ? 'page-width' : 'page-fit';
+        pv.currentScaleValue = next;
+        var fb = document.getElementById('rcb-pdf-fit-btn');
+        if (fb) fb.classList.toggle('toggled', next === 'page-fit');
+      }
+
+      function toggleSpread() {
+        var A = window.PDFViewerApplication;
+        var pv = A && A.pdfViewer;
+        if (!pv) return;
+        var next = pv.spreadMode === 0 ? 1 : 0;
+        pv.spreadMode = next;
+        var sb = document.getElementById('rcb-pdf-spread-btn');
+        if (sb) sb.classList.toggle('toggled', next !== 0);
+      }
+
+      function rotateCw() {
+        var A = window.PDFViewerApplication;
+        if (A && A.eventBus) A.eventBus.dispatch('rotatecw');
+      }
+
+      function cycleTheme() {
+        var idx = themes.indexOf(currentTheme);
+        var next = themes[(idx + 1) % themes.length];
+        applyTheme(next);
+        var label = next === 'sepia' ? '⟦세피아 테마⟧' : (next === 'dark' ? '⟦다크 리딩 테마⟧' : '⟦기본 테마⟧');
+        showToast(label);
+      }
+
+      if (scaleSelectContainer && !document.getElementById('rcb-pdf-fit-btn')) {
+        function makeReaderBtn(id, title, svg, onClick) {
+          var b = document.createElement('button');
+          b.id = id;
+          b.type = 'button';
+          b.className = 'toolbarButton';
+          b.title = title;
+          b.innerHTML = svg;
+          b.addEventListener('click', function (e) { e.preventDefault(); onClick(); });
+          return b;
+        }
+        var fitBtn = makeReaderBtn(
+          'rcb-pdf-fit-btn',
+          '⟦폭/페이지 맞춤 전환 (W)⟧',
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5V2.5h3M13.5 5.5V2.5h-3M2.5 10.5v3h3M13.5 10.5v3h-3"/></svg>',
+          toggleFit
+        );
+        var spreadBtn = makeReaderBtn(
+          'rcb-pdf-spread-btn',
+          '⟦두 페이지 보기 (V)⟧',
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="3" width="5.4" height="10" rx="1"/><rect x="8.8" y="3" width="5.4" height="10" rx="1"/></svg>',
+          toggleSpread
+        );
+        var rotBtn = makeReaderBtn(
+          'rcb-pdf-rotate-btn',
+          '⟦시계 방향 회전 (R)⟧',
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5"/><path d="M13 2.5v3h-3"/></svg>',
+          rotateCw
+        );
+        var themeBtn = makeReaderBtn(
+          'rcb-pdf-theme-btn',
+          '⟦읽기 테마 전환 (Shift+T)⟧',
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.8 10.2A5 5 0 0 1 5.8 3.2a5.2 5.2 0 1 0 7 7z"/></svg>',
+          cycleTheme
+        );
+        themeBtn.classList.toggle('toggled', !!currentTheme);
+        scaleSelectContainer.insertAdjacentElement('afterend', themeBtn);
+        scaleSelectContainer.insertAdjacentElement('afterend', rotBtn);
+        scaleSelectContainer.insertAdjacentElement('afterend', spreadBtn);
+        scaleSelectContainer.insertAdjacentElement('afterend', fitBtn);
+      }
+
+      [dlBtn, secDlBtn].forEach(function (btn) {
+        if (!btn) return;
+        btn.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          savePdf('overwrite');
+        }, true);
+      });
 
       function setInputVal(el, val) {
         if (!el) return;
@@ -394,7 +764,116 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         el.dispatchEvent(new Event('change', { bubbles: true }));
       }
 
+      var autoSelectMode = false;
+      var hasSelection = false;
+      var editorSelSelector = '.inkEditor, .highlightEditor, .freeTextEditor, .stampEditor, .signatureEditor';
+      var savedAnnSelector =
+        '.annotationLayer section[data-annotation-id].inkAnnotation,' +
+        '.annotationLayer section[data-annotation-id].highlightAnnotation,' +
+        '.annotationLayer section[data-annotation-id].freeTextAnnotation,' +
+        '.annotationLayer section[data-annotation-id].stampAnnotation,' +
+        '.annotationLayer section[data-annotation-id].squareAnnotation,' +
+        '.annotationLayer section[data-annotation-id].circleAnnotation,' +
+        '.annotationLayer section[data-annotation-id].polygonAnnotation,' +
+        '.annotationLayer section[data-annotation-id].polyLineAnnotation,' +
+        '.annotationLayer section[data-annotation-id].lineAnnotation,' +
+        '.annotationLayer section[data-annotation-id].underlineAnnotation,' +
+        '.annotationLayer section[data-annotation-id].strikeOutAnnotation,' +
+        '.annotationLayer section[data-annotation-id].squigglyAnnotation';
+
+      function getUiManager() {
+        return window.PDFViewerApplication &&
+          window.PDFViewerApplication.pdfViewer &&
+          window.PDFViewerApplication.pdfViewer._layerProperties &&
+          window.PDFViewerApplication.pdfViewer._layerProperties.annotationEditorUIManager || null;
+      }
+
+      function exitAutoSelect() {
+        if (!autoSelectMode) return;
+        autoSelectMode = false;
+        hasSelection = false;
+        var A = window.PDFViewerApplication;
+        if (A && A.eventBus) {
+          A.eventBus.dispatch('switchannotationeditormode', { source: A, mode: 0 });
+        }
+        renderPill();
+      }
+
+      function hitAnnotationAt(x, y) {
+        var pages = document.querySelectorAll('.page[data-page-number]');
+        var pageEl = null;
+        for (var i = 0; i < pages.length; i++) {
+          var r = pages[i].getBoundingClientRect();
+          if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+            pageEl = pages[i];
+            break;
+          }
+        }
+        if (!pageEl) return null;
+        var pageIndex = Number(pageEl.dataset.pageNumber) - 1;
+        var edLayer = pageEl.querySelector('.annotationEditorLayer');
+        if (edLayer) {
+          edLayer.classList.add('getElements');
+          var els = document.elementsFromPoint(x, y);
+          edLayer.classList.remove('getElements');
+          for (var j = 0; j < els.length; j++) {
+            var ed = els[j].closest && els[j].closest(editorSelSelector);
+            if (ed && ed.id && edLayer.contains(ed)) {
+              return { pageIndex: pageIndex, editorId: ed.id, annId: null };
+            }
+          }
+        }
+        var anns = pageEl.querySelectorAll(savedAnnSelector);
+        var best = null;
+        var bestArea = Infinity;
+        for (var k = 0; k < anns.length; k++) {
+          var rect = anns[k].getBoundingClientRect();
+          if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+            var area = rect.width * rect.height;
+            if (area < bestArea) {
+              bestArea = area;
+              best = anns[k];
+            }
+          }
+        }
+        if (best) {
+          return { pageIndex: pageIndex, editorId: null, annId: best.getAttribute('data-annotation-id') };
+        }
+        return null;
+      }
+
       function renderPill() {
+        if (autoSelectMode) {
+          pill.style.display = 'flex';
+          pill.textContent = '';
+
+          var selLbl = document.createElement('span');
+          selLbl.className = 'rcb-lbl';
+          selLbl.textContent = '⟦선택됨⟧';
+          pill.appendChild(selLbl);
+
+          var delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'rcb-btn danger';
+          delBtn.textContent = '⟦삭제 (Del)⟧';
+          delBtn.addEventListener('click', function () {
+            var uiMgr = getUiManager();
+            if (uiMgr && typeof uiMgr.delete === 'function') {
+              uiMgr.delete();
+            }
+            exitAutoSelect();
+          });
+          pill.appendChild(delBtn);
+
+          var doneBtn = document.createElement('button');
+          doneBtn.type = 'button';
+          doneBtn.className = 'rcb-btn';
+          doneBtn.textContent = '✕';
+          doneBtn.title = '⟦도구 끄기 (Esc)⟧';
+          doneBtn.addEventListener('click', exitAutoSelect);
+          pill.appendChild(doneBtn);
+          return;
+        }
         var act = activeTool();
         if (!act) {
           pill.style.display = 'none';
@@ -453,6 +932,23 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         sep.className = 'rcb-sep';
         pill.appendChild(sep);
 
+        if (hasSelection) {
+          var toolDel = document.createElement('button');
+          toolDel.type = 'button';
+          toolDel.className = 'rcb-btn danger';
+          toolDel.textContent = '⟦삭제⟧';
+          toolDel.title = '⟦삭제 (Del)⟧';
+          toolDel.addEventListener('click', function () {
+            var uiMgr = getUiManager();
+            if (uiMgr && typeof uiMgr.delete === 'function') {
+              uiMgr.delete();
+              hasSelection = !!uiMgr.hasSelection;
+              renderPill();
+            }
+          });
+          pill.appendChild(toolDel);
+        }
+
         var gear = document.createElement('button');
         gear.type = 'button';
         gear.className = 'rcb-btn';
@@ -475,12 +971,96 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         pill.appendChild(close);
       }
 
+      var statesHooked = false;
+      var posRestored = false;
+      var posKey = 'rcb.pdf.positions';
+      function docPosId() { return meta.fileName || fileParam || location.pathname; }
+      function updateProgress(page, total) {
+        if (!total || total <= 0) return;
+        var pct = Math.max(0, Math.min(100, (page / total) * 100));
+        progressBar.style.width = pct.toFixed(2) + '%';
+      }
+      function savePagePos(page) {
+        if (!page || page < 1) return;
+        try {
+          var map = JSON.parse(localStorage.getItem(posKey) || '{}');
+          map[docPosId()] = { page: page, ts: Date.now() };
+          var keys = Object.keys(map);
+          if (keys.length > 50) {
+            keys.sort(function (a, b) { return (map[a].ts || 0) - (map[b].ts || 0); });
+            while (keys.length > 50) { delete map[keys.shift()]; }
+          }
+          localStorage.setItem(posKey, JSON.stringify(map));
+        } catch (e) {}
+      }
+      function syncDirtyBadge() {
+        var A = window.PDFViewerApplication;
+        var doc = A && A.pdfDocument;
+        var dirty = !!(doc && doc.annotationStorage && doc.annotationStorage.size > 0);
+        if (dlBtn) dlBtn.classList.toggle('rcb-dirty', dirty);
+      }
+      function hookEditorStates() {
+        if (statesHooked) return;
+        var A = window.PDFViewerApplication;
+        if (!A || !A.eventBus) return;
+        statesHooked = true;
+        A.eventBus.on('annotationeditorstateschanged', function () {
+          syncDirtyBadge();
+          var uiMgr = getUiManager();
+          var nextSel = !!(uiMgr && uiMgr.hasSelection);
+          if (autoSelectMode && !nextSel) {
+            exitAutoSelect();
+            return;
+          }
+          if (nextSel !== hasSelection) {
+            hasSelection = nextSel;
+            renderPill();
+          }
+        });
+        A.eventBus.on('pagechanging', function (ev) {
+          var p = ev && ev.pageNumber || (A.pdfViewer && A.pdfViewer.currentPageNumber) || 1;
+          var n = A.pagesCount || (A.pdfViewer && A.pdfViewer.pagesCount) || 1;
+          updateProgress(p, n);
+          savePagePos(p);
+        });
+        A.eventBus.on('pagesloaded', function (ev) {
+          var n = (ev && ev.pagesCount) || A.pagesCount || 1;
+          var cur = (A.pdfViewer && A.pdfViewer.currentPageNumber) || 1;
+          updateProgress(cur, n);
+          if (!posRestored && n > 1) {
+            posRestored = true;
+            try {
+              var map = JSON.parse(localStorage.getItem(posKey) || '{}');
+              var saved = map[docPosId()];
+              if (saved && saved.page > 1 && saved.page <= n && A.pdfViewer) {
+                A.pdfViewer.currentPageNumber = saved.page;
+                updateProgress(saved.page, n);
+                showToast('⟦이전 읽던 위치⟧ (p.' + saved.page + ')');
+              }
+            } catch (e) {}
+          }
+        });
+        A.eventBus.on('spreadmodechanged', function (ev) {
+          var sb = document.getElementById('rcb-pdf-spread-btn');
+          if (sb && ev) sb.classList.toggle('toggled', ev.mode !== 0);
+        });
+      }
+      var hookWait = 0;
+      (function waitForBus() {
+        hookEditorStates();
+        if (!statesHooked && ++hookWait < 60) setTimeout(waitForBus, 100);
+      })();
+
       tools.forEach(function (t) {
+        t.btn.addEventListener('click', function () {
+          if (autoSelectMode) autoSelectMode = false;
+        }, true);
         var wasOn = t.btn.classList.contains('toggled');
         new MutationObserver(function () {
           var isOn = t.btn.classList.contains('toggled');
           if (isOn !== wasOn) {
             wasOn = isOn;
+            hookEditorStates();
             if (isOn) requestAnimationFrame(function () { hideBar(t); renderPill(); });
             else renderPill();
           }
@@ -488,7 +1068,53 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       });
 
       if (viewerContainer) {
-        viewerContainer.addEventListener('pointerdown', hideAllBars, true);
+        viewerContainer.addEventListener('pointerdown', function (e) {
+          hideAllBars();
+          hookEditorStates();
+          if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+          var tgt = e.target;
+          if (tgt && tgt.closest && tgt.closest('#rcb-pdf-pill,.editToolbar,.editorParamsToolbar')) return;
+          if (autoSelectMode) {
+            if (!(tgt && tgt.closest && tgt.closest(editorSelSelector))) {
+              exitAutoSelect();
+            }
+            return;
+          }
+          if (activeTool()) return;
+          var hit = hitAnnotationAt(e.clientX, e.clientY);
+          if (!hit) return;
+          var A = window.PDFViewerApplication;
+          if (!A || !A.eventBus) return;
+          e.preventDefault();
+          e.stopPropagation();
+          autoSelectMode = true;
+          A.eventBus.dispatch('switchannotationeditormode', { source: A, mode: 9 });
+          var tries = 0;
+          function selectWhenReady() {
+            if (!autoSelectMode) return;
+            var uiMgr = getUiManager();
+            if (uiMgr) {
+              var found = null;
+              var eds = uiMgr.getEditors(hit.pageIndex);
+              for (var ed of eds) {
+                if ((hit.editorId && ed.id === hit.editorId) || (hit.annId && ed.annotationElementId === hit.annId)) {
+                  found = ed;
+                  break;
+                }
+              }
+              if (found) {
+                uiMgr.setSelected(found);
+                hasSelection = true;
+                hideAllBars();
+                renderPill();
+                return;
+              }
+            }
+            if (++tries < 20) requestAnimationFrame(selectWhenReady);
+            else exitAutoSelect();
+          }
+          requestAnimationFrame(selectWhenReady);
+        }, true);
       }
       if (picker) {
         picker.addEventListener('click', function () {
@@ -500,18 +1126,23 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         var tgt = e.target;
         var editing = tgt && (tgt.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tgt.tagName));
         if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S')) {
-          var dl = document.getElementById('downloadButton');
-          if (dl) { e.preventDefault(); dl.click(); }
+          e.preventDefault();
+          savePdf(e.shiftKey ? 'saveas' : 'overwrite');
           return;
         }
         if (editing || e.ctrlKey || e.metaKey || e.altKey) return;
-        if (e.key === 'h' || e.key === 'H') { e.preventDefault(); hlBtn.click(); }
-        else if (e.key === 'd' || e.key === 'D' || e.key === 'p' || e.key === 'P') { e.preventDefault(); inkBtn.click(); }
-        else if (e.key === 't' || e.key === 'T') { e.preventDefault(); txtBtn.click(); }
+        if (e.key === 'h' || e.key === 'H') { e.preventDefault(); autoSelectMode = false; hlBtn.click(); }
+        else if (e.key === 'd' || e.key === 'D' || e.key === 'p' || e.key === 'P') { e.preventDefault(); autoSelectMode = false; inkBtn.click(); }
+        else if (e.key === 'T' && e.shiftKey) { e.preventDefault(); cycleTheme(); }
+        else if (e.key === 't' || e.key === 'T') { e.preventDefault(); autoSelectMode = false; txtBtn.click(); }
+        else if (e.key === 'w' || e.key === 'W') { e.preventDefault(); toggleFit(); }
+        else if (e.key === 'v' || e.key === 'V') { e.preventDefault(); toggleSpread(); }
+        else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); rotateCw(); }
         else if (/^[1-5]$/.test(e.key) && hlBtn.classList.contains('toggled') && picker) {
           var sw = picker.querySelectorAll('button')[Number(e.key) - 1];
           if (sw) { e.preventDefault(); sw.click(); requestAnimationFrame(function () { hideBar(tools[0]); renderPill(); }); }
         } else if (e.key === 'Escape') {
+          if (autoSelectMode) { exitAutoSelect(); return; }
           var openBar = tools.some(function (t) { return t.bar && !t.bar.classList.contains('hidden'); });
           if (openBar) { hideAllBars(); return; }
           var act = activeTool();
@@ -583,6 +1214,11 @@ mod tests {
         );
         assert!(INIT_SCRIPT.contains("enableHighlightFloatingButton"));
         assert!(INIT_SCRIPT.contains("rcb-pdf-pill"));
+        assert!(INIT_SCRIPT.contains("rcb-pdf-saveas-btn"));
+        assert!(INIT_SCRIPT.contains("hitAnnotationAt"));
+        assert!(INIT_SCRIPT.contains("rcb-pdf-theme-btn"));
+        assert!(INIT_SCRIPT.contains("rcb-pdf-spread-btn"));
+        assert!(INIT_SCRIPT.contains("rcb-pdf-progress"));
         let resp = reply(200, "text/plain", "no-store", b"ok".to_vec());
         assert_eq!(resp.headers().get("X-Frame-Options").unwrap(), "DENY");
         assert_eq!(
@@ -631,5 +1267,32 @@ mod tests {
         assert!(extracted.contains("Hello PDF World"), "got: {extracted:?}");
         assert!(extract_pdf_text(b"not a pdf", 1000).is_err());
         assert_eq!(extract_pdf_text(b"", 1000).unwrap(), "");
+    }
+
+    #[test]
+    fn local_path_set_and_write_pdf_file() {
+        assert!(local_path("https://example.com/a.pdf").is_none());
+        let dir = std::env::temp_dir().join(format!("rcb_pdfjs_test_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let target = dir.join("note.pdf");
+        let target_url = url::Url::from_file_path(&target).unwrap().to_string();
+        assert_eq!(local_path(&target_url).as_deref(), Some(target.as_path()));
+
+        let sources = PdfSources::default();
+        let viewer_url = sources.editor_url("https://example.com/a.pdf");
+        let token = viewer_url
+            .split("%2Fpdf%2F")
+            .nth(1)
+            .and_then(|t| t.split("%2F").next())
+            .unwrap();
+        sources.set(token, target_url.clone());
+        assert_eq!(sources.get(token).as_deref(), Some(target_url.as_str()));
+
+        write_pdf_file(&target, b"%PDF-1.4\nfirst").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.4\nfirst");
+        write_pdf_file(&target, b"%PDF-1.4\nsecond").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.4\nsecond");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

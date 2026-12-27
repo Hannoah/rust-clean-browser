@@ -28,7 +28,7 @@ memory back to the OS — so a dozen open tabs costs about what one tab costs el
 
 - **Light on memory** — 23–120 MB working set in our screenshot session (fresh start to a full page with the AI sidebar open). Inactive tabs are unloaded instantly (DOM, styles, layout and images freed), and the working set is trimmed right away.
 - **Private by default** — `<script>`, ad iframes and known tracker domains are blocked in Clean mode; the toolbar shows a live count.
-- **Never stuck** — JavaScript apps (Gmail, Naver, Microsoft 365…) are detected and opened in JS mode automatically; up to 5 JS tabs stay suspended in the background instead of reloading.
+- **Never stuck** — JavaScript apps (Gmail, Naver, Microsoft 365…) are detected and opened in JS mode automatically; JS tabs stay suspended in the background instead of reloading.
 - **AI built in** — summarize, translate, ask about, or let an agent operate the page, using CLIs you're already signed in to or your own API key.
 - **Feels at home** — Chrome bookmarks come over at install, the UI speaks English, 中文, 日本語 and 한국어, and there are Chrome-style shortcuts throughout.
 
