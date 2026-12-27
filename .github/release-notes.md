@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.33)
+## 이번 버전 (v0.5.34)
+
+- **PDF 뷰어 커스텀 스타일 적용(CSP `style-src 'self'` 대응)**: 인라인 `<style>`이 pdf.js 뷰어 CSP에 차단되어 툴바 아이콘 옆 검정 박스가 남고 리더 UI(Fluent 툴바·진행률 바·세피아/다크 테마·플로팅 필)가 적용되지 않던 문제를 동일 출처 `/rcb.css` 서빙으로 근본 해결
+  *Fixed PDF viewer custom CSS being blocked by `style-src 'self'` CSP by serving `/rcb.css` same-origin—resolves stray black boxes next to toolbar icons and enables the Fluent toolbar, reading progress bar, themes, and floating pill.*
+
+### v0.5.33
 
 - **PDF 툴바 아이콘 옆 검정 사각형 표시 수정**: 커스텀 SVG 버튼(다른 이름으로 저장, 폭/페이지 맞춤, 두 페이지 보기, 회전, 읽기 테마)에 pdf.js 기본 `::before` 사각형이 함께 그려지던 문제 해결 및 툴바 높이 정렬 개선
   *Fixed stray black squares next to custom PDF toolbar icons (`::before` mask suppression) and aligned toolbar height.*
