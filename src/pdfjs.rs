@@ -474,7 +474,7 @@ const CUSTOM_CSS: &str = r#"#rcb-pdf-pill{position:fixed;bottom:16px;left:50%;tr
 :root{--toolbar-height:38px;}
 #toolbarViewer{padding:0 6px !important;}
 .toolbarButton.rcb-svg-btn::before{display:none !important;content:none !important;}
-.toolbarButton.rcb-svg-btn{color:var(--toolbar-icon-bg-color);}
+.toolbarButton.rcb-svg-btn{color:var(--toolbar-icon-bg-color);width:28px;height:28px;align-self:center;}
 .toolbarButton.rcb-svg-btn:is(:hover,:focus-visible){color:var(--toolbar-icon-hover-bg-color);}
 .toolbarButton.rcb-svg-btn.toggled{color:#2563eb !important;}
 .toolbarButton.rcb-svg-btn svg{display:block;flex-shrink:0;}
@@ -522,9 +522,11 @@ html.rcb-focus-mode #viewerContainer{top:0 !important;}
 html.rcb-focus-mode #rcb-pdf-progress,html.rcb-focus-mode #rcb-pdf-bm-ticks{top:0;}
 body:has(#viewerContainer.pdfPresentationMode) #rcb-pdf-bm-ticks,body:has(#viewerContainer.pdfPresentationMode) #rcb-pdf-hud,:fullscreen #rcb-pdf-bm-ticks,:fullscreen #rcb-pdf-hud{display:none !important;}
 html.rcb-eraser-mode #viewerContainer,html.rcb-eraser-mode #viewerContainer *{cursor:crosshair !important;}
-#rcb-pdf-laser{position:fixed;inset:0;pointer-events:none;z-index:10002;display:none;}
+html.rcb-eraser-mode #viewerContainer{user-select:none !important;}
+html.rcb-eraser-mode #editorHighlightButton.toggled,html.rcb-autoselect-mode #editorHighlightButton.toggled{background:none !important;color:var(--toolbar-icon-bg-color) !important;}
+#rcb-pdf-laser{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:10002;display:none;}
 html.rcb-laser-mode #rcb-pdf-laser{display:block;}
-html.rcb-laser-mode #viewerContainer{cursor:none !important;}
+html.rcb-laser-mode #viewerContainer{cursor:none !important;user-select:none !important;}
 @media(prefers-color-scheme:dark){
 #rcb-pdf-bmarks-panel{background:rgba(28,30,36,0.95);color:#f1f2f5;border-color:rgba(255,255,255,0.16);box-shadow:0 12px 32px rgba(0,0,0,0.5);}
 .rcb-bm-pg{background:rgba(59,130,246,0.2);color:#60a5fa;}
@@ -1138,6 +1140,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         eraserMode = next;
         erasingDrag = false;
         document.documentElement.classList.toggle('rcb-eraser-mode', eraserMode);
+        document.documentElement.classList.remove('rcb-autoselect-mode');
         var eb = document.getElementById('rcb-pdf-eraser-btn');
         if (eb) eb.classList.toggle('toggled', eraserMode);
         var A = window.PDFViewerApplication;
@@ -1170,41 +1173,46 @@ pub const INIT_SCRIPT: &str = r#"(function () {
 
       function drawLaser() {
         if (!laserMode) { laserRaf = 0; return; }
-        var dpr = window.devicePixelRatio || 1;
-        var w = window.innerWidth;
-        var h = window.innerHeight;
-        if (laserCanvas.width !== Math.round(w * dpr) || laserCanvas.height !== Math.round(h * dpr)) {
-          laserCanvas.width = Math.round(w * dpr);
-          laserCanvas.height = Math.round(h * dpr);
-        }
-        var ctx = laserCanvas.getContext('2d');
-        if (ctx) {
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          ctx.clearRect(0, 0, w, h);
-          var now = performance.now();
-          laserPoints = laserPoints.filter(function (pt) { return now - pt.t < 650; });
-          for (var i = 1; i < laserPoints.length; i++) {
-            var p0 = laserPoints[i - 1];
-            var p1 = laserPoints[i];
-            var age = (now - p1.t) / 650;
-            var alpha = Math.max(0, 1 - age);
-            ctx.beginPath();
-            ctx.moveTo(p0.x, p0.y);
-            ctx.lineTo(p1.x, p1.y);
-            ctx.strokeStyle = 'rgba(239,68,68,' + (alpha * (p1.down ? 0.85 : 0.45)).toFixed(3) + ')';
-            ctx.lineWidth = (p1.down ? 5 : 3) * alpha;
-            ctx.lineCap = 'round';
-            ctx.stroke();
+        var rect = laserCanvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          var dpr = window.devicePixelRatio || 1;
+          var tw = Math.round(rect.width * dpr);
+          var th = Math.round(rect.height * dpr);
+          if (laserCanvas.width !== tw || laserCanvas.height !== th) {
+            laserCanvas.width = tw;
+            laserCanvas.height = th;
           }
-          if (laserCursor) {
-            ctx.beginPath();
-            ctx.arc(laserCursor.x, laserCursor.y, 10, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(239,68,68,0.22)';
-            ctx.fill();
-            ctx.beginPath();
-            ctx.arc(laserCursor.x, laserCursor.y, 4.5, 0, Math.PI * 2);
-            ctx.fillStyle = '#ef4444';
-            ctx.fill();
+          var ctx = laserCanvas.getContext('2d');
+          if (ctx) {
+            ctx.setTransform(tw / rect.width, 0, 0, th / rect.height, 0, 0);
+            ctx.clearRect(0, 0, rect.width, rect.height);
+            var now = performance.now();
+            laserPoints = laserPoints.filter(function (pt) { return now - pt.t < 650; });
+            for (var i = 1; i < laserPoints.length; i++) {
+              var p0 = laserPoints[i - 1];
+              var p1 = laserPoints[i];
+              var age = (now - p1.t) / 650;
+              var alpha = Math.max(0, 1 - age);
+              ctx.beginPath();
+              ctx.moveTo(p0.x - rect.left, p0.y - rect.top);
+              ctx.lineTo(p1.x - rect.left, p1.y - rect.top);
+              ctx.strokeStyle = 'rgba(239,68,68,' + (alpha * (p1.down ? 0.85 : 0.45)).toFixed(3) + ')';
+              ctx.lineWidth = (p1.down ? 5 : 3) * alpha;
+              ctx.lineCap = 'round';
+              ctx.stroke();
+            }
+            if (laserCursor) {
+              var cx = laserCursor.x - rect.left;
+              var cy = laserCursor.y - rect.top;
+              ctx.beginPath();
+              ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(239,68,68,0.22)';
+              ctx.fill();
+              ctx.beginPath();
+              ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+              ctx.fillStyle = '#ef4444';
+              ctx.fill();
+            }
           }
         }
         laserRaf = requestAnimationFrame(drawLaser);
@@ -1215,6 +1223,11 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         if (next === laserMode) return;
         laserMode = next;
         laserPoints = [];
+        if (!laserMode) {
+          laserCursor = null;
+          var ctx = laserCanvas.getContext('2d');
+          if (ctx) ctx.clearRect(0, 0, laserCanvas.width, laserCanvas.height);
+        }
         document.documentElement.classList.toggle('rcb-laser-mode', laserMode);
         var lb = document.getElementById('rcb-pdf-laser-btn');
         if (lb) lb.classList.toggle('toggled', laserMode);
@@ -1231,6 +1244,8 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         laserPoints.push({ x: e.clientX, y: e.clientY, t: performance.now(), down: (e.buttons & 1) !== 0 });
       });
       window.addEventListener('pointerup', function () { erasingDrag = false; });
+      window.addEventListener('blur', function () { laserCursor = null; erasingDrag = false; });
+      document.addEventListener('pointerleave', function () { laserCursor = null; });
       var editorSelSelector = '.inkEditor, .highlightEditor, .freeTextEditor, .stampEditor, .signatureEditor';
       var savedAnnSelector =
         '.annotationLayer section[data-annotation-id].inkAnnotation,' +
@@ -1258,6 +1273,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         autoSelectMode = false;
         autoSelectPending = false;
         hasSelection = false;
+        document.documentElement.classList.remove('rcb-autoselect-mode');
         var A = window.PDFViewerApplication;
         if (A && A.eventBus) {
           A.eventBus.dispatch('switchannotationeditormode', { source: A, mode: 0 });
@@ -1406,10 +1422,13 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           if (hlShowAll) {
             var visBtn = document.createElement('button');
             visBtn.type = 'button';
-            visBtn.className = 'rcb-btn' + (hlShowAll.checked ? ' on' : '');
+            visBtn.className = 'rcb-btn' + (hlShowAll.getAttribute('aria-pressed') === 'true' ? ' on' : '');
             visBtn.textContent = '👁';
             visBtn.title = '⟦형광펜 표시/숨기기⟧';
-            visBtn.addEventListener('click', function () { hlShowAll.click(); renderPill(); });
+            visBtn.addEventListener('click', function () {
+              hlShowAll.click();
+              requestAnimationFrame(renderPill);
+            });
             pill.appendChild(visBtn);
           }
         } else if (act.key === 'ink') {
@@ -1653,7 +1672,11 @@ pub const INIT_SCRIPT: &str = r#"(function () {
 
       tools.forEach(function (t) {
         t.btn.addEventListener('click', function () {
-          if (autoSelectMode) autoSelectMode = false;
+          if (autoSelectMode) {
+            autoSelectMode = false;
+            autoSelectPending = false;
+            document.documentElement.classList.remove('rcb-autoselect-mode');
+          }
           if (eraserMode) {
             eraserMode = false;
             document.documentElement.classList.remove('rcb-eraser-mode');
@@ -1677,6 +1700,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       if (viewerContainer) {
         viewerContainer.addEventListener('pointermove', function (e) {
           if (!eraserMode || !erasingDrag) return;
+          e.preventDefault();
           eraseAt(e.clientX, e.clientY);
         }, true);
         viewerContainer.addEventListener('pointerdown', function (e) {
@@ -1685,6 +1709,11 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return;
           var tgt = e.target;
           if (tgt && tgt.closest && tgt.closest('#rcb-pdf-pill,.editToolbar,.editorParamsToolbar')) return;
+          if (laserMode) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
           if (eraserMode) {
             e.preventDefault();
             e.stopPropagation();
@@ -1707,6 +1736,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           e.stopPropagation();
           autoSelectMode = true;
           autoSelectPending = true;
+          document.documentElement.classList.add('rcb-autoselect-mode');
           A.eventBus.dispatch('switchannotationeditormode', { source: A, mode: 9 });
           var tries = 0;
           function selectWhenReady() {
@@ -1875,8 +1905,10 @@ mod tests {
         assert!(INIT_SCRIPT.contains("rcb-pdf-laser"));
         assert!(INIT_SCRIPT.contains("editorInkOpacity"));
         assert!(INIT_SCRIPT.contains("editorFreeTextFontSize"));
+        assert!(INIT_SCRIPT.contains("aria-pressed"));
         assert!(!INIT_SCRIPT.contains("createElement('style')"));
         assert!(CUSTOM_CSS.contains("rcb-svg-btn::before"));
+        assert!(CUSTOM_CSS.contains("#rcb-pdf-laser{position:fixed;inset:0;width:100%;height:100%;"));
         assert!(CUSTOM_CSS.contains("rcb-pdf-progress"));
         assert!(CUSTOM_CSS.contains("data-rcb-pdf-theme=\"sepia\""));
         assert!(CUSTOM_CSS.contains("data-rcb-pdf-theme=\"sage\""));
