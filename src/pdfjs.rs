@@ -165,6 +165,10 @@ fn reply(status: u16, content_type: &str, cache_control: &str, body: Vec<u8>) ->
         .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[][..])))
 }
 
+fn has_pdf_header(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(1024)].windows(5).any(|w| w == b"%PDF-")
+}
+
 fn json_reply(status: u16, value: serde_json::Value) -> Response<Cow<'static, [u8]>> {
     reply(
         status,
@@ -297,7 +301,7 @@ pub fn handle(
             .query()
             .is_some_and(|q| q.split('&').any(|kv| kv == "mode=saveas"));
         let body = req.into_body();
-        if body.is_empty() || body.len() as u64 > MAX_PDF_BYTES || !body.starts_with(b"%PDF-") {
+        if body.is_empty() || body.len() as u64 > MAX_PDF_BYTES || !has_pdf_header(&body) {
             return responder.respond(json_reply(
                 400,
                 serde_json::json!({ "status": "error", "message": "invalid PDF payload" }),
@@ -486,6 +490,7 @@ const CUSTOM_CSS: &str = r#"#rcb-pdf-pill{position:fixed;bottom:16px;left:50%;tr
 #viewer .page{box-shadow:0 4px 16px rgba(0,0,0,0.45) !important;}
 }
 #rcb-pdf-progress{position:fixed;top:var(--toolbar-height);left:0;height:2.5px;width:0;z-index:9998;background:#2563eb;pointer-events:none;transition:width .15s ease;}
+body:has(#viewerContainer.pdfPresentationMode) #rcb-pdf-progress,:fullscreen #rcb-pdf-progress{display:none !important;}
 #downloadButton{position:relative;}
 #downloadButton.rcb-dirty::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:999px;background:#2563eb;box-shadow:0 0 0 1.5px #fff;}
 html[data-rcb-pdf-theme="sepia"] #viewerContainer{background:#e8dfd0 !important;}
@@ -574,9 +579,19 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       var fileParam = new URLSearchParams(location.search).get('file') || '';
       var tokenMatch = fileParam.match(/^\/pdf\/([^\/]+)\//);
       var pdfToken = tokenMatch ? decodeURIComponent(tokenMatch[1]) : '';
+      var urlFileName = '';
+      try {
+        var lastSeg = fileParam.split('/').pop() || '';
+        urlFileName = decodeURIComponent(lastSeg);
+      } catch (e) {}
       var meta = { canOverwrite: false, fileName: '' };
       var dlBtn = document.getElementById('downloadButton');
       var secDlBtn = document.getElementById('secondaryDownload');
+      var isDirty = false;
+      function setDirty(v) {
+        isDirty = !!v;
+        if (dlBtn) dlBtn.classList.toggle('rcb-dirty', isDirty);
+      }
 
       function syncSaveTitles() {
         if (dlBtn) {
@@ -632,7 +647,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           if (uiMgr && typeof uiMgr.endCurrentEditing === 'function') {
             uiMgr.endCurrentEditing();
           }
-          var hasEdits = !!(doc.annotationStorage && (doc.annotationStorage.size > 0 || doc.annotationStorage.modified));
+          var hasEdits = !!(isDirty || (doc.annotationStorage && doc.annotationStorage.size > 0));
           var bytes = hasEdits ? await doc.saveDocument() : await doc.getData();
           var resp = await fetch('/save/' + encodeURIComponent(pdfToken) + '?mode=' + (mode === 'saveas' ? 'saveas' : 'overwrite'), {
             method: 'POST',
@@ -647,7 +662,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
             if (doc.annotationStorage && typeof doc.annotationStorage.resetModified === 'function') {
               doc.annotationStorage.resetModified();
             }
-            if (dlBtn) dlBtn.classList.remove('rcb-dirty');
+            setDirty(false);
             showToast('⟦저장됨⟧: ' + (meta.fileName || 'PDF'));
           } else if (res && res.status === 'error') {
             showToast('⟦저장 실패⟧: ' + (res.message || ''));
@@ -773,6 +788,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       }
 
       var autoSelectMode = false;
+      var autoSelectPending = false;
       var hasSelection = false;
       var editorSelSelector = '.inkEditor, .highlightEditor, .freeTextEditor, .stampEditor, .signatureEditor';
       var savedAnnSelector =
@@ -797,8 +813,9 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       }
 
       function exitAutoSelect() {
-        if (!autoSelectMode) return;
+        if (!autoSelectMode && !autoSelectPending) return;
         autoSelectMode = false;
+        autoSelectPending = false;
         hasSelection = false;
         var A = window.PDFViewerApplication;
         if (A && A.eventBus) {
@@ -982,7 +999,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       var statesHooked = false;
       var posRestored = false;
       var posKey = 'rcb.pdf.positions';
-      function docPosId() { return meta.fileName || fileParam || location.pathname; }
+      function docPosId() { return meta.fileName || urlFileName || location.pathname; }
       function updateProgress(page, total) {
         if (!total || total <= 0) return;
         var pct = Math.max(0, Math.min(100, (page / total) * 100));
@@ -1001,23 +1018,37 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           localStorage.setItem(posKey, JSON.stringify(map));
         } catch (e) {}
       }
-      function syncDirtyBadge() {
+      function hookStorageDirty() {
         var A = window.PDFViewerApplication;
-        var doc = A && A.pdfDocument;
-        var dirty = !!(doc && doc.annotationStorage && doc.annotationStorage.size > 0);
-        if (dlBtn) dlBtn.classList.toggle('rcb-dirty', dirty);
+        var st = A && A.pdfDocument && A.pdfDocument.annotationStorage;
+        if (!st || st.__rcbHooked) return;
+        st.__rcbHooked = true;
+        var origSet = st.onSetModified;
+        st.onSetModified = function () {
+          setDirty(true);
+          if (typeof origSet === 'function') return origSet.apply(this, arguments);
+        };
+        var origReset = st.onResetModified;
+        st.onResetModified = function () {
+          setDirty(false);
+          if (typeof origReset === 'function') return origReset.apply(this, arguments);
+        };
       }
       function hookEditorStates() {
         if (statesHooked) return;
         var A = window.PDFViewerApplication;
         if (!A || !A.eventBus) return;
         statesHooked = true;
-        A.downloadOrSave = function () { return savePdf('overwrite'); };
+        var rcbOverwrite = function () { return savePdf('overwrite'); };
+        A.downloadOrSave = rcbOverwrite;
+        A.save = rcbOverwrite;
+        A.download = rcbOverwrite;
+        hookStorageDirty();
         A.eventBus.on('annotationeditorstateschanged', function () {
-          syncDirtyBadge();
+          hookStorageDirty();
           var uiMgr = getUiManager();
           var nextSel = !!(uiMgr && uiMgr.hasSelection);
-          if (autoSelectMode && !nextSel) {
+          if (autoSelectMode && !autoSelectPending && !nextSel) {
             exitAutoSelect();
             return;
           }
@@ -1033,6 +1064,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           savePagePos(p);
         });
         A.eventBus.on('pagesloaded', function (ev) {
+          hookStorageDirty();
           var n = (ev && ev.pagesCount) || A.pagesCount || 1;
           var cur = (A.pdfViewer && A.pdfViewer.currentPageNumber) || 1;
           updateProgress(cur, n);
@@ -1052,6 +1084,10 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         A.eventBus.on('spreadmodechanged', function (ev) {
           var sb = document.getElementById('rcb-pdf-spread-btn');
           if (sb && ev) sb.classList.toggle('toggled', ev.mode !== 0);
+        });
+        A.eventBus.on('scalechanging', function (ev) {
+          var fb = document.getElementById('rcb-pdf-fit-btn');
+          if (fb && ev) fb.classList.toggle('toggled', ev.presetValue === 'page-fit');
         });
       }
       var hookWait = 0;
@@ -1097,6 +1133,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           e.preventDefault();
           e.stopPropagation();
           autoSelectMode = true;
+          autoSelectPending = true;
           A.eventBus.dispatch('switchannotationeditormode', { source: A, mode: 9 });
           var tries = 0;
           function selectWhenReady() {
@@ -1113,6 +1150,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
               }
               if (found) {
                 uiMgr.setSelected(found);
+                autoSelectPending = false;
                 hasSelection = true;
                 hideAllBars();
                 renderPill();
@@ -1141,13 +1179,19 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           return;
         }
         if (editing || e.ctrlKey || e.metaKey || e.altKey) return;
-        if (e.key === 'h' || e.key === 'H') { e.preventDefault(); autoSelectMode = false; hlBtn.click(); }
-        else if (e.key === 'd' || e.key === 'D' || e.key === 'p' || e.key === 'P') { e.preventDefault(); autoSelectMode = false; inkBtn.click(); }
+        if (document.querySelector('dialog[open]')) return;
+        if ((e.key === 'h' || e.key === 'H') && !e.shiftKey) { e.preventDefault(); autoSelectMode = false; autoSelectPending = false; hlBtn.click(); }
+        else if ((e.key === 'd' || e.key === 'D' || e.key === 'p' || e.key === 'P') && !e.shiftKey) { e.preventDefault(); autoSelectMode = false; autoSelectPending = false; inkBtn.click(); }
         else if (e.key === 'T' && e.shiftKey) { e.preventDefault(); cycleTheme(); }
-        else if (e.key === 't' || e.key === 'T') { e.preventDefault(); autoSelectMode = false; txtBtn.click(); }
-        else if (e.key === 'w' || e.key === 'W') { e.preventDefault(); toggleFit(); }
-        else if (e.key === 'v' || e.key === 'V') { e.preventDefault(); toggleSpread(); }
-        else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); rotateCw(); }
+        else if ((e.key === 't' || e.key === 'T') && !e.shiftKey) { e.preventDefault(); autoSelectMode = false; autoSelectPending = false; txtBtn.click(); }
+        else if ((e.key === 'w' || e.key === 'W') && !e.shiftKey) { e.preventDefault(); toggleFit(); }
+        else if ((e.key === 'v' || e.key === 'V') && !e.shiftKey) { e.preventDefault(); toggleSpread(); }
+        else if ((e.key === 'r' || e.key === 'R') && e.shiftKey) {
+          e.preventDefault();
+          var A_rot = window.PDFViewerApplication;
+          if (A_rot && A_rot.eventBus) A_rot.eventBus.dispatch('rotateccw');
+        }
+        else if ((e.key === 'r' || e.key === 'R') && !e.shiftKey) { e.preventDefault(); rotateCw(); }
         else if (/^[1-5]$/.test(e.key) && hlBtn.classList.contains('toggled') && picker) {
           var sw = picker.querySelectorAll('button')[Number(e.key) - 1];
           if (sw) { e.preventDefault(); sw.click(); requestAnimationFrame(function () { hideBar(tools[0]); renderPill(); }); }
@@ -1232,6 +1276,11 @@ mod tests {
         assert!(INIT_SCRIPT.contains("/rcb.css"));
         assert!(INIT_SCRIPT.contains("A.downloadOrSave"));
         assert!(INIT_SCRIPT.contains("stopImmediatePropagation"));
+        assert!(INIT_SCRIPT.contains("autoSelectPending"));
+        assert!(INIT_SCRIPT.contains("A.save ="));
+        assert!(INIT_SCRIPT.contains("scalechanging"));
+        assert!(INIT_SCRIPT.contains("rotateccw"));
+        assert!(INIT_SCRIPT.contains("onSetModified"));
         assert!(!INIT_SCRIPT.contains("createElement('style')"));
         assert!(CUSTOM_CSS.contains("rcb-svg-btn::before"));
         assert!(CUSTOM_CSS.contains("rcb-pdf-progress"));
@@ -1309,6 +1358,15 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.4\nfirst");
         write_pdf_file(&target, b"%PDF-1.4\nsecond").unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.4\nsecond");
+
+        assert!(has_pdf_header(b"%PDF-1.7\n"));
+        let mut with_prefix = vec![b' '; 128];
+        with_prefix.extend_from_slice(b"%PDF-1.5\n");
+        assert!(has_pdf_header(&with_prefix));
+        assert!(!has_pdf_header(b"not a pdf"));
+        let mut too_far = vec![b' '; 1024];
+        too_far.extend_from_slice(b"%PDF-1.5\n");
+        assert!(!has_pdf_header(&too_far));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
