@@ -1,7 +1,16 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.31)
+## 이번 버전 (v0.5.32)
+
+- **JS 모드 탭 세션 유지 개수 제한 해제**: 백그라운드에 일시정지 상태로 유지되는 JS 모드 탭의 최대 5개 제한을 없애, 많은 탭을 오가도 다시 로드되거나 세션이 끊기지 않음 (닫은 탭 메모리 정리도 함께 보강)
+  *Unlimited background JS tabs: removed the 5-tab cap on suspended JS-mode WebViews so switching back never reloads or drops your session.*
+- **PDF 필기 언제든 선택·삭제 및 덮어쓰기/다른 이름으로 저장**: 읽기 모드에서도 필기(형광펜·그리기·텍스트 등)를 클릭해 바로 선택·삭제할 수 있고, 로컬 PDF는 `Ctrl+S`(또는 저장 버튼)로 기존 파일에 바로 덮어쓰며 `Ctrl+Shift+S`(또는 별도 저장 버튼)로 다른 이름으로 저장 가능
+  *PDF annotator upgrades: click any annotation in reading mode to select and delete it anytime; `Ctrl+S` overwrites local PDFs in place and `Ctrl+Shift+S` saves as a new file.*
+- **PDF 리더 UI·기능 강화**: Fluent 스타일 툴바·페이지 카드, 상단 읽기 진행률 바, 폭/페이지 맞춤 전환(`W`), 두 페이지 보기(`V`), 시계 방향 회전(`R`), 기본/세피아/다크 리딩 테마(`Shift+T`), 문서별 마지막 읽던 페이지 자동 복원 추가
+  *Enhanced PDF reader: Fluent toolbar & page shadows, reading progress bar, fit-width/page (`W`), two-page spread (`V`), rotate (`R`), Default/Sepia/Dark reading themes (`Shift+T`), and last-page resume.*
+
+### v0.5.31
 
 - **네이버페이 결제창 연동 수정**: 쇼핑몰에서 네이버페이 결제창을 띄울 때 결제 결과가 원래 페이지로 전달되지 않아 넘어가지 않던 문제 해결
   *Naver Pay checkout popups now keep their link to the shop page, so the payment result reaches it.*
