@@ -165,6 +165,10 @@ fn reply(status: u16, content_type: &str, cache_control: &str, body: Vec<u8>) ->
         .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[][..])))
 }
 
+fn has_pdf_header(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(1024)].windows(5).any(|w| w == b"%PDF-")
+}
+
 fn json_reply(status: u16, value: serde_json::Value) -> Response<Cow<'static, [u8]>> {
     reply(
         status,
@@ -297,7 +301,7 @@ pub fn handle(
             .query()
             .is_some_and(|q| q.split('&').any(|kv| kv == "mode=saveas"));
         let body = req.into_body();
-        if body.is_empty() || body.len() as u64 > MAX_PDF_BYTES || !body.starts_with(b"%PDF-") {
+        if body.is_empty() || body.len() as u64 > MAX_PDF_BYTES || !has_pdf_header(&body) {
             return responder.respond(json_reply(
                 400,
                 serde_json::json!({ "status": "error", "message": "invalid PDF payload" }),
@@ -486,12 +490,46 @@ const CUSTOM_CSS: &str = r#"#rcb-pdf-pill{position:fixed;bottom:16px;left:50%;tr
 #viewer .page{box-shadow:0 4px 16px rgba(0,0,0,0.45) !important;}
 }
 #rcb-pdf-progress{position:fixed;top:var(--toolbar-height);left:0;height:2.5px;width:0;z-index:9998;background:#2563eb;pointer-events:none;transition:width .15s ease;}
+body:has(#viewerContainer.pdfPresentationMode) #rcb-pdf-progress,:fullscreen #rcb-pdf-progress{display:none !important;}
 #downloadButton{position:relative;}
 #downloadButton.rcb-dirty::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:999px;background:#2563eb;box-shadow:0 0 0 1.5px #fff;}
 html[data-rcb-pdf-theme="sepia"] #viewerContainer{background:#e8dfd0 !important;}
 html[data-rcb-pdf-theme="sepia"] .page .canvasWrapper{filter:sepia(0.24) brightness(0.97) contrast(0.98);}
+html[data-rcb-pdf-theme="sage"] #viewerContainer{background:#dce8de !important;}
+html[data-rcb-pdf-theme="sage"] .page .canvasWrapper{filter:sepia(0.18) hue-rotate(68deg) saturate(0.85) brightness(0.97);}
 html[data-rcb-pdf-theme="dark"] #viewerContainer{background:#14161b !important;}
 html[data-rcb-pdf-theme="dark"] .page .canvasWrapper{filter:invert(0.88) hue-rotate(180deg) contrast(0.95);}
+.toolbarButton.rcb-svg-btn.bmarked svg path{fill:currentColor;}
+#rcb-pdf-bmarks-btn[data-count]::after{content:attr(data-count);position:absolute;top:2px;right:2px;min-width:13px;height:13px;padding:0 3px;border-radius:999px;background:#2563eb;color:#fff;font:700 9px/13px system-ui,-apple-system,sans-serif;text-align:center;}
+#rcb-pdf-bm-ticks{position:fixed;top:var(--toolbar-height);left:0;right:0;height:4px;pointer-events:none;z-index:9999;}
+.rcb-bm-tick{position:absolute;top:-1px;width:4px;height:5px;border-radius:2px;background:#f59e0b;transform:translateX(-50%);}
+#rcb-pdf-bmarks-panel{position:fixed;top:calc(var(--toolbar-height) + 6px);left:50%;transform:translateX(-50%);width:290px;max-height:360px;overflow-y:auto;z-index:10001;border-radius:10px;padding:8px;display:none;background:rgba(255,255,255,0.94);backdrop-filter:blur(14px);color:#14161a;border:1px solid rgba(0,0,0,0.12);box-shadow:0 12px 32px rgba(0,0,0,0.18);font:500 12px/1.35 system-ui,-apple-system,sans-serif;}
+#rcb-pdf-bmarks-panel.open{display:block;}
+.rcb-bm-hdr{font:700 11px/1.2 system-ui,-apple-system,sans-serif;opacity:.7;padding:2px 6px 6px;border-bottom:1px solid rgba(128,128,128,0.2);margin-bottom:4px;}
+.rcb-bm-row{display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:6px;cursor:pointer;}
+.rcb-bm-row:hover{background:rgba(37,99,235,0.1);}
+.rcb-bm-pg{font:700 11px/1 system-ui,-apple-system,sans-serif;padding:3px 6px;border-radius:5px;background:rgba(37,99,235,0.12);color:#2563eb;flex-shrink:0;}
+.rcb-bm-note{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85;}
+.rcb-bm-act{border:none;background:transparent;color:inherit;opacity:.6;cursor:pointer;padding:2px 4px;border-radius:4px;font:inherit;}
+.rcb-bm-act:hover{opacity:1;background:rgba(128,128,128,0.18);}
+.rcb-bm-input{flex:1;min-width:0;border:1px solid #2563eb;border-radius:5px;padding:2px 6px;font:inherit;background:transparent;color:inherit;outline:none;}
+.rcb-bm-empty{padding:14px 8px;text-align:center;opacity:.65;font-size:11px;}
+#rcb-pdf-hud{position:fixed;right:16px;bottom:14px;z-index:9990;padding:5px 10px;border-radius:999px;font:600 11px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;background:rgba(255,255,255,0.82);backdrop-filter:blur(10px);color:#374151;border:1px solid rgba(0,0,0,0.08);box-shadow:0 4px 14px rgba(0,0,0,0.1);cursor:pointer;user-select:none;opacity:.78;transition:opacity .15s ease;}
+#rcb-pdf-hud:hover{opacity:1;}
+html.rcb-focus-mode #toolbarContainer{transform:translateY(-100%);opacity:0;pointer-events:none;transition:transform .18s ease,opacity .18s ease;}
+html.rcb-focus-mode.rcb-focus-peek #toolbarContainer{transform:translateY(0);opacity:1;pointer-events:auto;}
+html.rcb-focus-mode #viewerContainer{top:0 !important;}
+html.rcb-focus-mode #rcb-pdf-progress,html.rcb-focus-mode #rcb-pdf-bm-ticks{top:0;}
+body:has(#viewerContainer.pdfPresentationMode) #rcb-pdf-bm-ticks,body:has(#viewerContainer.pdfPresentationMode) #rcb-pdf-hud,:fullscreen #rcb-pdf-bm-ticks,:fullscreen #rcb-pdf-hud{display:none !important;}
+html.rcb-eraser-mode #viewerContainer,html.rcb-eraser-mode #viewerContainer *{cursor:crosshair !important;}
+#rcb-pdf-laser{position:fixed;inset:0;pointer-events:none;z-index:10002;display:none;}
+html.rcb-laser-mode #rcb-pdf-laser{display:block;}
+html.rcb-laser-mode #viewerContainer{cursor:none !important;}
+@media(prefers-color-scheme:dark){
+#rcb-pdf-bmarks-panel{background:rgba(28,30,36,0.95);color:#f1f2f5;border-color:rgba(255,255,255,0.16);box-shadow:0 12px 32px rgba(0,0,0,0.5);}
+.rcb-bm-pg{background:rgba(59,130,246,0.2);color:#60a5fa;}
+#rcb-pdf-hud{background:rgba(28,30,36,0.84);color:#d1d5db;border-color:rgba(255,255,255,0.12);}
+}
 "#;
 
 /// Runs in every WebView page; only acts on the annotator origin. Turns PDF JavaScript off
@@ -521,8 +559,12 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       var inkBar = document.getElementById('editorInkParamsToolbar');
       var txtBar = document.getElementById('editorFreeTextParamsToolbar');
       var picker = document.getElementById('editorHighlightColorPicker');
+      var hlShowAll = document.getElementById('editorHighlightShowAll');
       var inkColor = document.getElementById('editorInkColor');
       var inkThick = document.getElementById('editorInkThickness');
+      var inkOpacity = document.getElementById('editorInkOpacity');
+      var txtColor = document.getElementById('editorFreeTextColor');
+      var txtSize = document.getElementById('editorFreeTextFontSize');
       var viewerContainer = document.getElementById('viewerContainer');
       if (!hlBtn || !inkBtn || !txtBtn) return;
 
@@ -560,6 +602,22 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       progressBar.id = 'rcb-pdf-progress';
       document.body.appendChild(progressBar);
 
+      var bmTicks = document.createElement('div');
+      bmTicks.id = 'rcb-pdf-bm-ticks';
+      document.body.appendChild(bmTicks);
+
+      var bmPanel = document.createElement('div');
+      bmPanel.id = 'rcb-pdf-bmarks-panel';
+      document.body.appendChild(bmPanel);
+
+      var hud = document.createElement('div');
+      hud.id = 'rcb-pdf-hud';
+      document.body.appendChild(hud);
+
+      var laserCanvas = document.createElement('canvas');
+      laserCanvas.id = 'rcb-pdf-laser';
+      document.body.appendChild(laserCanvas);
+
       var toast = document.createElement('div');
       toast.id = 'rcb-pdf-toast';
       document.body.appendChild(toast);
@@ -574,9 +632,19 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       var fileParam = new URLSearchParams(location.search).get('file') || '';
       var tokenMatch = fileParam.match(/^\/pdf\/([^\/]+)\//);
       var pdfToken = tokenMatch ? decodeURIComponent(tokenMatch[1]) : '';
+      var urlFileName = '';
+      try {
+        var lastSeg = fileParam.split('/').pop() || '';
+        urlFileName = decodeURIComponent(lastSeg);
+      } catch (e) {}
       var meta = { canOverwrite: false, fileName: '' };
       var dlBtn = document.getElementById('downloadButton');
       var secDlBtn = document.getElementById('secondaryDownload');
+      var isDirty = false;
+      function setDirty(v) {
+        isDirty = !!v;
+        if (dlBtn) dlBtn.classList.toggle('rcb-dirty', isDirty);
+      }
 
       function syncSaveTitles() {
         if (dlBtn) {
@@ -632,7 +700,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           if (uiMgr && typeof uiMgr.endCurrentEditing === 'function') {
             uiMgr.endCurrentEditing();
           }
-          var hasEdits = !!(doc.annotationStorage && (doc.annotationStorage.size > 0 || doc.annotationStorage.modified));
+          var hasEdits = !!(isDirty || (doc.annotationStorage && doc.annotationStorage.size > 0));
           var bytes = hasEdits ? await doc.saveDocument() : await doc.getData();
           var resp = await fetch('/save/' + encodeURIComponent(pdfToken) + '?mode=' + (mode === 'saveas' ? 'saveas' : 'overwrite'), {
             method: 'POST',
@@ -647,7 +715,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
             if (doc.annotationStorage && typeof doc.annotationStorage.resetModified === 'function') {
               doc.annotationStorage.resetModified();
             }
-            if (dlBtn) dlBtn.classList.remove('rcb-dirty');
+            setDirty(false);
             showToast('⟦저장됨⟧: ' + (meta.fileName || 'PDF'));
           } else if (res && res.status === 'error') {
             showToast('⟦저장 실패⟧: ' + (res.message || ''));
@@ -661,7 +729,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
 
       var scaleSelectContainer = document.getElementById('scaleSelectContainer');
       var themeKey = 'rcb.pdf.theme';
-      var themes = ['', 'sepia', 'dark'];
+      var themes = ['', 'sepia', 'sage', 'dark'];
       var currentTheme = '';
       try {
         var savedTheme = localStorage.getItem(themeKey) || '';
@@ -710,9 +778,256 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         var idx = themes.indexOf(currentTheme);
         var next = themes[(idx + 1) % themes.length];
         applyTheme(next);
-        var label = next === 'sepia' ? '⟦세피아 테마⟧' : (next === 'dark' ? '⟦다크 리딩 테마⟧' : '⟦기본 테마⟧');
+        var label = next === 'sepia'
+          ? '⟦세피아 테마⟧'
+          : (next === 'sage' ? '⟦연녹색 테마⟧' : (next === 'dark' ? '⟦다크 리딩 테마⟧' : '⟦기본 테마⟧'));
         showToast(label);
       }
+
+      var bmKey = 'rcb.pdf.bookmarks';
+      function loadBookmarks() {
+        try {
+          var all = JSON.parse(localStorage.getItem(bmKey) || '{}');
+          var arr = all[docPosId()];
+          return Array.isArray(arr) ? arr : [];
+        } catch (e) { return []; }
+      }
+      function saveBookmarks(list) {
+        try {
+          var all = JSON.parse(localStorage.getItem(bmKey) || '{}');
+          all[docPosId()] = list;
+          var keys = Object.keys(all);
+          if (keys.length > 100) {
+            keys.slice(0, keys.length - 100).forEach(function (k) { delete all[k]; });
+          }
+          localStorage.setItem(bmKey, JSON.stringify(all));
+        } catch (e) {}
+      }
+      function isBookmarked(page) {
+        return loadBookmarks().some(function (b) { return b.page === page; });
+      }
+      function jumpToPage(p) {
+        var A = window.PDFViewerApplication;
+        var pv = A && A.pdfViewer;
+        if (!pv) return;
+        var cur = pv.currentPageNumber || 1;
+        if (cur !== p) {
+          jumpBack.push(cur);
+          if (jumpBack.length > 30) jumpBack.shift();
+          jumpFwd = [];
+        }
+        navigatingJump = true;
+        pv.currentPageNumber = p;
+        lastPage = p;
+        setTimeout(function () { navigatingJump = false; }, 120);
+      }
+      function toggleBookmark(page) {
+        var A = window.PDFViewerApplication;
+        var p = page || (A && A.pdfViewer && A.pdfViewer.currentPageNumber) || 1;
+        var list = loadBookmarks();
+        var idx = list.findIndex(function (b) { return b.page === p; });
+        if (idx >= 0) {
+          list.splice(idx, 1);
+          showToast('⟦책갈피 해제⟧ (p.' + p + ')');
+        } else {
+          list.push({ page: p, note: '', ts: Date.now() });
+          list.sort(function (a, b) { return a.page - b.page; });
+          showToast('⟦책갈피 추가⟧ (p.' + p + ')');
+        }
+        saveBookmarks(list);
+        syncBookmarkUi();
+        if (bmPanel.classList.contains('open')) renderBookmarkPanel();
+      }
+      function removeBookmark(page) {
+        var list = loadBookmarks().filter(function (b) { return b.page !== page; });
+        saveBookmarks(list);
+        syncBookmarkUi();
+        if (bmPanel.classList.contains('open')) renderBookmarkPanel();
+      }
+      function setBookmarkNote(page, note) {
+        var list = loadBookmarks();
+        var item = list.find(function (b) { return b.page === page; });
+        if (item) {
+          item.note = String(note || '').trim();
+          saveBookmarks(list);
+          if (bmPanel.classList.contains('open')) renderBookmarkPanel();
+        }
+      }
+      function syncBookmarkUi() {
+        var A = window.PDFViewerApplication;
+        var cur = (A && A.pdfViewer && A.pdfViewer.currentPageNumber) || 1;
+        var total = (A && A.pagesCount) || (A && A.pdfViewer && A.pdfViewer.pagesCount) || 1;
+        var list = loadBookmarks();
+        var bb = document.getElementById('rcb-pdf-bmark-btn');
+        if (bb) bb.classList.toggle('bmarked', list.some(function (b) { return b.page === cur; }));
+        var bsb = document.getElementById('rcb-pdf-bmarks-btn');
+        if (bsb) {
+          if (list.length > 0) bsb.setAttribute('data-count', String(list.length));
+          else bsb.removeAttribute('data-count');
+        }
+        bmTicks.textContent = '';
+        if (total > 0) {
+          list.forEach(function (b) {
+            var tick = document.createElement('div');
+            tick.className = 'rcb-bm-tick';
+            var pct = Math.max(0.5, Math.min(99.5, (b.page / total) * 100));
+            tick.style.left = pct.toFixed(2) + '%';
+            bmTicks.appendChild(tick);
+          });
+        }
+        updateHud(cur, total, list);
+      }
+      function renderBookmarkPanel() {
+        var list = loadBookmarks();
+        bmPanel.textContent = '';
+        var hdr = document.createElement('div');
+        hdr.className = 'rcb-bm-hdr';
+        hdr.textContent = '⟦책갈피⟧ (' + list.length + ')';
+        bmPanel.appendChild(hdr);
+        if (!list.length) {
+          var emp = document.createElement('div');
+          emp.className = 'rcb-bm-empty';
+          emp.textContent = '⟦책갈피 없음 (B 키로 추가)⟧';
+          bmPanel.appendChild(emp);
+          return;
+        }
+        list.forEach(function (item) {
+          var row = document.createElement('div');
+          row.className = 'rcb-bm-row';
+          var pg = document.createElement('span');
+          pg.className = 'rcb-bm-pg';
+          pg.textContent = 'p.' + item.page;
+          row.appendChild(pg);
+          var note = document.createElement('span');
+          note.className = 'rcb-bm-note';
+          note.textContent = item.note || ('p.' + item.page);
+          row.appendChild(note);
+          var edit = document.createElement('button');
+          edit.type = 'button';
+          edit.className = 'rcb-bm-act';
+          edit.textContent = '✎';
+          edit.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var inp = document.createElement('input');
+            inp.type = 'text';
+            inp.className = 'rcb-bm-input';
+            inp.value = item.note || '';
+            inp.placeholder = '⟦메모 입력⟧';
+            note.replaceWith(inp);
+            inp.focus();
+            inp.select();
+            var done = false;
+            function commit(save) {
+              if (done) return;
+              done = true;
+              if (save) setBookmarkNote(item.page, inp.value);
+              else renderBookmarkPanel();
+            }
+            inp.addEventListener('keydown', function (ev) {
+              if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); commit(true); }
+              else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); commit(false); }
+            });
+            inp.addEventListener('blur', function () { commit(true); });
+          });
+          row.appendChild(edit);
+          var del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'rcb-bm-act';
+          del.textContent = '✕';
+          del.addEventListener('click', function (e) {
+            e.stopPropagation();
+            removeBookmark(item.page);
+          });
+          row.appendChild(del);
+          row.addEventListener('click', function () {
+            jumpToPage(item.page);
+            toggleBookmarkPanel(false);
+          });
+          bmPanel.appendChild(row);
+        });
+      }
+      function toggleBookmarkPanel(force) {
+        var open = typeof force === 'boolean' ? force : !bmPanel.classList.contains('open');
+        if (open) {
+          renderBookmarkPanel();
+          bmPanel.classList.add('open');
+        } else {
+          bmPanel.classList.remove('open');
+        }
+        var bsb = document.getElementById('rcb-pdf-bmarks-btn');
+        if (bsb) bsb.classList.toggle('toggled', open);
+      }
+
+      var focusMode = false;
+      function toggleFocusMode(force) {
+        focusMode = typeof force === 'boolean' ? force : !focusMode;
+        document.documentElement.classList.toggle('rcb-focus-mode', focusMode);
+        if (!focusMode) document.documentElement.classList.remove('rcb-focus-peek');
+        var fb = document.getElementById('rcb-pdf-focus-btn');
+        if (fb) fb.classList.toggle('toggled', focusMode);
+        showToast(focusMode ? '⟦집중 읽기 모드⟧' : '⟦일반 모드⟧');
+      }
+      window.addEventListener('mousemove', function (e) {
+        if (!focusMode) return;
+        if (e.clientY <= 24) document.documentElement.classList.add('rcb-focus-peek');
+        else if (e.clientY > 64 && !bmPanel.classList.contains('open')) {
+          document.documentElement.classList.remove('rcb-focus-peek');
+        }
+      });
+
+      function updateHud(page, total, list) {
+        var p = page || 1;
+        var n = total || 1;
+        var pct = Math.max(0, Math.min(100, Math.round((p / n) * 100)));
+        var rem = Math.max(0, n - p);
+        var bm = (list || loadBookmarks()).some(function (b) { return b.page === p; });
+        hud.textContent = (bm ? '🔖 ' : '') + p + ' / ' + n + '⟦쪽⟧ · ' + pct + '% · ' + rem + '⟦남음⟧';
+      }
+      hud.addEventListener('click', function () {
+        if (focusMode) document.documentElement.classList.add('rcb-focus-peek');
+        var pn = document.getElementById('pageNumber');
+        if (pn) { pn.focus(); pn.select(); }
+      });
+
+      var jumpBack = [];
+      var jumpFwd = [];
+      var lastPage = 1;
+      var navigatingJump = false;
+      function jumpPrev() {
+        if (!jumpBack.length) return;
+        var A = window.PDFViewerApplication;
+        var pv = A && A.pdfViewer;
+        if (!pv) return;
+        var cur = pv.currentPageNumber || 1;
+        var prev = jumpBack.pop();
+        jumpFwd.push(cur);
+        navigatingJump = true;
+        pv.currentPageNumber = prev;
+        lastPage = prev;
+        setTimeout(function () { navigatingJump = false; }, 120);
+        showToast('⟦이전 위치로 이동⟧ (p.' + prev + ')');
+      }
+      function jumpNext() {
+        if (!jumpFwd.length) return;
+        var A = window.PDFViewerApplication;
+        var pv = A && A.pdfViewer;
+        if (!pv) return;
+        var cur = pv.currentPageNumber || 1;
+        var next = jumpFwd.pop();
+        jumpBack.push(cur);
+        navigatingJump = true;
+        pv.currentPageNumber = next;
+        lastPage = next;
+        setTimeout(function () { navigatingJump = false; }, 120);
+        showToast('⟦다음 위치로 이동⟧ (p.' + next + ')');
+      }
+
+      document.addEventListener('pointerdown', function (e) {
+        if (!bmPanel.classList.contains('open')) return;
+        var tgt = e.target;
+        if (tgt && tgt.closest && tgt.closest('#rcb-pdf-bmarks-panel,#rcb-pdf-bmarks-btn')) return;
+        toggleBookmarkPanel(false);
+      }, true);
 
       if (scaleSelectContainer && !document.getElementById('rcb-pdf-fit-btn')) {
         function makeReaderBtn(id, title, svg, onClick) {
@@ -749,7 +1064,42 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.8 10.2A5 5 0 0 1 5.8 3.2a5.2 5.2 0 1 0 7 7z"/></svg>',
           cycleTheme
         );
+        var bmarkBtn = makeReaderBtn(
+          'rcb-pdf-bmark-btn',
+          '⟦페이지 책갈피 (B)⟧',
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h8v11l-4-2.8-4 2.8z"/></svg>',
+          function () { toggleBookmark(); }
+        );
+        var bmarksBtn = makeReaderBtn(
+          'rcb-pdf-bmarks-btn',
+          '⟦책갈피 목록 (Shift+B)⟧',
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h10M3 8h7M3 12h5"/></svg>',
+          function () { toggleBookmarkPanel(); }
+        );
+        var focusBtn = makeReaderBtn(
+          'rcb-pdf-focus-btn',
+          '⟦집중 읽기 모드 (F)⟧',
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>',
+          function () { toggleFocusMode(); }
+        );
+        var eraserBtn = makeReaderBtn(
+          'rcb-pdf-eraser-btn',
+          '⟦지우개 (E)⟧',
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 13.5h6.5M3.2 9.8l5.3-5.3a1.4 1.4 0 0 1 2 0l2.5 2.5a1.4 1.4 0 0 1 0 2l-4.5 4.5H5.2L3.2 11.5a1.2 1.2 0 0 1 0-1.7z"/></svg>',
+          function () { toggleEraser(); }
+        );
+        var laserBtn = makeReaderBtn(
+          'rcb-pdf-laser-btn',
+          '⟦레이저 포인터 (L)⟧',
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="5" r="2.2"/><path d="M2.5 13.5l6.5-6.5M11 1.5v1M14.5 5h-1M13.5 2.5l-.7.7"/></svg>',
+          function () { toggleLaser(); }
+        );
         themeBtn.classList.toggle('toggled', !!currentTheme);
+        scaleSelectContainer.insertAdjacentElement('afterend', laserBtn);
+        scaleSelectContainer.insertAdjacentElement('afterend', eraserBtn);
+        scaleSelectContainer.insertAdjacentElement('afterend', focusBtn);
+        scaleSelectContainer.insertAdjacentElement('afterend', bmarksBtn);
+        scaleSelectContainer.insertAdjacentElement('afterend', bmarkBtn);
         scaleSelectContainer.insertAdjacentElement('afterend', themeBtn);
         scaleSelectContainer.insertAdjacentElement('afterend', rotBtn);
         scaleSelectContainer.insertAdjacentElement('afterend', spreadBtn);
@@ -773,7 +1123,114 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       }
 
       var autoSelectMode = false;
+      var autoSelectPending = false;
       var hasSelection = false;
+      var eraserMode = false;
+      var erasingDrag = false;
+      var laserMode = false;
+      var laserPoints = [];
+      var laserCursor = null;
+      var laserRaf = 0;
+
+      function toggleEraser(force) {
+        var next = typeof force === 'boolean' ? force : !eraserMode;
+        if (next === eraserMode) return;
+        eraserMode = next;
+        erasingDrag = false;
+        document.documentElement.classList.toggle('rcb-eraser-mode', eraserMode);
+        var eb = document.getElementById('rcb-pdf-eraser-btn');
+        if (eb) eb.classList.toggle('toggled', eraserMode);
+        var A = window.PDFViewerApplication;
+        if (eraserMode) {
+          if (laserMode) toggleLaser(false);
+          autoSelectMode = false;
+          autoSelectPending = false;
+          if (A && A.eventBus) A.eventBus.dispatch('switchannotationeditormode', { source: A, mode: 9 });
+          hideAllBars();
+        } else {
+          if (A && A.eventBus) A.eventBus.dispatch('switchannotationeditormode', { source: A, mode: 0 });
+        }
+        renderPill();
+      }
+
+      function eraseAt(x, y) {
+        var hit = hitAnnotationAt(x, y);
+        if (!hit) return;
+        var uiMgr = getUiManager();
+        if (!uiMgr) return;
+        var eds = uiMgr.getEditors(hit.pageIndex);
+        for (var ed of eds) {
+          if ((hit.editorId && ed.id === hit.editorId) || (hit.annId && ed.annotationElementId === hit.annId)) {
+            uiMgr.setSelected(ed);
+            uiMgr.delete();
+            return;
+          }
+        }
+      }
+
+      function drawLaser() {
+        if (!laserMode) { laserRaf = 0; return; }
+        var dpr = window.devicePixelRatio || 1;
+        var w = window.innerWidth;
+        var h = window.innerHeight;
+        if (laserCanvas.width !== Math.round(w * dpr) || laserCanvas.height !== Math.round(h * dpr)) {
+          laserCanvas.width = Math.round(w * dpr);
+          laserCanvas.height = Math.round(h * dpr);
+        }
+        var ctx = laserCanvas.getContext('2d');
+        if (ctx) {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.clearRect(0, 0, w, h);
+          var now = performance.now();
+          laserPoints = laserPoints.filter(function (pt) { return now - pt.t < 650; });
+          for (var i = 1; i < laserPoints.length; i++) {
+            var p0 = laserPoints[i - 1];
+            var p1 = laserPoints[i];
+            var age = (now - p1.t) / 650;
+            var alpha = Math.max(0, 1 - age);
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.strokeStyle = 'rgba(239,68,68,' + (alpha * (p1.down ? 0.85 : 0.45)).toFixed(3) + ')';
+            ctx.lineWidth = (p1.down ? 5 : 3) * alpha;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+          }
+          if (laserCursor) {
+            ctx.beginPath();
+            ctx.arc(laserCursor.x, laserCursor.y, 10, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(239,68,68,0.22)';
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(laserCursor.x, laserCursor.y, 4.5, 0, Math.PI * 2);
+            ctx.fillStyle = '#ef4444';
+            ctx.fill();
+          }
+        }
+        laserRaf = requestAnimationFrame(drawLaser);
+      }
+
+      function toggleLaser(force) {
+        var next = typeof force === 'boolean' ? force : !laserMode;
+        if (next === laserMode) return;
+        laserMode = next;
+        laserPoints = [];
+        document.documentElement.classList.toggle('rcb-laser-mode', laserMode);
+        var lb = document.getElementById('rcb-pdf-laser-btn');
+        if (lb) lb.classList.toggle('toggled', laserMode);
+        if (laserMode) {
+          if (eraserMode) toggleEraser(false);
+          showToast('⟦레이저 포인터⟧');
+          if (!laserRaf) laserRaf = requestAnimationFrame(drawLaser);
+        }
+      }
+
+      window.addEventListener('pointermove', function (e) {
+        if (!laserMode) return;
+        laserCursor = { x: e.clientX, y: e.clientY };
+        laserPoints.push({ x: e.clientX, y: e.clientY, t: performance.now(), down: (e.buttons & 1) !== 0 });
+      });
+      window.addEventListener('pointerup', function () { erasingDrag = false; });
       var editorSelSelector = '.inkEditor, .highlightEditor, .freeTextEditor, .stampEditor, .signatureEditor';
       var savedAnnSelector =
         '.annotationLayer section[data-annotation-id].inkAnnotation,' +
@@ -797,8 +1254,9 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       }
 
       function exitAutoSelect() {
-        if (!autoSelectMode) return;
+        if (!autoSelectMode && !autoSelectPending) return;
         autoSelectMode = false;
+        autoSelectPending = false;
         hasSelection = false;
         var A = window.PDFViewerApplication;
         if (A && A.eventBus) {
@@ -851,6 +1309,40 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       }
 
       function renderPill() {
+        if (eraserMode) {
+          pill.style.display = 'flex';
+          pill.textContent = '';
+
+          var erLbl = document.createElement('span');
+          erLbl.className = 'rcb-lbl';
+          erLbl.textContent = '⟦지우개 · 클릭/드래그로 삭제⟧';
+          pill.appendChild(erLbl);
+
+          var erUndo = document.createElement('button');
+          erUndo.type = 'button';
+          erUndo.className = 'rcb-btn';
+          erUndo.textContent = '↶';
+          erUndo.title = '⟦실행 취소 (Ctrl+Z)⟧';
+          erUndo.addEventListener('click', function () { var u = getUiManager(); if (u && u.undo) u.undo(); });
+          pill.appendChild(erUndo);
+
+          var erRedo = document.createElement('button');
+          erRedo.type = 'button';
+          erRedo.className = 'rcb-btn';
+          erRedo.textContent = '↷';
+          erRedo.title = '⟦다시 실행 (Ctrl+Y)⟧';
+          erRedo.addEventListener('click', function () { var u = getUiManager(); if (u && u.redo) u.redo(); });
+          pill.appendChild(erRedo);
+
+          var erDone = document.createElement('button');
+          erDone.type = 'button';
+          erDone.className = 'rcb-btn';
+          erDone.textContent = '✕';
+          erDone.title = '⟦도구 끄기 (Esc)⟧';
+          erDone.addEventListener('click', function () { toggleEraser(false); });
+          pill.appendChild(erDone);
+          return;
+        }
         if (autoSelectMode) {
           pill.style.display = 'flex';
           pill.textContent = '';
@@ -911,9 +1403,18 @@ pub const INIT_SCRIPT: &str = r#"(function () {
             });
             pill.appendChild(b);
           });
+          if (hlShowAll) {
+            var visBtn = document.createElement('button');
+            visBtn.type = 'button';
+            visBtn.className = 'rcb-btn' + (hlShowAll.checked ? ' on' : '');
+            visBtn.textContent = '👁';
+            visBtn.title = '⟦형광펜 표시/숨기기⟧';
+            visBtn.addEventListener('click', function () { hlShowAll.click(); renderPill(); });
+            pill.appendChild(visBtn);
+          }
         } else if (act.key === 'ink') {
           var curColor = (inkColor && inkColor.value || '').toLowerCase();
-          ['#111827', '#ef4444', '#2563eb', '#10b981', '#f59e0b'].forEach(function (hex) {
+          ['#111827', '#1e3a8a', '#ef4444', '#2563eb', '#10b981', '#f97316', '#8b5cf6', '#eab308'].forEach(function (hex) {
             var b = document.createElement('button');
             b.type = 'button';
             b.className = 'rcb-dot' + (curColor === hex ? ' on' : '');
@@ -925,7 +1426,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           sepInk.className = 'rcb-sep';
           pill.appendChild(sepInk);
           var curW = Number(inkThick && inkThick.value || 1);
-          [2, 5, 10].forEach(function (w) {
+          [1, 3, 6, 12].forEach(function (w) {
             var b = document.createElement('button');
             b.type = 'button';
             b.className = 'rcb-btn' + (Math.round(curW) === w ? ' on' : '');
@@ -934,11 +1435,72 @@ pub const INIT_SCRIPT: &str = r#"(function () {
             b.addEventListener('click', function () { setInputVal(inkThick, w); renderPill(); });
             pill.appendChild(b);
           });
+          if (inkOpacity) {
+            var sepOp = document.createElement('span');
+            sepOp.className = 'rcb-sep';
+            pill.appendChild(sepOp);
+            var curOp = Number(inkOpacity.value || 1);
+            var penBtn = document.createElement('button');
+            penBtn.type = 'button';
+            penBtn.className = 'rcb-btn' + (curOp > 0.7 ? ' on' : '');
+            penBtn.textContent = '100%';
+            penBtn.title = '⟦볼펜 (100%)⟧';
+            penBtn.addEventListener('click', function () { setInputVal(inkOpacity, 1); renderPill(); });
+            pill.appendChild(penBtn);
+            var mkBtn = document.createElement('button');
+            mkBtn.type = 'button';
+            mkBtn.className = 'rcb-btn' + (curOp <= 0.7 ? ' on' : '');
+            mkBtn.textContent = '40%';
+            mkBtn.title = '⟦마커 (40%)⟧';
+            mkBtn.addEventListener('click', function () { setInputVal(inkOpacity, 0.4); renderPill(); });
+            pill.appendChild(mkBtn);
+          }
+        } else if (act.key === 'txt') {
+          var curTxtC = (txtColor && txtColor.value || '').toLowerCase();
+          ['#111827', '#ef4444', '#2563eb', '#10b981', '#8b5cf6'].forEach(function (hex) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'rcb-dot' + (curTxtC === hex ? ' on' : '');
+            b.style.backgroundColor = hex;
+            b.addEventListener('click', function () { setInputVal(txtColor, hex); renderPill(); });
+            pill.appendChild(b);
+          });
+          if (txtSize) {
+            var sepTxt = document.createElement('span');
+            sepTxt.className = 'rcb-sep';
+            pill.appendChild(sepTxt);
+            var curSz = Math.round(Number(txtSize.value || 12));
+            [12, 16, 22, 30].forEach(function (sz) {
+              var b = document.createElement('button');
+              b.type = 'button';
+              b.className = 'rcb-btn' + (curSz === sz ? ' on' : '');
+              b.textContent = String(sz);
+              b.title = '⟦글자 크기⟧ ' + sz;
+              b.addEventListener('click', function () { setInputVal(txtSize, sz); renderPill(); });
+              pill.appendChild(b);
+            });
+          }
         }
 
         var sep = document.createElement('span');
         sep.className = 'rcb-sep';
         pill.appendChild(sep);
+
+        var undoBtn = document.createElement('button');
+        undoBtn.type = 'button';
+        undoBtn.className = 'rcb-btn';
+        undoBtn.textContent = '↶';
+        undoBtn.title = '⟦실행 취소 (Ctrl+Z)⟧';
+        undoBtn.addEventListener('click', function () { var u = getUiManager(); if (u && u.undo) u.undo(); });
+        pill.appendChild(undoBtn);
+
+        var redoBtn = document.createElement('button');
+        redoBtn.type = 'button';
+        redoBtn.className = 'rcb-btn';
+        redoBtn.textContent = '↷';
+        redoBtn.title = '⟦다시 실행 (Ctrl+Y)⟧';
+        redoBtn.addEventListener('click', function () { var u = getUiManager(); if (u && u.redo) u.redo(); });
+        pill.appendChild(redoBtn);
 
         if (hasSelection) {
           var toolDel = document.createElement('button');
@@ -982,7 +1544,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       var statesHooked = false;
       var posRestored = false;
       var posKey = 'rcb.pdf.positions';
-      function docPosId() { return meta.fileName || fileParam || location.pathname; }
+      function docPosId() { return meta.fileName || urlFileName || location.pathname; }
       function updateProgress(page, total) {
         if (!total || total <= 0) return;
         var pct = Math.max(0, Math.min(100, (page / total) * 100));
@@ -1001,23 +1563,37 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           localStorage.setItem(posKey, JSON.stringify(map));
         } catch (e) {}
       }
-      function syncDirtyBadge() {
+      function hookStorageDirty() {
         var A = window.PDFViewerApplication;
-        var doc = A && A.pdfDocument;
-        var dirty = !!(doc && doc.annotationStorage && doc.annotationStorage.size > 0);
-        if (dlBtn) dlBtn.classList.toggle('rcb-dirty', dirty);
+        var st = A && A.pdfDocument && A.pdfDocument.annotationStorage;
+        if (!st || st.__rcbHooked) return;
+        st.__rcbHooked = true;
+        var origSet = st.onSetModified;
+        st.onSetModified = function () {
+          setDirty(true);
+          if (typeof origSet === 'function') return origSet.apply(this, arguments);
+        };
+        var origReset = st.onResetModified;
+        st.onResetModified = function () {
+          setDirty(false);
+          if (typeof origReset === 'function') return origReset.apply(this, arguments);
+        };
       }
       function hookEditorStates() {
         if (statesHooked) return;
         var A = window.PDFViewerApplication;
         if (!A || !A.eventBus) return;
         statesHooked = true;
-        A.downloadOrSave = function () { return savePdf('overwrite'); };
+        var rcbOverwrite = function () { return savePdf('overwrite'); };
+        A.downloadOrSave = rcbOverwrite;
+        A.save = rcbOverwrite;
+        A.download = rcbOverwrite;
+        hookStorageDirty();
         A.eventBus.on('annotationeditorstateschanged', function () {
-          syncDirtyBadge();
+          hookStorageDirty();
           var uiMgr = getUiManager();
           var nextSel = !!(uiMgr && uiMgr.hasSelection);
-          if (autoSelectMode && !nextSel) {
+          if (autoSelectMode && !autoSelectPending && !nextSel) {
             exitAutoSelect();
             return;
           }
@@ -1029,12 +1605,21 @@ pub const INIT_SCRIPT: &str = r#"(function () {
         A.eventBus.on('pagechanging', function (ev) {
           var p = ev && ev.pageNumber || (A.pdfViewer && A.pdfViewer.currentPageNumber) || 1;
           var n = A.pagesCount || (A.pdfViewer && A.pdfViewer.pagesCount) || 1;
+          if (!navigatingJump && Math.abs(p - lastPage) >= 3) {
+            jumpBack.push(lastPage);
+            if (jumpBack.length > 30) jumpBack.shift();
+            jumpFwd = [];
+          }
+          lastPage = p;
           updateProgress(p, n);
           savePagePos(p);
+          syncBookmarkUi();
         });
         A.eventBus.on('pagesloaded', function (ev) {
+          hookStorageDirty();
           var n = (ev && ev.pagesCount) || A.pagesCount || 1;
           var cur = (A.pdfViewer && A.pdfViewer.currentPageNumber) || 1;
+          lastPage = cur;
           updateProgress(cur, n);
           if (!posRestored && n > 1) {
             posRestored = true;
@@ -1043,15 +1628,21 @@ pub const INIT_SCRIPT: &str = r#"(function () {
               var saved = map[docPosId()];
               if (saved && saved.page > 1 && saved.page <= n && A.pdfViewer) {
                 A.pdfViewer.currentPageNumber = saved.page;
+                lastPage = saved.page;
                 updateProgress(saved.page, n);
                 showToast('⟦이전 읽던 위치⟧ (p.' + saved.page + ')');
               }
             } catch (e) {}
           }
+          syncBookmarkUi();
         });
         A.eventBus.on('spreadmodechanged', function (ev) {
           var sb = document.getElementById('rcb-pdf-spread-btn');
           if (sb && ev) sb.classList.toggle('toggled', ev.mode !== 0);
+        });
+        A.eventBus.on('scalechanging', function (ev) {
+          var fb = document.getElementById('rcb-pdf-fit-btn');
+          if (fb && ev) fb.classList.toggle('toggled', ev.presetValue === 'page-fit');
         });
       }
       var hookWait = 0;
@@ -1063,6 +1654,13 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       tools.forEach(function (t) {
         t.btn.addEventListener('click', function () {
           if (autoSelectMode) autoSelectMode = false;
+          if (eraserMode) {
+            eraserMode = false;
+            document.documentElement.classList.remove('rcb-eraser-mode');
+            var eb = document.getElementById('rcb-pdf-eraser-btn');
+            if (eb) eb.classList.remove('toggled');
+          }
+          if (laserMode) toggleLaser(false);
         }, true);
         var wasOn = t.btn.classList.contains('toggled');
         new MutationObserver(function () {
@@ -1077,12 +1675,23 @@ pub const INIT_SCRIPT: &str = r#"(function () {
       });
 
       if (viewerContainer) {
+        viewerContainer.addEventListener('pointermove', function (e) {
+          if (!eraserMode || !erasingDrag) return;
+          eraseAt(e.clientX, e.clientY);
+        }, true);
         viewerContainer.addEventListener('pointerdown', function (e) {
           hideAllBars();
           hookEditorStates();
           if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return;
           var tgt = e.target;
           if (tgt && tgt.closest && tgt.closest('#rcb-pdf-pill,.editToolbar,.editorParamsToolbar')) return;
+          if (eraserMode) {
+            e.preventDefault();
+            e.stopPropagation();
+            erasingDrag = true;
+            eraseAt(e.clientX, e.clientY);
+            return;
+          }
           if (autoSelectMode) {
             if (!(tgt && tgt.closest && tgt.closest(editorSelSelector))) {
               exitAutoSelect();
@@ -1097,6 +1706,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           e.preventDefault();
           e.stopPropagation();
           autoSelectMode = true;
+          autoSelectPending = true;
           A.eventBus.dispatch('switchannotationeditormode', { source: A, mode: 9 });
           var tries = 0;
           function selectWhenReady() {
@@ -1113,6 +1723,7 @@ pub const INIT_SCRIPT: &str = r#"(function () {
               }
               if (found) {
                 uiMgr.setSelected(found);
+                autoSelectPending = false;
                 hasSelection = true;
                 hideAllBars();
                 renderPill();
@@ -1141,17 +1752,34 @@ pub const INIT_SCRIPT: &str = r#"(function () {
           return;
         }
         if (editing || e.ctrlKey || e.metaKey || e.altKey) return;
-        if (e.key === 'h' || e.key === 'H') { e.preventDefault(); autoSelectMode = false; hlBtn.click(); }
-        else if (e.key === 'd' || e.key === 'D' || e.key === 'p' || e.key === 'P') { e.preventDefault(); autoSelectMode = false; inkBtn.click(); }
+        if (document.querySelector('dialog[open]')) return;
+        if ((e.key === 'h' || e.key === 'H') && !e.shiftKey) { e.preventDefault(); autoSelectMode = false; autoSelectPending = false; if (eraserMode) toggleEraser(false); if (laserMode) toggleLaser(false); hlBtn.click(); }
+        else if ((e.key === 'd' || e.key === 'D' || e.key === 'p' || e.key === 'P') && !e.shiftKey) { e.preventDefault(); autoSelectMode = false; autoSelectPending = false; if (eraserMode) toggleEraser(false); if (laserMode) toggleLaser(false); inkBtn.click(); }
         else if (e.key === 'T' && e.shiftKey) { e.preventDefault(); cycleTheme(); }
-        else if (e.key === 't' || e.key === 'T') { e.preventDefault(); autoSelectMode = false; txtBtn.click(); }
-        else if (e.key === 'w' || e.key === 'W') { e.preventDefault(); toggleFit(); }
-        else if (e.key === 'v' || e.key === 'V') { e.preventDefault(); toggleSpread(); }
-        else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); rotateCw(); }
+        else if ((e.key === 't' || e.key === 'T') && !e.shiftKey) { e.preventDefault(); autoSelectMode = false; autoSelectPending = false; if (eraserMode) toggleEraser(false); if (laserMode) toggleLaser(false); txtBtn.click(); }
+        else if ((e.key === 'e' || e.key === 'E') && !e.shiftKey) { e.preventDefault(); toggleEraser(); }
+        else if ((e.key === 'l' || e.key === 'L') && !e.shiftKey) { e.preventDefault(); toggleLaser(); }
+        else if ((e.key === 'w' || e.key === 'W') && !e.shiftKey) { e.preventDefault(); toggleFit(); }
+        else if ((e.key === 'v' || e.key === 'V') && !e.shiftKey) { e.preventDefault(); toggleSpread(); }
+        else if ((e.key === 'r' || e.key === 'R') && e.shiftKey) {
+          e.preventDefault();
+          var A_rot = window.PDFViewerApplication;
+          if (A_rot && A_rot.eventBus) A_rot.eventBus.dispatch('rotateccw');
+        }
+        else if ((e.key === 'r' || e.key === 'R') && !e.shiftKey) { e.preventDefault(); rotateCw(); }
+        else if ((e.key === 'b' || e.key === 'B') && e.shiftKey) { e.preventDefault(); toggleBookmarkPanel(); }
+        else if ((e.key === 'b' || e.key === 'B') && !e.shiftKey) { e.preventDefault(); toggleBookmark(); }
+        else if ((e.key === 'f' || e.key === 'F') && !e.shiftKey) { e.preventDefault(); toggleFocusMode(); }
+        else if (e.key === '[') { e.preventDefault(); jumpPrev(); }
+        else if (e.key === ']') { e.preventDefault(); jumpNext(); }
         else if (/^[1-5]$/.test(e.key) && hlBtn.classList.contains('toggled') && picker) {
           var sw = picker.querySelectorAll('button')[Number(e.key) - 1];
           if (sw) { e.preventDefault(); sw.click(); requestAnimationFrame(function () { hideBar(tools[0]); renderPill(); }); }
         } else if (e.key === 'Escape') {
+          if (bmPanel.classList.contains('open')) { toggleBookmarkPanel(false); return; }
+          if (laserMode) { toggleLaser(false); return; }
+          if (eraserMode) { toggleEraser(false); return; }
+          if (focusMode) { toggleFocusMode(false); return; }
           if (autoSelectMode) { exitAutoSelect(); return; }
           var openBar = tools.some(function (t) { return t.bar && !t.bar.classList.contains('hidden'); });
           if (openBar) { hideAllBars(); return; }
@@ -1232,10 +1860,28 @@ mod tests {
         assert!(INIT_SCRIPT.contains("/rcb.css"));
         assert!(INIT_SCRIPT.contains("A.downloadOrSave"));
         assert!(INIT_SCRIPT.contains("stopImmediatePropagation"));
+        assert!(INIT_SCRIPT.contains("autoSelectPending"));
+        assert!(INIT_SCRIPT.contains("A.save ="));
+        assert!(INIT_SCRIPT.contains("scalechanging"));
+        assert!(INIT_SCRIPT.contains("rotateccw"));
+        assert!(INIT_SCRIPT.contains("onSetModified"));
+        assert!(INIT_SCRIPT.contains("rcb-pdf-bmark-btn"));
+        assert!(INIT_SCRIPT.contains("rcb-pdf-bmarks-panel"));
+        assert!(INIT_SCRIPT.contains("rcb-pdf-focus-btn"));
+        assert!(INIT_SCRIPT.contains("rcb-pdf-hud"));
+        assert!(INIT_SCRIPT.contains("rcb.pdf.bookmarks"));
+        assert!(INIT_SCRIPT.contains("rcb-pdf-eraser-btn"));
+        assert!(INIT_SCRIPT.contains("rcb-pdf-laser-btn"));
+        assert!(INIT_SCRIPT.contains("rcb-pdf-laser"));
+        assert!(INIT_SCRIPT.contains("editorInkOpacity"));
+        assert!(INIT_SCRIPT.contains("editorFreeTextFontSize"));
         assert!(!INIT_SCRIPT.contains("createElement('style')"));
         assert!(CUSTOM_CSS.contains("rcb-svg-btn::before"));
         assert!(CUSTOM_CSS.contains("rcb-pdf-progress"));
         assert!(CUSTOM_CSS.contains("data-rcb-pdf-theme=\"sepia\""));
+        assert!(CUSTOM_CSS.contains("data-rcb-pdf-theme=\"sage\""));
+        assert!(CUSTOM_CSS.contains("rcb-focus-mode"));
+        assert!(CUSTOM_CSS.contains("rcb-pdf-bmarks-panel"));
         let resp = reply(200, "text/plain", "no-store", b"ok".to_vec());
         assert_eq!(resp.headers().get("X-Frame-Options").unwrap(), "DENY");
         assert_eq!(
@@ -1309,6 +1955,15 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.4\nfirst");
         write_pdf_file(&target, b"%PDF-1.4\nsecond").unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.4\nsecond");
+
+        assert!(has_pdf_header(b"%PDF-1.7\n"));
+        let mut with_prefix = vec![b' '; 128];
+        with_prefix.extend_from_slice(b"%PDF-1.5\n");
+        assert!(has_pdf_header(&with_prefix));
+        assert!(!has_pdf_header(b"not a pdf"));
+        let mut too_far = vec![b' '; 1024];
+        too_far.extend_from_slice(b"%PDF-1.5\n");
+        assert!(!has_pdf_header(&too_far));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
