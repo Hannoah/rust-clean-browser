@@ -20,6 +20,7 @@ mod page_cache;
 mod pdfjs;
 mod prefs;
 mod screenshot;
+mod session;
 mod single;
 mod tabs;
 mod translate;

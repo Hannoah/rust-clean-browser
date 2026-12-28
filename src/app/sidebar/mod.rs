@@ -91,6 +91,8 @@ pub(in crate::app) struct AgentRun {
     pub screenshot: Option<String>,
     /// Hosts the user approved during this run.
     pub trusted_hosts: Vec<String>,
+    /// User approved local PC file/terminal access once during this run.
+    pub pc_tools_trusted: bool,
     pub awaiting_confirm: Option<PendingConfirm>,
 }
 
@@ -238,7 +240,7 @@ impl BrowserApp {
 
     pub(super) fn on_agy_models_loaded(&mut self, models: Vec<ModelOption>) {
         self.agy_models_loading = false;
-        self.agy_models_fetched = true;
+        self.agy_models_fetched = !models.is_empty();
         if !models.is_empty() {
             self.agy_models = models;
         }
@@ -246,6 +248,27 @@ impl BrowserApp {
             self.last_sidebar_html.clear();
             self.rebuild_sidebar(false);
         }
+    }
+
+    pub(in crate::app) fn on_cli_login_finished(&mut self, provider: ChatProvider, result: Result<bool, String>) {
+        self.chat_cli_avail = crate::chat::CliAvailability::detect();
+        crate::chat::reset_all_cli_workers();
+        if provider == ChatProvider::Agy {
+            self.agy_models_fetched = false;
+            self.maybe_fetch_agy_models(true);
+        }
+        if self.sidebar_open {
+            self.warm_cli_for_current_mode();
+            self.last_sidebar_html.clear();
+            self.rebuild_sidebar(true);
+        }
+        let note = match result {
+            Ok(true) => tr!("{p} 로그인 반영됨", p = provider.short_label()),
+            Ok(false) => tr!("{p} 로그인이 취소되었거나 실패했습니다", p = provider.short_label()),
+            Err(msg) => msg,
+        };
+        self.set_status_note(&note);
+        self.rebuild_chrome();
     }
 
     /// Fetches the active provider's real model list (agy CLI or API endpoint).
@@ -588,6 +611,7 @@ impl BrowserApp {
             activity_open: &self.chat_activity_open,
             sidebar_wide: self.sidebar_logical_width() >= 520,
             show_settings: self.chat_show_settings,
+            show_advanced: self.chat_settings_advanced,
             active_title: &active.title,
             active_url: &active.url,
             api_endpoint,
@@ -1035,6 +1059,7 @@ mod tests {
             activity_open: &Default::default(),
             sidebar_wide: false,
             show_settings,
+            show_advanced: false,
             picker_open: SidebarPicker::None,
             active_title: "T",
             active_url: "https://e.test",
@@ -1308,6 +1333,7 @@ line four",
             activity_open: &no_open,
             sidebar_wide: false,
             show_settings: false,
+            show_advanced: false,
             picker_open: SidebarPicker::None,
             active_title: "",
             active_url: "rust://home",
@@ -1394,6 +1420,7 @@ line four",
             activity_open: &Default::default(),
             sidebar_wide: o.width >= 520,
             show_settings: o.show_settings,
+            show_advanced: false,
             picker_open: o.picker_open,
             active_title: "Test Page Title That Is Fairly Long",
             active_url: "https://example.test",

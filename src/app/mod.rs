@@ -216,6 +216,10 @@ pub enum AppEvent {
         provider_label: String,
         result: Result<String, String>,
     },
+    CliLoginFinished {
+        provider: crate::chat::ChatProvider,
+        result: Result<bool, String>,
+    },
     /// Automatic (daily) or manual update check finished: `Ok(Some(_))` carries a
     /// newer release, `Ok(None)` means already current, `Err` is the failure.
     UpdateCheckDone {
@@ -464,6 +468,7 @@ pub struct BrowserApp {
     chat_cli_avail: crate::chat::CliAvailability,
     chat_messages: Vec<crate::chat::ChatMessage>,
     chat_show_settings: bool,
+    chat_settings_advanced: bool,
     chat_req_seq: u64,
     chat_inflight: Option<(u64, Arc<std::sync::atomic::AtomicBool>, tokio::task::AbortHandle)>,
     agent_run: Option<sidebar::AgentRun>,
@@ -540,6 +545,8 @@ pub struct BrowserApp {
     follow_grab: Option<(i32, i32)>,
     /// Floating label window shown while a bookmark is dragged.
     drag_ghost: Option<drag::DragGhost>,
+    /// Content hash of the last persisted session snapshot (avoids redundant disk writes).
+    last_session_hash: u64,
 }
 
 const FRESH_TAB_MS: u64 = 130;
@@ -576,27 +583,95 @@ impl BrowserApp {
         let bookmarks = bookmarks.join().unwrap_or_default();
 
         let prefs = UiPrefs::load();
-        let start_url = launch
-            .initial_url
-            // Local files (e.g. opened via the .html file association) become file:// URLs.
-            .map(|u| arg_to_url(&u))
-            .unwrap_or_else(|| {
-                // First run with importable browsers around: ask on a welcome page
-                // instead of silently copying anything.
-                if ask_first_run && !prefs.onboarded && !crate::bookmarks::available_browser_sources().is_empty() {
-                    "rust://welcome".to_string()
-                } else {
-                    "rust://home".to_string()
+        let mut init_pos = launch.position;
+        let mut init_size = launch.size;
+        let mut restored_win: Option<crate::session::SavedWindow> = None;
+        if !launch.popup {
+            if let Some(win_idx) = launch.restore_window {
+                restored_win = crate::session::load_restore_window(win_idx);
+            } else if !launch.new_window {
+                let restored = crate::session::load_restore_windows();
+                if !restored.is_empty() {
+                    crate::session::replace_with_restored(restored.clone());
+                    restored_win = Some(restored[0].clone());
+                    if let Ok(exe) = std::env::current_exe() {
+                        for idx in 1..restored.len() {
+                            let _ = std::process::Command::new(&exe)
+                                .args(["--new-window", "--restore-window", &idx.to_string()])
+                                .spawn();
+                        }
+                    }
                 }
-            });
-        let mut first_tab = Tab::new(1, start_url);
-        if !first_tab.url.starts_with("rust://") {
-            first_tab.js_mode = launch.js_mode;
-            first_tab.reader_mode = launch.reader_mode && !launch.js_mode;
+            }
         }
-        if let Some(z) = launch.zoom {
-            first_tab.zoom = ((z * 10.0).round() / 10.0).clamp(0.3, 3.0);
-        }
+
+        let (initial_tabs, initial_active_tab, next_tab_id) = if let Some(saved) = restored_win
+            && !saved.tabs.is_empty()
+        {
+            if init_pos.is_none() {
+                init_pos = saved.position;
+            }
+            if init_size.is_none() {
+                init_size = saved.size;
+            }
+            let mut next_id = 1u64;
+            let mut built_tabs = Vec::with_capacity(saved.tabs.len() + 1);
+            for t in saved.tabs {
+                let mut tab = Tab::new(next_id, t.url);
+                next_id += 1;
+                if !t.title.trim().is_empty() {
+                    tab.title = t.title;
+                }
+                if !tab.url.starts_with("rust://") {
+                    tab.js_mode = t.js_mode;
+                    tab.reader_mode = t.reader_mode && !t.js_mode;
+                }
+                tab.zoom = if t.zoom.is_finite() {
+                    ((t.zoom * 10.0).round() / 10.0).clamp(0.3, 3.0)
+                } else {
+                    1.0
+                };
+                built_tabs.push(tab);
+            }
+            let mut active = saved.active_tab.min(built_tabs.len() - 1);
+            if let Some(u) = launch.initial_url {
+                let mut extra = Tab::new(next_id, arg_to_url(&u));
+                next_id += 1;
+                if !extra.url.starts_with("rust://") {
+                    extra.js_mode = launch.js_mode;
+                    extra.reader_mode = launch.reader_mode && !launch.js_mode;
+                }
+                if let Some(z) = launch.zoom {
+                    extra.zoom = ((z * 10.0).round() / 10.0).clamp(0.3, 3.0);
+                }
+                built_tabs.push(extra);
+                active = built_tabs.len() - 1;
+            }
+            (built_tabs, active, next_id)
+        } else {
+            let start_url = launch
+                .initial_url
+                // Local files (e.g. opened via the .html file association) become file:// URLs.
+                .map(|u| arg_to_url(&u))
+                .unwrap_or_else(|| {
+                    // First run with importable browsers around: ask on a welcome page
+                    // instead of silently copying anything.
+                    if ask_first_run && !prefs.onboarded && !crate::bookmarks::available_browser_sources().is_empty() {
+                        "rust://welcome".to_string()
+                    } else {
+                        "rust://home".to_string()
+                    }
+                });
+            let mut first_tab = Tab::new(1, start_url);
+            if !first_tab.url.starts_with("rust://") {
+                first_tab.js_mode = launch.js_mode;
+                first_tab.reader_mode = launch.reader_mode && !launch.js_mode;
+            }
+            if let Some(z) = launch.zoom {
+                first_tab.zoom = ((z * 10.0).round() / 10.0).clamp(0.3, 3.0);
+            }
+            (vec![first_tab], 0, 2)
+        };
 
         let chrome_doc = HtmlDocument::from_html(
             "<html></html>",
@@ -624,9 +699,9 @@ impl BrowserApp {
             nav_provider,
             shell_provider: None,
             chrome_doc,
-            tabs: vec![first_tab],
-            active_tab: 0,
-            next_tab_id: 2,
+            tabs: initial_tabs,
+            active_tab: initial_active_tab,
+            next_tab_id,
             bookmarks,
             history: History::load(crate::bookmarks::app_data_dir().map(|p| p.join("history.json"))),
             suggest_query: String::new(),
@@ -676,8 +751,9 @@ impl BrowserApp {
             popup_window: launch.popup,
             follow_grab: launch.follow,
             drag_ghost: None,
-            initial_position: launch.position.map(|(x, y)| PhysicalPosition::new(x, y)),
-            initial_size: launch.size.map(|(w, h)| LogicalSize::new(w as f64, h as f64)),
+            last_session_hash: 0,
+            initial_position: init_pos.map(|(x, y)| PhysicalPosition::new(x, y)),
+            initial_size: init_size.map(|(w, h)| LogicalSize::new(w as f64, h as f64)),
             sidebar_open: false,
             sidebar_tabs: std::collections::HashSet::new(),
             chat_attachments: Vec::new(),
@@ -697,6 +773,7 @@ impl BrowserApp {
             chat_cli_avail,
             chat_messages: Vec::new(),
             chat_show_settings: false,
+            chat_settings_advanced: false,
             chat_req_seq: 0,
             chat_inflight: None,
             agent_run: None,
@@ -1113,6 +1190,7 @@ impl BrowserApp {
     }
 
     fn rebuild_chrome(&mut self) {
+        self.save_session(false);
         self.sync_sidebar_to_active_tab();
         // Icons for open tabs and the bookmark bar (deduplicated per host, fetched once).
         // Skip tabs that are currently loading so `apply_html_to_tab` / `WebViewIcons` can use
@@ -1327,7 +1405,65 @@ impl BrowserApp {
         self.rebuild_sidebar(false);
     }
 
+    pub(super) fn save_session(&mut self, closing: bool) {
+        if self.popup_window || (!closing && self.window.is_none()) {
+            return;
+        }
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.active_tab.hash(&mut hasher);
+        let tabs: Vec<crate::session::SavedTab> = self
+            .tabs
+            .iter()
+            .map(|t| {
+                t.url.hash(&mut hasher);
+                t.title.hash(&mut hasher);
+                t.js_mode.hash(&mut hasher);
+                t.reader_mode.hash(&mut hasher);
+                ((t.zoom * 10.0).round() as i32).hash(&mut hasher);
+                crate::session::SavedTab {
+                    url: t.url.clone(),
+                    title: t.title.clone(),
+                    js_mode: t.js_mode,
+                    reader_mode: t.reader_mode,
+                    zoom: t.zoom,
+                }
+            })
+            .collect();
+        let hash = hasher.finish();
+        if !closing && hash == self.last_session_hash {
+            return;
+        }
+        self.last_session_hash = hash;
+        let position = self
+            .window
+            .as_ref()
+            .and_then(|w| w.outer_position().ok())
+            .filter(|p| p.x > -10_000 && p.y > -10_000)
+            .map(|p| (p.x, p.y));
+        let size = self.window.as_ref().map(|_| {
+            let scale = self.hidpi_scale.max(1.0) as f64;
+            (
+                ((self.win_size.width as f64) / scale).round().max(300.0) as u32,
+                ((self.win_size.height as f64) / scale).round().max(200.0) as u32,
+            )
+        });
+        crate::session::update_window(
+            crate::session::SavedWindow {
+                pid: std::process::id(),
+                active_tab: self.active_tab,
+                tabs,
+                position,
+                size,
+                updated_at: 0,
+                closed_at: None,
+            },
+            closing,
+        );
+    }
+
     pub(super) fn exit_app(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.save_session(true);
         // Close like Chrome: the window disappears at once, saving and CLI shutdown happen behind it
         // (otherwise the page blanks, then the frame lingers until the work is done).
         if let Some(win) = &self.window {

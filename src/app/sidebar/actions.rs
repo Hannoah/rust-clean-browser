@@ -4,7 +4,7 @@ use crate::app::{AppEvent, BrowserApp};
 use crate::chat::{
     AgentContext, AgentPreset, ChatHistory, ChatMessage, ChatProvider, ChatRole, PageContext,
     build_page_context_from_text, display_model_label, extract_page_context_from_html, is_loopback_endpoint,
-    open_cli_login_terminal, parse_agent_response, run_chat,
+    open_cli_login_terminal_and_wait, parse_agent_response, run_chat,
 };
 use crate::chrome_ui::SidebarPicker;
 use std::collections::VecDeque;
@@ -236,12 +236,15 @@ impl BrowserApp {
             "chat-refresh-models" => self.maybe_fetch_models(true),
             "chat-retry" => self.retry_last_chat(),
             "chat-open-login" => {
-                let note = match open_cli_login_terminal(self.chat_config.provider) {
-                    Ok(()) => tr!("{p} 로그인 터미널 열림", p = self.chat_config.provider.short_label()),
-                    Err(msg) => msg,
-                };
-                self.set_status_note(&note);
+                crate::chat::reset_all_cli_workers();
+                let provider = self.chat_config.provider;
+                let bus = self.bus.clone();
+                self.set_status_note(&tr!("{p} 로그인 터미널 열림", p = provider.short_label()));
                 self.rebuild_chrome();
+                std::thread::spawn(move || {
+                    let result = open_cli_login_terminal_and_wait(provider);
+                    bus.send(AppEvent::CliLoginFinished { provider, result });
+                });
             }
             "chat-clear" => {
                 self.cancel_chat_inflight(false);
@@ -296,6 +299,11 @@ impl BrowserApp {
                     self.sidebar_picker = SidebarPicker::None;
                     self.maybe_fetch_models(false);
                 }
+                self.last_sidebar_html.clear();
+                self.rebuild_sidebar_now(false);
+            }
+            "chat-toggle-advanced" => {
+                self.chat_settings_advanced = !self.chat_settings_advanced;
                 self.last_sidebar_html.clear();
                 self.rebuild_sidebar_now(false);
             }
@@ -740,6 +748,7 @@ impl BrowserApp {
                 extracted_data: None,
                 screenshot: None,
                 trusted_hosts,
+                pc_tools_trusted: false,
                 awaiting_confirm: None,
             });
             let dummy = tokio::spawn(async {});

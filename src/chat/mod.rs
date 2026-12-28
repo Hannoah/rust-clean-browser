@@ -165,8 +165,8 @@ impl ChatProvider {
 
     pub fn login_hint(self) -> &'static str {
         match self {
-            Self::Agy => tr!("로그아웃 시 터미널에서 `agy`를 실행해 다시 로그인하세요 (Gemini 기반)."),
-            Self::Claude => tr!("로그아웃 시 터미널에서 `claude login`으로 다시 로그인하세요."),
+            Self::Agy => tr!("로그아웃 시 터미널에서 `agy login`을 실행해 다시 로그인하세요 (Gemini 기반)."),
+            Self::Claude => tr!("로그아웃 시 터미널에서 `claude auth login`으로 다시 로그인하세요."),
             Self::Gemini => tr!("로그아웃 시 터미널에서 `gemini`를 실행해 다시 로그인하세요."),
             Self::Codex => tr!("로그아웃 시 터미널에서 `codex login`으로 다시 로그인하세요."),
             Self::Muse => tr!("로그아웃 시 터미널에서 `muse login`으로 다시 로그인하세요."),
@@ -175,10 +175,10 @@ impl ChatProvider {
     }
 }
 
-pub fn open_cli_login_terminal(provider: ChatProvider) -> Result<(), String> {
+pub fn open_cli_login_terminal_and_wait(provider: ChatProvider) -> Result<bool, String> {
     let cmd_str = match provider {
-        ChatProvider::Agy => "agy",
-        ChatProvider::Claude => "claude login",
+        ChatProvider::Agy => "agy login",
+        ChatProvider::Claude => "claude auth login",
         ChatProvider::Gemini => "gemini",
         ChatProvider::Codex => "codex login",
         ChatProvider::Muse => "muse login",
@@ -186,30 +186,34 @@ pub fn open_cli_login_terminal(provider: ChatProvider) -> Result<(), String> {
     };
     #[cfg(windows)]
     {
-        Command::new("cmd.exe")
-            .args(["/C", "start", "", "cmd", "/K", cmd_str])
-            .spawn()
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let inner = format!("{cmd_str} & if errorlevel 1 pause");
+        let status = Command::new("cmd.exe")
+            .args(["/C", "start", "", "/WAIT", "cmd", "/C", &inner])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
             .map_err(|e| tr!("로그인 터미널 실행 실패: {e}", e = e))?;
-        Ok(())
+        Ok(status.success())
     }
     // Terminal.app runs the user's login shell, so PATH (brew/npm/nvm) is right there.
     #[cfg(target_os = "macos")]
     {
-        Command::new("osascript")
+        let status = Command::new("osascript")
             .args([
                 "-e",
                 &format!("tell application \"Terminal\" to do script \"{cmd_str}\""),
                 "-e",
                 "tell application \"Terminal\" to activate",
             ])
-            .spawn()
+            .status()
             .map_err(|e| tr!("로그인 터미널 실행 실패: {e}", e = e))?;
-        Ok(())
+        Ok(status.success())
     }
     // ponytail: first terminal that spawns wins; add more emulators if someone's isn't listed.
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let script = format!("{cmd_str}; exec \"${{SHELL:-sh}}\"");
+        let script = format!("{cmd_str}; status=$?; if [ \"$status\" -ne 0 ]; then read -r _; fi; exit $status");
         for term in [
             "x-terminal-emulator",
             "gnome-terminal",
@@ -219,12 +223,13 @@ pub fn open_cli_login_terminal(provider: ChatProvider) -> Result<(), String> {
         ] {
             let mut c = Command::new(term);
             if term == "gnome-terminal" {
-                c.args(["--", "sh", "-c", &script]);
+                c.args(["--wait", "--", "sh", "-c", &script]);
             } else {
                 c.args(["-e", "sh", "-c", &script]);
             }
-            if c.spawn().is_ok() {
-                return Ok(());
+            if let Ok(mut child) = c.spawn() {
+                let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+                return Ok(ok);
             }
         }
         Err(provider.login_hint().to_string())

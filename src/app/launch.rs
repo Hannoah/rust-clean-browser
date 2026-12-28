@@ -19,6 +19,8 @@ pub struct LaunchOptions {
     /// `--follow dx,dy`: a tab torn off mid-drag. The window opens with the cursor at `(dx, dy)`
     /// (physical px from its top-left) and follows the pointer until the button is released.
     pub follow: Option<(i32, i32)>,
+    /// `--restore-window idx`: restore window `idx` from the saved session snapshot.
+    pub restore_window: Option<usize>,
 }
 
 impl LaunchOptions {
@@ -89,6 +91,14 @@ impl LaunchOptions {
                         }
                         continue;
                     }
+                    "--restore-window" => {
+                        if let Some(val) = iter.next()
+                            && let Ok(idx) = val.parse::<usize>()
+                        {
+                            opts.restore_window = Some(idx);
+                        }
+                        continue;
+                    }
                     _ => {}
                 }
             }
@@ -129,6 +139,10 @@ impl LaunchOptions {
             out.push("--size".to_string());
             out.push(format!("{w}x{h}"));
         }
+        if let Some(idx) = self.restore_window {
+            out.push("--restore-window".to_string());
+            out.push(idx.to_string());
+        }
         if let Some(url) = &self.initial_url {
             out.push("--".to_string());
             out.push(url.clone());
@@ -151,6 +165,7 @@ mod tests {
             zoom: Some(1.3),
             position: Some((-200, 140)),
             size: Some((1100, 760)),
+            restore_window: Some(2),
             ..Default::default()
         };
         assert_eq!(LaunchOptions::from_args(opts.to_args()), opts);

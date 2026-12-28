@@ -976,6 +976,7 @@ impl BrowserApp {
                     copy,
                 } => self.on_agent_extract_done(req_id, ok, summary, extracted, copy),
                 AppEvent::AgyModelsLoaded(models) => self.on_agy_models_loaded(models),
+                AppEvent::CliLoginFinished { provider, result } => self.on_cli_login_finished(provider, result),
                 AppEvent::ChatCompactDone(result) => self.on_chat_compact_done(result),
                 AppEvent::ChatProgress { req_id, progress } => self.on_chat_progress(req_id, progress),
                 AppEvent::ChatLiveTick(req_id) => self.on_chat_live_tick(req_id),
