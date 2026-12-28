@@ -64,6 +64,8 @@ pub(super) enum PopupKind {
         can_back: bool,
         can_forward: bool,
     },
+    /// Right-click menu on a bookmark bar chip (open in new tab / delete).
+    BookmarkMenu { spec: String, url: Option<String> },
 }
 
 pub(super) struct Popup {
@@ -212,6 +214,10 @@ impl BrowserApp {
                 crate::chrome_ui::render_page_menu_html(*translated, *can_back, *can_forward),
                 crate::chrome_ui::page_menu_height(),
             )),
+            PopupKind::BookmarkMenu { url, .. } => Some((
+                crate::chrome_ui::render_bookmark_menu_html(url.is_some()),
+                crate::chrome_ui::bookmark_menu_height(url.is_some()),
+            )),
         }
     }
 
@@ -303,7 +309,7 @@ impl BrowserApp {
             return;
         };
         let (x, y) = match &popup.kind {
-            PopupKind::Bookmarks { .. } | PopupKind::PageMenu { .. } => {
+            PopupKind::Bookmarks { .. } | PopupKind::PageMenu { .. } | PopupKind::BookmarkMenu { .. } => {
                 self.close_popup();
                 return;
             }
@@ -528,7 +534,63 @@ impl BrowserApp {
         );
     }
 
+    /// Opens the bookmark bar chip right-click menu at main-window physical `pos`.
+    pub(super) fn open_bookmark_menu(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        pos: PhysicalPosition<f64>,
+        spec: String,
+        url: Option<String>,
+    ) {
+        let has_url = url.is_some();
+        let kind = PopupKind::BookmarkMenu { spec, url };
+        let scale = self.hidpi_scale.max(1.0) as f64;
+        let (win_w, win_h) = (self.win_size.width as f64 / scale, self.win_size.height as f64 / scale);
+        let (w, h) = (
+            crate::chrome_ui::BOOKMARK_MENU_WIDTH as f64,
+            crate::chrome_ui::bookmark_menu_height(has_url) as f64,
+        );
+        let x = (pos.x / scale + 2.0).min(win_w - w - 4.0).max(0.0);
+        let y = (pos.y / scale + 2.0).min(win_h - h - 4.0).max(0.0);
+        self.show_popup(
+            event_loop,
+            "bookmark-menu".to_string(),
+            kind,
+            x,
+            y,
+            crate::chrome_ui::BOOKMARK_MENU_WIDTH,
+            true,
+        );
+    }
+
     pub(super) fn handle_popup_action(&mut self, action: &str, new_tab: bool, event_loop: &dyn ActiveEventLoop) {
+        if let Some(cmd) = action.strip_prefix("bm-ctx:") {
+            let ctx = match self.popup.as_ref().map(|p| &p.kind) {
+                Some(PopupKind::BookmarkMenu { spec, url }) => Some((spec.clone(), url.clone())),
+                _ => None,
+            };
+            self.close_popup();
+            let Some((spec, url)) = ctx else {
+                return;
+            };
+            match cmd {
+                "open-new-tab" => {
+                    if let Some(u) = url {
+                        self.open_new_tab(&u);
+                    }
+                }
+                "delete" if self.bookmarks.remove_spec(&spec).is_ok() => {
+                    self.set_status_note(tr!("북마크 삭제됨"));
+                    self.rebuild_chrome();
+                    let cur_url = self.tabs[self.active_tab].url.clone();
+                    if cur_url.starts_with("rust://bookmarks") {
+                        self.navigate_current(&cur_url);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         if let Some(cmd) = action.strip_prefix("pm:") {
             self.close_popup();
             self.handle_chrome_action(cmd, event_loop);

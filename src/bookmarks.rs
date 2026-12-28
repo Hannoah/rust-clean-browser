@@ -235,6 +235,45 @@ impl BookmarkStore {
         removed
     }
 
+    /// Removes a bookmark URL or folder identified by spec (`"custom-0"`, `"bar-1"`, `"bar-1-0"`, `"other-0"`).
+    /// Returns the removed node's title.
+    pub fn remove_spec(&mut self, spec: &str) -> Result<String, String> {
+        let title = self.remove_spec_in_memory(spec)?;
+        self.save_custom_file();
+        Ok(title)
+    }
+
+    pub fn remove_spec_in_memory(&mut self, spec: &str) -> Result<String, String> {
+        let (kind, path) = parse_folder_spec(spec);
+        if path.is_empty() {
+            return Err(tr!("북마크를 찾을 수 없습니다.").to_string());
+        }
+        match kind {
+            BookmarkRootKind::Custom => {
+                if path.len() != 1 || path[0] >= self.custom.len() {
+                    return Err(tr!("북마크를 찾을 수 없습니다.").to_string());
+                }
+                Ok(self.custom.remove(path[0]).title)
+            }
+            BookmarkRootKind::Bar | BookmarkRootKind::Other => {
+                let (parent, idx) = (&path[..path.len() - 1], path[path.len() - 1]);
+                let root = if kind == BookmarkRootKind::Bar {
+                    &mut self.bar
+                } else {
+                    &mut self.other
+                };
+                let list = folder_children_mut(root, parent)?;
+                if idx >= list.len() {
+                    return Err(tr!("북마크 인덱스가 범위를 벗어났습니다.").to_string());
+                }
+                Ok(match list.remove(idx) {
+                    BookmarkNode::Url(item) => item.title,
+                    BookmarkNode::Folder(folder) => folder.title,
+                })
+            }
+        }
+    }
+
     pub fn toggle_custom(&mut self, title: &str, url: &str) -> bool {
         if let Some(pos) = self.custom.iter().position(|b| b.url == url) {
             self.custom.remove(pos);
@@ -1000,5 +1039,46 @@ mod tests {
         let mut empty = BookmarkStore::default();
         assert!(empty.import_from_path(&root.join("ShaderCache"), "Edge").is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remove_spec_deletes_custom_url_and_folder() {
+        let mut store = BookmarkStore {
+            source_label: "Test".into(),
+            custom: vec![BookmarkItem {
+                title: "Custom".into(),
+                url: "https://custom.example/".into(),
+            }],
+            bar: vec![
+                BookmarkNode::Url(BookmarkItem {
+                    title: "Top".into(),
+                    url: "https://top.example/".into(),
+                }),
+                BookmarkNode::Folder(BookmarkFolder {
+                    title: "Folder".into(),
+                    children: vec![BookmarkNode::Url(BookmarkItem {
+                        title: "Nested".into(),
+                        url: "https://nested.example/".into(),
+                    })],
+                }),
+            ],
+            other: Vec::new(),
+        };
+
+        assert!(store.remove_spec_in_memory("bar").is_err());
+        assert!(store.remove_spec_in_memory("custom").is_err());
+        assert!(store.remove_spec_in_memory("custom-0-0").is_err());
+        assert!(store.remove_spec_in_memory("bar-9").is_err());
+
+        assert_eq!(store.remove_spec_in_memory("custom-0").unwrap(), "Custom");
+        assert!(store.custom.is_empty());
+
+        assert_eq!(store.remove_spec_in_memory("bar-1-0").unwrap(), "Nested");
+        let (_, children) = store.resolve_folder(BookmarkRootKind::Bar, &[1]).unwrap();
+        assert!(children.is_empty());
+
+        assert_eq!(store.remove_spec_in_memory("bar-0").unwrap(), "Top");
+        assert_eq!(store.remove_spec_in_memory("bar-0").unwrap(), "Folder");
+        assert!(store.bar.is_empty());
     }
 }
