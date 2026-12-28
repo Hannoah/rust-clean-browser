@@ -1,7 +1,14 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.38)
+## 이번 버전 (v0.5.39)
+
+- **북마크 바 우클릭 메뉴(새 탭에서 열기·삭제) 추가**:
+  - 북마크 바의 즐겨찾기 칩을 마우스 오른쪽 버튼으로 클릭하면 **새 탭에서 열기**와 **삭제** 메뉴가 열리며, 폴더 칩은 우클릭으로 **삭제** 가능
+  - 삭제 시 북마크 바가 즉시 갱신되며, 열려 있는 북마크 관리 페이지(`rust://bookmarks`)도 함께 업데이트
+  *Added a right-click context menu on bookmark bar chips: URL chips offer **Open in new tab** and **Delete**, and folder chips offer **Delete** (also refreshes an open `rust://bookmarks` page).*
+
+### v0.5.38
 
 - **자체 줌을 쓰는 웹 앱에서 Ctrl+휠 / 확대·축소 단축키 양보**:
   - JS 모드 페이지의 `ZOOM_SCRIPT`가 캡처 단계(`capture: true`)에서 무조건 이벤트를 가로채던 문제를 수정해, 표준 브라우저와 동일하게 버블 단계(`capture: false`)에서 `e.defaultPrevented`를 확인한 뒤에만 브라우저 줌을 적용하도록 변경
