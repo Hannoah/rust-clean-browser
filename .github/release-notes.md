@@ -1,7 +1,25 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.39)
+## 이번 버전 (v0.5.40)
+
+- **창·탭 세션 자동 기억 및 복원**:
+  - 열려 있던 모든 창(위치·크기 포함)과 탭(URL·제목·JS/리더 모드·확대 배율)을 `session.json`에 자동 저장해 재시작·업데이트·재설치 시 그대로 다시 열림 (비활성 탭은 지연 로딩 유지)
+  - 업데이트나 종료로 함께 닫힌 창(15초 이내) 및 강제 종료된 창도 모두 복원하며, 빈 홈/환영 창만 있을 때는 제외
+  *Automatically remembers and restores open windows (bounds) and tabs (URL, title, JS/reader mode, zoom) on restart, crash, or update via `session.json`.*
+- **Claude / Gemini(`agy`) CLI 로그인 수정 및 자동 반영**:
+  - 실제 로그인 명령어로 수정: Claude → `claude auth login`, Gemini(`agy`) → `agy login`
+  - 로그인 터미널 종료 시 기존 CLI 워커를 자동 리셋하고 설치 상태와 `agy` 모델 목록을 즉시 재조회 (로그인 전 빈 모델 목록이 캐시에 고정되던 문제 수정)
+  *Fixed CLI login commands (`claude auth login`, `agy login`), added login-completion watching with automatic worker reset and `agy` model refresh, and stopped pinning empty model lists.*
+- **에이전트 로컬 PC 도구 추가 (`read_file` · `write_file` · `run_command`)**:
+  - 웹에서 수집한 자료를 내 PC(`~/Documents/RustCleanBrowser` 기본 작업 폴더)에 읽고 정리·저장하며 터미널 명령을 실행할 수 있음
+  - 한 번 허용하면 같은 작업 실행 내에서는 추가 확인 없이 끝까지 자동 진행 (`pc_tools_trusted`), `..` 상위 경로 탈출 차단 및 크기·출력·타임아웃 제한 적용
+  *Added `read_file`, `write_file`, and `run_command` agent tools with one-time approval per run, `~/Documents/RustCleanBrowser` default workspace, path-traversal protection, and size/output/timeout caps.*
+- **AI 연결 · 설정 UI 단순화**:
+  - 프로바이더를 **로컬 CLI**(설치 상태 점 표시)와 **API 키** 두 그룹으로 분리, CLI 연결 카드 간소화, API 폼·모델 목록 축소, `모델 ID 직접 추가` / `제어용 빠른 모델` / `제어 프리셋`을 접이식 **고급 설정**으로 정리
+  *Simplified AI settings UI: Local CLI vs API key groups, compact CLI connection card, concise API form, tighter model list, and collapsible Advanced settings.*
+
+### v0.5.39
 
 - **북마크 바 우클릭 메뉴(새 탭에서 열기·삭제) 추가**:
   - 북마크 바의 즐겨찾기 칩을 마우스 오른쪽 버튼으로 클릭하면 **새 탭에서 열기**와 **삭제** 메뉴가 열리며, 폴더 칩은 우클릭으로 **삭제** 가능
