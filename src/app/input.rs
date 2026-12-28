@@ -306,6 +306,15 @@ impl BrowserApp {
                 }
 
                 let region = self.region_at(position);
+                // Right-click on a bookmark bar chip: context menu (open in new tab / delete).
+                if state == ElementState::Released
+                    && btn == MouseEventButton::Secondary
+                    && region == UiRegion::Chrome
+                    && let Some((spec, url)) = self.bm_bar_chip_at(position)
+                {
+                    self.open_bookmark_menu(event_loop, position, spec, url);
+                    return;
+                }
                 // Right-click on a Clean-mode page: our own menu (a JS-mode WebView shows its own).
                 if state == ElementState::Released
                     && btn == MouseEventButton::Secondary
@@ -1311,6 +1320,27 @@ impl BrowserApp {
         }
         self.apply_drag_layers();
         true
+    }
+
+    /// Finds a bookmark bar chip (`custom-*` or `bar-*`) under `pos`, returning `(spec, url)`.
+    fn bm_bar_chip_at(&self, pos: PhysicalPosition<f64>) -> Option<(String, Option<String>)> {
+        let l: LogicalPosition<f32> = pos.to_logical(self.hidpi_scale as f64);
+        let mut node_id = self.chrome_doc.element_from_point(l.x, l.y);
+        while let Some(id) = node_id {
+            let node = self.chrome_doc.get_node(id)?;
+            if let Some(el) = node.element_data()
+                && let Some(src) = el.attr(LocalName::from("data-bm-src"))
+                && (src.starts_with("custom-") || src.starts_with("bar-"))
+            {
+                let url = el
+                    .attr(LocalName::from("data-action"))
+                    .and_then(|a| a.strip_prefix("nav:"))
+                    .map(str::to_string);
+                return Some((src.to_string(), url));
+            }
+            node_id = node.parent;
+        }
+        None
     }
 
     /// Finds a draggable bookmark/tab (`data-bm-src`) under `pos`.

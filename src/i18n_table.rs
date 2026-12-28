@@ -59,6 +59,7 @@ pub static ROWS: &[(&str, &str, &str, &str)] = &[
     ("HTTPS로 업그레이드됨", "Upgraded to HTTPS", "已升级为 HTTPS", "HTTPS にアップグレード"),
     ("Chrome 북마크 {n}개 동기화", "Synced {n} Chrome bookmarks", "已同步 {n} 个 Chrome 书签", "Chrome ブックマーク {n} 件を同期"),
     ("북마크 삭제됨", "Bookmark removed", "书签已删除", "ブックマークを削除"),
+    ("새 탭에서 열기", "Open in new tab", "在新标签页中打开", "新しいタブで開く"),
     ("방문 기록 비워짐", "History cleared", "历史记录已清除", "履歴を消去"),
     ("방문 기록 항목 삭제됨", "History entry removed", "历史记录条目已删除", "履歴項目を削除"),
     ("{label} 북마크 {n}개 가져옴", "Imported {n} bookmarks from {label}", "已从 {label} 导入 {n} 个书签", "{label} からブックマーク {n} 件をインポート"),

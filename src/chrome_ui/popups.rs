@@ -68,6 +68,50 @@ pub fn page_menu_height() -> u32 {
     4 * 30 + 9 + 12
 }
 
+/// Logical width of the bookmark bar right-click menu.
+pub const BOOKMARK_MENU_WIDTH: u32 = 200;
+
+pub fn bookmark_menu_height(has_url: bool) -> u32 {
+    // Rows × 30 + optional divider 9 + padding 2×5 + border 2.
+    if has_url { 2 * 30 + 9 + 12 } else { 30 + 12 }
+}
+
+/// Bookmark bar chip right-click menu. Rows post `bm-ctx:<cmd>`.
+pub fn render_bookmark_menu_html(has_url: bool) -> String {
+    let mut h = String::with_capacity(2048);
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
+    h.push_str(THEME_CSS);
+    h.push_str(
+        r#"
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
+.menu { width: 100%; height: 100%; padding: 5px; border: 1px solid var(--border-strong); border-radius: 0; background: var(--surface); }
+.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; color: var(--text); }
+.mi:hover { background: var(--hover); }
+.mi:active { background: var(--press); }
+.mi .ico { color: var(--text-2); display: inline-flex; }
+.mi.danger { color: var(--danger); }
+.mi.danger .ico { color: var(--danger); }
+.mi.danger:hover { background: var(--danger-bg); }
+.sep { height: 1px; margin: 4px 6px; background: var(--divider); }
+</style></head><body><div class="menu">"#,
+    );
+    if has_url {
+        let _ = write!(
+            h,
+            r#"<div class="mi" data-action="bm-ctx:open-new-tab"><span class="ico">{}</span><span>⟦새 탭에서 열기⟧</span></div>"#,
+            svg(Icon::ExternalLink, 14)
+        );
+        h.push_str(r#"<div class="sep"></div>"#);
+    }
+    let _ = write!(
+        h,
+        r#"<div class="mi danger" data-action="bm-ctx:delete"><span class="ico">{}</span><span>⟦삭제⟧</span></div>"#,
+        svg(Icon::Trash, 14)
+    );
+    h.push_str("</div></body></html>");
+    crate::i18n::localize(&h)
+}
+
 /// Page right-click menu (Clean mode). Rows post `pm:<chrome action>`.
 pub fn render_page_menu_html(translated: bool, can_back: bool, can_forward: bool) -> String {
     let mut h = String::with_capacity(4096);
