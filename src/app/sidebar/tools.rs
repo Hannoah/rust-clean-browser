@@ -95,6 +95,15 @@ impl BrowserApp {
             }
             AgentAction::ReadTab { tab } => self.agent_read_tab(req_id, *tab, desc),
             AgentAction::Screenshot => self.agent_screenshot(req_id, desc),
+            AgentAction::ReadFile { path } => self.agent_read_file(req_id, path, desc),
+            AgentAction::WriteFile { path, content, append } => {
+                self.agent_write_file(req_id, path, content, *append, desc);
+            }
+            AgentAction::RunCommand {
+                command,
+                cwd,
+                timeout_secs,
+            } => self.agent_run_command(req_id, command, cwd.as_deref(), *timeout_secs, desc),
             _ => return false,
         }
         true
@@ -273,6 +282,284 @@ impl BrowserApp {
                 );
             }
             Err(e) => self.on_agent_action_done(req_id, false, format!("{desc} ({e})"), 0),
+        }
+    }
+
+    fn agent_read_file(&mut self, req_id: u64, raw_path: &str, desc: String) {
+        const MAX_READ_BYTES: u64 = 5 * 1024 * 1024;
+        const MAX_CHARS: usize = 12_000;
+        let path = match resolve_agent_local_path(raw_path) {
+            Ok(p) => p,
+            Err(e) => {
+                self.agent_data(req_id, false, format!("{desc} ({e})"), String::new());
+                return;
+            }
+        };
+        let meta = match std::fs::metadata(&path) {
+            Ok(m) if m.is_file() => m,
+            Ok(_) => {
+                self.agent_data(
+                    req_id,
+                    false,
+                    format!("{desc} ({})", tr!("파일이 아닙니다")),
+                    String::new(),
+                );
+                return;
+            }
+            Err(e) => {
+                self.agent_data(req_id, false, format!("{desc} ({e})"), String::new());
+                return;
+            }
+        };
+        if meta.len() > MAX_READ_BYTES {
+            self.agent_data(
+                req_id,
+                false,
+                format!("{desc} ({})", tr!("파일이 너무 큽니다 (최대 5MB)")),
+                String::new(),
+            );
+            return;
+        }
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                let text = String::from_utf8_lossy(&bytes);
+                let mut data: String = text.chars().take(MAX_CHARS).collect();
+                if text.chars().count() > MAX_CHARS {
+                    data.push_str("\n…(truncated)");
+                }
+                let header = format!("[{}]\n", path.display());
+                self.agent_data(req_id, true, desc, format!("{header}{data}"));
+            }
+            Err(e) => self.agent_data(req_id, false, format!("{desc} ({e})"), String::new()),
+        }
+    }
+
+    fn agent_write_file(&mut self, req_id: u64, raw_path: &str, content: &str, append: bool, desc: String) {
+        const MAX_WRITE_BYTES: usize = 2 * 1024 * 1024;
+        if content.len() > MAX_WRITE_BYTES {
+            self.agent_data(
+                req_id,
+                false,
+                format!("{desc} ({})", tr!("내용이 너무 큽니다 (최대 2MB)")),
+                String::new(),
+            );
+            return;
+        }
+        let path = match resolve_agent_local_path(raw_path) {
+            Ok(p) => p,
+            Err(e) => {
+                self.agent_data(req_id, false, format!("{desc} ({e})"), String::new());
+                return;
+            }
+        };
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+            && let Err(e) = std::fs::create_dir_all(parent)
+        {
+            self.agent_data(req_id, false, format!("{desc} ({e})"), String::new());
+            return;
+        }
+        let res = if append {
+            use std::io::Write;
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .and_then(|mut f| f.write_all(content.as_bytes()))
+        } else {
+            std::fs::write(&path, content.as_bytes())
+        };
+        match res {
+            Ok(()) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.display().to_string());
+                self.set_status_note(&tr!("파일 저장됨: {name}", name = name));
+                self.rebuild_chrome();
+                let data = format!("Saved {} bytes to {}", content.len(), path.display());
+                self.agent_data(req_id, true, desc, data);
+            }
+            Err(e) => self.agent_data(req_id, false, format!("{desc} ({e})"), String::new()),
+        }
+    }
+
+    fn agent_run_command(&mut self, req_id: u64, command: &str, cwd: Option<&str>, timeout_secs: u64, desc: String) {
+        let dir = match cwd {
+            Some(raw) => match resolve_agent_local_path(raw) {
+                Ok(p) => p,
+                Err(e) => {
+                    self.agent_data(req_id, false, format!("{desc} ({e})"), String::new());
+                    return;
+                }
+            },
+            None => agent_workspace_dir(),
+        };
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            self.agent_data(req_id, false, format!("{desc} ({e})"), String::new());
+            return;
+        }
+        let cmd_str = command.to_string();
+        let bus = self.bus.clone();
+        let timeout = Duration::from_secs(timeout_secs.clamp(5, 120));
+        tokio::task::spawn_blocking(move || {
+            let result = run_local_command(&cmd_str, &dir, timeout);
+            let (ok, extracted) = match result {
+                Ok((code, out)) => (code == Some(0), format!("[exit {code:?}]\n{out}")),
+                Err(e) => (false, e),
+            };
+            bus.send(AppEvent::AgentExtractDone {
+                req_id,
+                ok,
+                summary: desc,
+                extracted,
+                copy: false,
+            });
+        });
+    }
+}
+
+fn user_home_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from)
+}
+
+fn agent_workspace_dir() -> std::path::PathBuf {
+    if let Some(home) = user_home_dir() {
+        let docs = home.join("Documents");
+        if docs.is_dir() {
+            return docs.join("RustCleanBrowser");
+        }
+        let dl = home.join("Downloads");
+        if dl.is_dir() {
+            return dl.join("RustCleanBrowser");
+        }
+    }
+    crate::bookmarks::app_data_dir()
+        .map(|d| d.join("agent-files"))
+        .unwrap_or_else(|| std::env::temp_dir().join("rust-browser-files"))
+}
+
+fn resolve_agent_local_path(raw: &str) -> Result<std::path::PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err(tr!("유효하지 않은 파일 경로입니다").to_string());
+    }
+    let expanded = if trimmed == "~" {
+        user_home_dir().ok_or_else(|| tr!("홈 디렉터리를 찾을 수 없습니다").to_string())?
+    } else if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix("~\\")) {
+        user_home_dir()
+            .ok_or_else(|| tr!("홈 디렉터리를 찾을 수 없습니다").to_string())?
+            .join(rest)
+    } else {
+        std::path::PathBuf::from(trimmed)
+    };
+    if expanded.is_absolute() {
+        return Ok(expanded);
+    }
+    if expanded
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(tr!("상대 경로에 '..'는 허용되지 않습니다").to_string());
+    }
+    Ok(agent_workspace_dir().join(expanded))
+}
+
+fn read_pipe_capped(pipe: Option<impl std::io::Read>) -> String {
+    const MAX_PIPE_BYTES: usize = 64 * 1024;
+    let Some(mut p) = pipe else {
+        return String::new();
+    };
+    let mut buf = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 4096];
+    while let Ok(n) = p.read(&mut chunk) {
+        if n == 0 {
+            break;
+        }
+        if buf.len() < MAX_PIPE_BYTES {
+            let take = (MAX_PIPE_BYTES - buf.len()).min(n);
+            buf.extend_from_slice(&chunk[..take]);
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+fn run_local_command(command: &str, cwd: &std::path::Path, timeout: Duration) -> Result<(Option<i32>, String), String> {
+    use std::process::{Command, Stdio};
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut c = Command::new("powershell.exe");
+        c.args(["-NoProfile", "-Command", command])
+            .creation_flags(CREATE_NO_WINDOW);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut c = Command::new("sh");
+        c.args(["-c", command]);
+        c
+    };
+    let mut child = cmd
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| tr!("명령 실행 실패: {e}", e = e))?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let out_t = std::thread::spawn(move || read_pipe_capped(stdout));
+    let err_t = std::thread::spawn(move || read_pipe_capped(stderr));
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(tr!("명령 실행 시간이 초과되었습니다 ({s}s)", s = timeout.as_secs()));
+            }
+            Err(e) => return Err(tr!("명령 실행 실패: {e}", e = e)),
+        }
+    };
+    let out = out_t.join().unwrap_or_default();
+    let err = err_t.join().unwrap_or_default();
+    let mut combined = String::new();
+    if !out.trim().is_empty() {
+        combined.push_str(out.trim_end());
+    }
+    if !err.trim().is_empty() {
+        if !combined.is_empty() {
+            combined.push_str("\n[stderr]\n");
+        }
+        combined.push_str(err.trim_end());
+    }
+    let mut capped: String = combined.chars().take(12_000).collect();
+    if combined.chars().count() > 12_000 {
+        capped.push_str("\n…(truncated)");
+    }
+    Ok((status.code(), capped))
+}
+
+#[cfg(test)]
+mod pc_tool_tests {
+    use super::*;
+
+    #[test]
+    fn resolve_agent_local_path_handles_workspace_tilde_and_traversal() {
+        let rel = resolve_agent_local_path("notes/summary.md").unwrap();
+        assert_eq!(rel, agent_workspace_dir().join("notes/summary.md"));
+        assert!(resolve_agent_local_path("../escape.txt").is_err());
+        assert!(resolve_agent_local_path("notes/../../escape.txt").is_err());
+        assert!(resolve_agent_local_path("").is_err());
+        assert!(resolve_agent_local_path("bad\0name.txt").is_err());
+        if let Some(home) = user_home_dir() {
+            assert_eq!(resolve_agent_local_path("~/test.txt").unwrap(), home.join("test.txt"));
         }
     }
 }

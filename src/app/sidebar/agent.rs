@@ -608,6 +608,13 @@ impl BrowserApp {
         {
             run.trusted_hosts.push(normalize_agent_host(&pending.host));
         }
+        if matches!(
+            pending.action,
+            AgentAction::ReadFile { .. } | AgentAction::WriteFile { .. } | AgentAction::RunCommand { .. }
+        ) && let Some(run) = self.agent_run.as_mut()
+        {
+            run.pc_tools_trusted = true;
+        }
         self.execute_agent_action_inner(
             req_id,
             pending.action,
@@ -689,6 +696,49 @@ impl BrowserApp {
                 has_more_queued,
             );
             return;
+        }
+        let pc_trusted = confirmed
+            || self
+                .agent_run
+                .as_ref()
+                .is_some_and(|r| r.req_id == req_id && r.pc_tools_trusted);
+        if !pc_trusted {
+            match &action {
+                AgentAction::ReadFile { path } => {
+                    self.ask_agent_confirm(
+                        req_id,
+                        action.clone(),
+                        desc,
+                        tr!("로컬 파일 읽기 ({path})", path = path),
+                        is_final,
+                        has_more_queued,
+                    );
+                    return;
+                }
+                AgentAction::WriteFile { path, content, .. } => {
+                    self.ask_agent_confirm(
+                        req_id,
+                        action.clone(),
+                        desc,
+                        tr!("로컬 파일 저장 ({path}, {bytes}B)", path = path, bytes = content.len()),
+                        is_final,
+                        has_more_queued,
+                    );
+                    return;
+                }
+                AgentAction::RunCommand { command, .. } => {
+                    self.ask_agent_confirm(
+                        req_id,
+                        action.clone(),
+                        desc,
+                        tr!("로컬 터미널 실행: {cmd}", cmd = command),
+                        is_final,
+                        has_more_queued,
+                    );
+                    return;
+                }
+                _ => {}
+            }
         }
         match &action {
             AgentAction::Navigate { url } => {

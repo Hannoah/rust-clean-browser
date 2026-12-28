@@ -1634,6 +1634,7 @@ mod tests {
             activity_open: &Default::default(),
             sidebar_wide: false,
             show_settings: true,
+            show_advanced: true,
             active_title: "Rust",
             active_url: "https://www.rust-lang.org/",
             api_endpoint: "",
@@ -1656,6 +1657,7 @@ mod tests {
         assert!(html.contains("chat-toggle-width"));
         assert!(html.contains("chat-toggle-control"));
         assert!(html.contains("chat-model:sonnet"));
+        assert!(html.contains("chat-toggle-advanced"));
         assert!(html.contains("chat-ctrl-model:haiku"));
         assert!(html.contains("chat-preset-add"));
         assert!(html.contains("chat-open-login"));
@@ -1740,6 +1742,7 @@ mod tests {
             activity_open: &Default::default(),
             sidebar_wide: false,
             show_settings: false,
+            show_advanced: false,
             active_title: "Rust",
             active_url: "https://www.rust-lang.org/",
             api_endpoint: "",
@@ -1796,6 +1799,7 @@ mod tests {
             activity_open: &Default::default(),
             sidebar_wide: false,
             show_settings: false,
+            show_advanced: false,
             active_title: "t",
             active_url: "rust://home",
             api_endpoint: "",
@@ -2038,6 +2042,7 @@ mod motion_tests {
                 activity_open: &Default::default(),
                 sidebar_wide: false,
                 show_settings: true,
+                show_advanced: true,
                 active_title: "t",
                 active_url: "https://e.test",
                 api_endpoint: "https://api.example.com/v1/chat/completions",
@@ -2104,6 +2109,7 @@ mod motion_tests {
                 activity_open: &Default::default(),
                 sidebar_wide: false,
                 show_settings: false,
+                show_advanced: false,
                 active_title: "t",
                 active_url: url,
                 api_endpoint: "",

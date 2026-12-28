@@ -28,6 +28,7 @@ pub struct SidebarRenderState<'a> {
     pub activity_open: &'a std::collections::HashSet<usize>,
     pub sidebar_wide: bool,
     pub show_settings: bool,
+    pub show_advanced: bool,
     pub picker_open: SidebarPicker,
     pub active_title: &'a str,
     pub active_url: &'a str,
@@ -157,9 +158,24 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 }
 .key-mask .key-ph { color: var(--text-3); }
 .mdl-list {
-  display: flex; flex-direction: column; gap: 2px; max-height: 280px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow-y: auto;
   border: 1px solid var(--border); border-radius: 10px; padding: 3px;
 }
+.set-group { display: flex; flex-direction: column; gap: 5px; }
+.set-sub { font-size: 10px; font-weight: 600; color: var(--text-3); }
+.conn-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border-radius: 11px;
+  border: 1px solid var(--border); background: var(--surface-2);
+}
+.conn-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.conn-title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text); }
+.conn-cmd { font-size: 10.5px; color: var(--text-3); font-family: ui-monospace, Consolas, monospace; }
+.adv-toggle {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 9px 2px; font-size: 11.5px; font-weight: 600; color: var(--text-2);
+}
+.adv-toggle:hover { color: var(--text); }
 .mdl-del { padding: 0 6px; color: var(--text-3); font-size: 14px; }
 .mdl-del:hover { color: var(--danger); }
 .set-sec { padding: 10px 0; border-bottom: 1px solid var(--divider); display: flex; flex-direction: column; gap: 6px; }
@@ -578,53 +594,69 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
         h,
         r#"<div id="chat-settings" class="sb-settings{enter_cls}"{enter_style}>"#
     );
-    h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦AI 프로바이더⟧</div><div class="set-chips">"#);
-    for &p in state.providers {
-        let is_act = p == state.provider;
-        let cli_missing = p.is_cli() && !state.avail.is_available(p);
-        let cls = match (is_act, cli_missing) {
-            (true, true) => "set-chip active dim",
-            (true, false) => "set-chip active",
-            (false, true) => "set-chip dim",
-            (false, false) => "set-chip",
+
+    // 1. Provider selector grouped into Local CLI vs API key.
+    h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦AI 프로바이더⟧</div>"#);
+    let cli_list: Vec<_> = state.providers.iter().copied().filter(|p| p.is_cli()).collect();
+    let api_list: Vec<_> = state.providers.iter().copied().filter(|p| !p.is_cli()).collect();
+    if !cli_list.is_empty() {
+        h.push_str(r#"<div class="set-group"><span class="set-sub">⟦로컬 CLI⟧</span><div class="set-chips">"#);
+        for p in cli_list {
+            let is_act = p == state.provider;
+            let ok = state.avail.is_available(p);
+            let cls = match (is_act, ok) {
+                (true, false) => "set-chip active dim",
+                (true, true) => "set-chip active",
+                (false, false) => "set-chip dim",
+                (false, true) => "set-chip",
+            };
+            let dot = if ok { "ok" } else { "off" };
+            let _ = write!(
+                h,
+                r#"<div class="{cls}" data-action="chat-provider:{pid}"><span class="pdot {dot}"></span>{plbl}</div>"#,
+                pid = p.id(),
+                plbl = html_escape(p.short_label()),
+            );
+        }
+        h.push_str("</div></div>");
+    }
+    if !api_list.is_empty() {
+        h.push_str(r#"<div class="set-group"><span class="set-sub">⟦API 키⟧</span><div class="set-chips">"#);
+        for p in api_list {
+            let cls = if p == state.provider {
+                "set-chip active"
+            } else {
+                "set-chip"
+            };
+            let _ = write!(
+                h,
+                r#"<div class="{cls}" data-action="chat-provider:{pid}">{plbl}</div>"#,
+                pid = p.id(),
+                plbl = html_escape(p.short_label()),
+            );
+        }
+        h.push_str("</div></div>");
+    }
+    h.push_str("</div>");
+
+    // 2. Connection card (CLI: compact status + login button; API: key & endpoint form).
+    if state.provider.is_cli() {
+        let installed = state.avail.is_available(state.provider);
+        let dot = if installed { "ok" } else { "off" };
+        let status = if installed { tr!("설치됨") } else { tr!("미설치") };
+        let cmd_hint = match state.provider {
+            crate::chat::ChatProvider::Agy => "agy login",
+            crate::chat::ChatProvider::Claude => "claude auth login",
+            crate::chat::ChatProvider::Gemini => "gemini",
+            crate::chat::ChatProvider::Codex => "codex login",
+            crate::chat::ChatProvider::Muse => "muse login",
+            _ => "",
         };
         let _ = write!(
             h,
-            r#"<div class="{cls}" data-action="chat-provider:{pid}">{plbl}</div>"#,
-            pid = p.id(),
-            plbl = html_escape(p.short_label()),
+            r#"<div class="set-sec"><div class="set-lbl">⟦연결⟧</div><div class="conn-card"><div class="conn-info"><div class="conn-title"><span class="pdot {dot}"></span><span>{lbl}</span><span class="sheet-tag">{status}</span></div><span class="conn-cmd">{cmd_hint}</span></div><div class="sbtn primary" data-action="chat-open-login">⟦터미널 로그인⟧</div></div></div>"#,
+            lbl = html_escape(state.provider.label()),
         );
-    }
-    h.push_str("</div></div>");
-
-    // Connection first (API: endpoint + key; CLI: login + effort).
-    if state.provider.is_cli() {
-        let _ = write!(
-            h,
-            r#"<div class="set-sec"><div class="set-lbl">⟦연결⟧</div><div class="set-row"><span class="set-note">{hint}</span><div class="set-btns"><div class="sbtn" data-action="chat-open-login">⟦터미널 로그인⟧</div></div></div></div>"#,
-            hint = html_escape(state.provider.login_hint()),
-        );
-        // Only the Gemini (`agy`) and Claude CLI agents accept an `--effort` flag.
-        if matches!(
-            state.provider,
-            crate::chat::ChatProvider::Agy | crate::chat::ChatProvider::Claude | crate::chat::ChatProvider::Muse
-        ) {
-            h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦Effort (추론 강도 · 자동은 제어 모드에서 낮음)⟧</div><div class="set-chips">"#);
-            for (id, lbl) in [
-                ("", tr!("자동")),
-                ("low", tr!("낮음")),
-                ("medium", tr!("중간")),
-                ("high", tr!("높음")),
-            ] {
-                let cls = if state.effort == id {
-                    "set-chip active"
-                } else {
-                    "set-chip"
-                };
-                let _ = write!(h, r#"<div class="{cls}" data-action="chat-effort:{id}">{lbl}</div>"#);
-            }
-            h.push_str("</div></div>");
-        }
     } else {
         let (key_lbl, key_ph): (String, &str) = if state.has_api_key {
             (
@@ -652,8 +684,8 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
         let _ = write!(
             h,
             r#"<div class="set-sec">
-  <div class="set-lbl">Endpoint URL (Ollama: http://localhost:11434/v1/chat/completions)</div><input id="chat-api-endpoint" class="set-inp" type="text" value="{ep}" />
   <div class="set-lbl">{key_lbl}</div><div class="key-wrap"><input id="chat-api-key" class="set-inp secret" type="password" value="" placeholder="" /><div class="key-mask"><span id="chat-api-key-ph" class="key-ph">{key_ph}</span><span id="chat-api-key-dots"></span></div></div>
+  <div class="set-lbl">Endpoint URL</div><input id="chat-api-endpoint" class="set-inp" type="text" value="{ep}" />
   <div class="set-row">
     <span class="set-note">⟦저장하면 연결을 확인하고 쓸 수 있는 모델을 불러옵니다.⟧</span>
     <div class="set-btns">{clear_key_btn}<div class="sbtn" data-action="chat-test-connection">⟦연결 테스트⟧</div><div class="sbtn primary" data-action="chat-save-settings">⟦저장⟧</div></div>
@@ -665,8 +697,7 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
         );
     }
 
-    // Model: one list of what this provider can run (fetched from the endpoint / agy when
-    // possible); click selects. IDs missing from the list are added below and selected at once.
+    // 3. Model & Effort.
     let refresh = if state.agy_models_loading {
         r#"<span class="sheet-tag">⟦불러오는 중…⟧</span>"#.to_string()
     } else if state.provider == crate::chat::ChatProvider::Agy || !state.provider.is_cli() {
@@ -718,60 +749,95 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
             lbl = html_escape(&opt.label),
         );
     }
-    h.push_str("</div>");
-    h.push_str(r#"<div style="display:flex;gap:5px;align-items:center"><input id="chat-custom-model" class="set-inp" style="flex:1" type="text" value="" placeholder="⟦목록에 없는 모델 ID 직접 입력⟧" /><div class="sbtn" data-action="chat-custom-model-add">⟦추가⟧</div></div></div>"#);
+    h.push_str("</div></div>");
 
+    if state.provider.is_cli()
+        && matches!(
+            state.provider,
+            crate::chat::ChatProvider::Agy | crate::chat::ChatProvider::Claude | crate::chat::ChatProvider::Muse
+        )
+    {
+        h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦추론 강도⟧</div><div class="set-chips">"#);
+        for (id, lbl) in [
+            ("", tr!("자동")),
+            ("low", tr!("낮음")),
+            ("medium", tr!("중간")),
+            ("high", tr!("높음")),
+        ] {
+            let cls = if state.effort == id {
+                "set-chip active"
+            } else {
+                "set-chip"
+            };
+            let _ = write!(h, r#"<div class="{cls}" data-action="chat-effort:{id}">{lbl}</div>"#);
+        }
+        h.push_str("</div></div>");
+    }
+
+    // 4. Font size.
     let _ = write!(
         h,
         r#"<div class="set-sec"><div class="set-lbl">⟦글자 크기⟧</div><div class="font-row"><div class="font-step" data-action="chat-font:dec" title="⟦작게⟧">−</div><span class="font-val">{fs}px</span><div class="font-step" data-action="chat-font:inc" title="⟦크게⟧">+</div><div class="font-step" data-action="chat-font:reset" title="⟦기본 크기⟧">⟦기본⟧</div><span class="font-prev" style="font-size:{fs}px">⟦가나다 Abc⟧</span></div></div>"#,
         fs = state.font_size,
     );
 
-    h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦브라우저 제어용 빠른 모델⟧</div><div class="set-chips">"#);
-    let ctrl_same_cls = if state.control_model_id.is_empty() {
-        "set-chip active"
-    } else {
-        "set-chip"
-    };
-    let ctrl_auto_lbl = if state.provider == crate::chat::ChatProvider::Agy {
-        tr!("자동 (Flash Low · 빠름)")
-    } else {
-        tr!("대화 모델과 동일")
-    };
+    // 5. Collapsible Advanced settings.
+    let chev = if state.show_advanced { "▾" } else { "▸" };
     let _ = write!(
         h,
-        r#"<div class="{ctrl_same_cls}" data-action="chat-ctrl-model:">{ctrl_auto_lbl}</div>"#
+        r#"<div class="adv-toggle" data-action="chat-toggle-advanced"><span>⟦고급 설정⟧</span><span>{chev}</span></div>"#,
     );
-    for opt in state.model_options.iter().filter(|o| !o.id.is_empty()) {
-        let cls = if opt.id == state.control_model_id {
+    if state.show_advanced {
+        h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦모델 ID 직접 추가⟧</div><div style="display:flex;gap:5px;align-items:center"><input id="chat-custom-model" class="set-inp" style="flex:1" type="text" value="" placeholder="⟦목록에 없는 모델 ID 직접 입력⟧" /><div class="sbtn" data-action="chat-custom-model-add">⟦추가⟧</div></div></div>"#);
+
+        h.push_str(
+            r#"<div class="set-sec"><div class="set-lbl">⟦브라우저 제어용 빠른 모델⟧</div><div class="set-chips">"#,
+        );
+        let ctrl_same_cls = if state.control_model_id.is_empty() {
             "set-chip active"
         } else {
             "set-chip"
         };
+        let ctrl_auto_lbl = if state.provider == crate::chat::ChatProvider::Agy {
+            tr!("자동 (Flash Low · 빠름)")
+        } else {
+            tr!("대화 모델과 동일")
+        };
         let _ = write!(
             h,
-            r#"<div class="{cls}" data-action="chat-ctrl-model:{id}">{lbl}</div>"#,
-            id = html_escape(&opt.id),
-            lbl = html_escape(&opt.label),
+            r#"<div class="{ctrl_same_cls}" data-action="chat-ctrl-model:">{ctrl_auto_lbl}</div>"#
         );
-    }
-    h.push_str("</div></div>");
-
-    h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦제어 프리셋 (원클릭 매크로)⟧</div>"#);
-    if !state.custom_presets.is_empty() {
-        h.push_str(r#"<div class="set-chips">"#);
-        for (i, preset) in state.custom_presets.iter().enumerate() {
+        for opt in state.model_options.iter().filter(|o| !o.id.is_empty()) {
+            let cls = if opt.id == state.control_model_id {
+                "set-chip active"
+            } else {
+                "set-chip"
+            };
             let _ = write!(
                 h,
-                r#"<div class="set-chip"><span>{title}</span><span style="margin-left:4px;opacity:0.7" data-action="chat-preset-del:{i}" title="⟦삭제⟧">×</span></div>"#,
-                title = html_escape(&preset.title),
+                r#"<div class="{cls}" data-action="chat-ctrl-model:{id}">{lbl}</div>"#,
+                id = html_escape(&opt.id),
+                lbl = html_escape(&opt.label),
             );
         }
-        h.push_str("</div>");
+        h.push_str("</div></div>");
+
+        h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦제어 프리셋 (원클릭 매크로)⟧</div>"#);
+        if !state.custom_presets.is_empty() {
+            h.push_str(r#"<div class="set-chips">"#);
+            for (i, preset) in state.custom_presets.iter().enumerate() {
+                let _ = write!(
+                    h,
+                    r#"<div class="set-chip"><span>{title}</span><span style="margin-left:4px;opacity:0.7" data-action="chat-preset-del:{i}" title="⟦삭제⟧">×</span></div>"#,
+                    title = html_escape(&preset.title),
+                );
+            }
+            h.push_str("</div>");
+        }
+        h.push_str(
+            r#"<div style="display:flex;gap:5px;align-items:center"><input id="chat-preset-title" class="set-inp" style="flex:0 0 110px" type="text" value="" placeholder="⟦이름⟧" /><input id="chat-preset-prompt" class="set-inp" style="flex:1" type="text" value="" placeholder="⟦실행할 지시 내용⟧" /><div class="sbtn" data-action="chat-preset-add">⟦추가⟧</div></div><div class="set-note">⟦이름과 지시 내용을 입력하고 추가하면 빈 대화 화면에 실행 카드로 나타납니다.⟧</div></div>"#,
+        );
     }
-    h.push_str(
-        r#"<div style="display:flex;gap:5px;align-items:center"><input id="chat-preset-title" class="set-inp" style="flex:0 0 110px" type="text" value="" placeholder="⟦이름⟧" /><input id="chat-preset-prompt" class="set-inp" style="flex:1" type="text" value="" placeholder="⟦실행할 지시 내용⟧" /><div class="sbtn" data-action="chat-preset-add">⟦추가⟧</div></div><div class="set-note">⟦이름과 지시 내용을 입력하고 추가하면 빈 대화 화면에 실행 카드로 나타납니다.⟧</div></div>"#,
-    );
     h.push_str("</div>");
 }
 

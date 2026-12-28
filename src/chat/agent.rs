@@ -95,6 +95,22 @@ pub enum AgentAction {
     },
     /// Capture the visible page as an image for the next round (vision-capable providers).
     Screenshot,
+    /// Read a local file on the user's PC (always requires explicit confirmation).
+    ReadFile {
+        path: String,
+    },
+    /// Write or append organized content to a local file (always requires explicit confirmation).
+    WriteFile {
+        path: String,
+        content: String,
+        append: bool,
+    },
+    /// Run a local terminal command (always requires explicit confirmation).
+    RunCommand {
+        command: String,
+        cwd: Option<String>,
+        timeout_secs: u64,
+    },
 }
 
 /// Short chit-chat with no task word: answered as plain chat even in control mode, so "하이"
@@ -124,6 +140,9 @@ pub fn is_small_talk(text: &str) -> bool {
         "다운",
         "저장",
         "닫아",
+        "파일",
+        "터미널",
+        "명령",
         "탭",
         "페이지",
         "pdf",
@@ -136,6 +155,11 @@ pub fn is_small_talk(text: &str) -> bool {
         "go ",
         "summar",
         "translate",
+        "file",
+        "save",
+        "write",
+        "read",
+        "run",
     ];
     let t = text.trim().to_lowercase();
     t.chars().count() <= 12 && !TASK.iter().any(|k| t.contains(k))
@@ -184,6 +208,9 @@ impl AgentAction {
             Self::Cite { .. } => "cite",
             Self::WaitForNetworkIdle { .. } => "wait_for_network_idle",
             Self::Screenshot => "screenshot",
+            Self::ReadFile { .. } => "read_file",
+            Self::WriteFile { .. } => "write_file",
+            Self::RunCommand { .. } => "run_command",
         }
     }
 
@@ -257,6 +284,19 @@ impl AgentAction {
             Self::Cite { style } => tr!("출처 인용문 ({style})", style = style),
             Self::WaitForNetworkIdle { .. } => tr!("로딩 완료 대기").to_string(),
             Self::Screenshot => tr!("화면 캡처").to_string(),
+            Self::ReadFile { path } => tr!("파일 읽기: {path}", path = path.chars().take(48).collect::<String>()),
+            Self::WriteFile { path, append: true, .. } => {
+                tr!(
+                    "파일 이어쓰기: {path}",
+                    path = path.chars().take(48).collect::<String>()
+                )
+            }
+            Self::WriteFile {
+                path, append: false, ..
+            } => tr!("파일 저장: {path}", path = path.chars().take(48).collect::<String>()),
+            Self::RunCommand { command, .. } => {
+                tr!("터미널 실행: {cmd}", cmd = command.chars().take(48).collect::<String>())
+            }
         }
     }
 }
@@ -906,6 +946,40 @@ pub(super) fn parse_action_value(val: &Value) -> Option<AgentAction> {
                 .clamp(500, 15_000),
         }),
         "screenshot" => Some(AgentAction::Screenshot),
+        "read_file" => {
+            let path = val.get("path")?.as_str()?.trim().to_string();
+            (!path.is_empty()).then_some(AgentAction::ReadFile { path })
+        }
+        "write_file" => {
+            let path = val.get("path")?.as_str()?.trim().to_string();
+            let content = val.get("content")?.as_str()?.to_string();
+            let append = val.get("append").and_then(|v| v.as_bool()).unwrap_or(false);
+            (!path.is_empty()).then_some(AgentAction::WriteFile { path, content, append })
+        }
+        "run_command" | "shell" | "terminal" => {
+            let command = val
+                .get("command")
+                .or_else(|| val.get("cmd"))?
+                .as_str()?
+                .trim()
+                .to_string();
+            let cwd = val
+                .get("cwd")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let timeout_secs = val
+                .get("timeout_secs")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(30)
+                .clamp(5, 120);
+            (!command.is_empty()).then_some(AgentAction::RunCommand {
+                command,
+                cwd,
+                timeout_secs,
+            })
+        }
         "done" => Some(AgentAction::Done {
             summary: val
                 .get("summary")
@@ -944,5 +1018,33 @@ mod label_tests {
         assert_eq!(l("요소 [3]에 \"rust\" 입력", "검색"), "\"검색\"[3]에 \"rust\" 입력");
         assert_eq!(l("요소 [10] 클릭", "  "), "요소 [10] 클릭");
         assert_eq!(l("스크롤 (down)", "x"), "스크롤 (down) · \"x\"");
+    }
+
+    #[test]
+    fn parses_pc_file_and_terminal_actions() {
+        use super::{AgentAction, parse_agent_response};
+        let r = parse_agent_response(r##"```browser-action
+{"actions":[{"action":"read_file","path":"notes.md"},{"action":"write_file","path":"out/report.md","content":"# Hi","append":true},{"action":"run_command","cmd":"echo hi","cwd":"out","timeout_secs":999}]}
+```"##)
+            .1
+            .expect("plan");
+        assert_eq!(
+            r.actions,
+            vec![
+                AgentAction::ReadFile {
+                    path: "notes.md".into()
+                },
+                AgentAction::WriteFile {
+                    path: "out/report.md".into(),
+                    content: "# Hi".into(),
+                    append: true
+                },
+                AgentAction::RunCommand {
+                    command: "echo hi".into(),
+                    cwd: Some("out".into()),
+                    timeout_secs: 120
+                },
+            ]
+        );
     }
 }
