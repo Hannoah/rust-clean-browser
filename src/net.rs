@@ -62,7 +62,7 @@ pub(crate) fn is_app_data_file_url(url: &Url) -> bool {
     let Some(base) = crate::bookmarks::app_data_dir() else {
         return false;
     };
-    path.starts_with(base.join("favicons2"))
+    path.starts_with(base.join("favicons3"))
 }
 
 pub fn is_blocked_url(url: &Url) -> bool {
@@ -503,7 +503,7 @@ mod tests {
     #[test]
     fn confines_file_subresources_to_app_data() {
         let base = crate::bookmarks::app_data_dir().expect("app data dir");
-        let inside = url::Url::from_file_path(base.join("favicons2").join("x.png")).unwrap();
+        let inside = url::Url::from_file_path(base.join("favicons3").join("x.png")).unwrap();
         assert!(is_app_data_file_url(&inside));
         let outside = url::Url::parse("file:///C:/Windows/win.ini").unwrap();
         assert!(!is_app_data_file_url(&outside));

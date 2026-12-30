@@ -6,9 +6,10 @@ use super::BrowserApp;
 use super::bus::{BrowserShellProvider, PopupEventHandler};
 use super::find::FindMatch;
 use super::helpers::{mouse_button, plain_coords, pointer_event, popup_window_style, primary_modifier, wheel_delta};
-use crate::bookmarks::{BookmarkNode, BookmarkRootKind};
+use crate::bookmarks::{BookmarkNode, BookmarkRootKind, format_spec};
 use crate::chrome_ui::{
-    DOWNLOADS_POPUP_WIDTH, POPUP_WIDTH, PaletteEntry, downloads_popup_height, estimate_popup_height,
+    BOOKMARK_EDITOR_WIDTH, BookmarkMenuKind, DOWNLOADS_POPUP_WIDTH, POPUP_WIDTH, PaletteEntry,
+    bookmark_editor_height, downloads_popup_height, estimate_popup_height, render_bookmark_editor_html,
     render_bookmark_popup_html, render_downloads_popup_html, render_suggest_popup_html, suggest_popup_height,
 };
 use crate::events::{winit_ime_to_blitz, winit_key_event_to_blitz};
@@ -29,6 +30,24 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowAttributes, WindowId, WindowLevel};
 
+#[derive(Clone)]
+pub(super) struct BookmarkFolderReturn {
+    key: String,
+    root: BookmarkRootKind,
+    path: Vec<usize>,
+    base_depth: usize,
+    root_title: String,
+    index_offset: usize,
+    anchor_x: f64,
+}
+
+#[derive(Clone)]
+pub(super) enum BookmarkEditorMode {
+    EditUrl { spec: String },
+    EditFolder { spec: String },
+    AddFolder { parent_spec: String },
+}
+
 pub(super) enum PopupKind {
     Bookmarks {
         root: BookmarkRootKind,
@@ -37,6 +56,7 @@ pub(super) enum PopupKind {
         root_title: String,
         index_offset: usize,
         selected: Option<usize>,
+        anchor_x: f64,
     },
     /// Address-bar suggestions; `selected` is what Enter opens.
     Suggest {
@@ -64,8 +84,22 @@ pub(super) enum PopupKind {
         can_back: bool,
         can_forward: bool,
     },
-    /// Right-click menu on a bookmark bar chip (open in new tab / delete).
-    BookmarkMenu { spec: String, url: Option<String> },
+    /// Right-click menu on a bookmark chip, folder row, or empty bookmark bar.
+    BookmarkMenu {
+        spec: String,
+        url: Option<String>,
+        menu_kind: BookmarkMenuKind,
+        return_folder: Option<BookmarkFolderReturn>,
+    },
+    /// Dialog popup for editing a bookmark URL, renaming a folder, or creating a new folder.
+    BookmarkEditor {
+        mode: BookmarkEditorMode,
+        title: String,
+        url: Option<String>,
+        error: Option<String>,
+        focused_url: bool,
+        return_folder: Option<BookmarkFolderReturn>,
+    },
 }
 
 pub(super) struct Popup {
@@ -115,6 +149,7 @@ impl BrowserApp {
                     | PopupKind::CommandPalette { .. }
                     | PopupKind::FindBar { .. }
                     | PopupKind::Downloads
+                    | PopupKind::BookmarkEditor { .. }
             );
             if matches!(popup.kind, PopupKind::FindBar { .. }) {
                 if let Some(wv) = &self.active_webview {
@@ -182,11 +217,22 @@ impl BrowserApp {
                 root_title,
                 index_offset,
                 selected,
+                ..
             } => {
                 let (title, nodes, can_go_back, eff_offset) =
                     self.build_popup_view_data(*root, path, *base_depth, *index_offset, root_title)?;
+                let parent_spec = format_spec(*root, path);
+                let can_add_folder = *root != BookmarkRootKind::Custom;
                 Some((
-                    render_bookmark_popup_html(&title, &nodes, can_go_back, eff_offset, *selected),
+                    render_bookmark_popup_html(
+                        &title,
+                        &nodes,
+                        can_go_back,
+                        eff_offset,
+                        *selected,
+                        &parent_spec,
+                        can_add_folder,
+                    ),
                     estimate_popup_height(nodes.len(), can_go_back),
                 ))
             }
@@ -214,10 +260,27 @@ impl BrowserApp {
                 crate::chrome_ui::render_page_menu_html(*translated, *can_back, *can_forward),
                 crate::chrome_ui::page_menu_height(),
             )),
-            PopupKind::BookmarkMenu { url, .. } => Some((
-                crate::chrome_ui::render_bookmark_menu_html(url.is_some()),
-                crate::chrome_ui::bookmark_menu_height(url.is_some()),
+            PopupKind::BookmarkMenu { menu_kind, .. } => Some((
+                crate::chrome_ui::render_bookmark_menu_html(*menu_kind),
+                crate::chrome_ui::bookmark_menu_height(*menu_kind),
             )),
+            PopupKind::BookmarkEditor {
+                mode,
+                title,
+                url,
+                error,
+                ..
+            } => {
+                let (heading, submit_label) = match mode {
+                    BookmarkEditorMode::EditUrl { .. } => (tr!("북마크 수정"), tr!("저장")),
+                    BookmarkEditorMode::EditFolder { .. } => (tr!("폴더 이름 변경"), tr!("저장")),
+                    BookmarkEditorMode::AddFolder { .. } => (tr!("새 폴더 추가"), tr!("추가")),
+                };
+                Some((
+                    render_bookmark_editor_html(heading, title, url.as_deref(), submit_label, error.as_deref()),
+                    bookmark_editor_height(url.is_some(), error.is_some()),
+                ))
+            }
         }
     }
 
@@ -328,6 +391,10 @@ impl BrowserApp {
                 ((win_w.max(336.0) - popup.width as f64) * 0.5).max(8.0),
                 crate::chrome_ui::TITLEBAR_HEIGHT as f64 + 12.0,
             ),
+            PopupKind::BookmarkEditor { .. } => (
+                ((win_w.max(380.0) - popup.width as f64) * 0.5).max(8.0),
+                chrome_h + 16.0,
+            ),
             PopupKind::Suggest { .. } => match url_rect {
                 Some((ux, uy, _)) => (ux, uy + 4.0),
                 None => {
@@ -418,6 +485,7 @@ impl BrowserApp {
             root_title,
             index_offset,
             selected: None,
+            anchor_x: x,
         };
         self.show_popup(
             event_loop,
@@ -534,21 +602,271 @@ impl BrowserApp {
         );
     }
 
-    /// Opens the bookmark bar chip right-click menu at main-window physical `pos`.
+    fn bookmark_folder_return(&self) -> Option<BookmarkFolderReturn> {
+        let popup = self.popup.as_ref()?;
+        match &popup.kind {
+            PopupKind::Bookmarks {
+                root,
+                path,
+                base_depth,
+                root_title,
+                index_offset,
+                anchor_x,
+                ..
+            } => Some(BookmarkFolderReturn {
+                key: popup.key.clone(),
+                root: *root,
+                path: path.clone(),
+                base_depth: *base_depth,
+                root_title: root_title.clone(),
+                index_offset: *index_offset,
+                anchor_x: *anchor_x,
+            }),
+            _ => None,
+        }
+    }
+
+    fn reopen_bookmark_folder(&mut self, event_loop: &dyn ActiveEventLoop, mut ret: BookmarkFolderReturn) {
+        while self.bookmarks.resolve_folder(ret.root, &ret.path).is_none() {
+            if ret.path.is_empty() {
+                return;
+            }
+            ret.path.pop();
+        }
+        let kind = PopupKind::Bookmarks {
+            root: ret.root,
+            path: ret.path,
+            base_depth: ret.base_depth,
+            root_title: ret.root_title,
+            index_offset: ret.index_offset,
+            selected: None,
+            anchor_x: ret.anchor_x,
+        };
+        self.show_popup(
+            event_loop,
+            ret.key,
+            kind,
+            ret.anchor_x,
+            self.chrome_height() as f64 - 1.0,
+            POPUP_WIDTH,
+            true,
+        );
+    }
+
+    fn reload_bookmark_views(&mut self) {
+        self.rebuild_chrome();
+        let cur_url = self.tabs[self.active_tab].url.clone();
+        if cur_url.starts_with("rust://bookmarks") || cur_url == "rust://home" {
+            let scroll = self.current_scroll_y();
+            self.load_active_tab(false, Some(scroll));
+        }
+    }
+
+    pub(super) fn open_bookmark_editor(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        mode: BookmarkEditorMode,
+        return_folder: Option<BookmarkFolderReturn>,
+    ) {
+        let (title, url) = match &mode {
+            BookmarkEditorMode::EditUrl { spec } => {
+                let Some((t, Some(u))) = self.bookmarks.peek_spec(spec) else {
+                    return;
+                };
+                (t, Some(u))
+            }
+            BookmarkEditorMode::EditFolder { spec } => {
+                let Some((t, None)) = self.bookmarks.peek_spec(spec) else {
+                    return;
+                };
+                (t, None)
+            }
+            BookmarkEditorMode::AddFolder { .. } => (String::new(), None),
+        };
+        let scale = self.hidpi_scale.max(1.0) as f64;
+        let win_w = (self.win_size.width as f64 / scale).max(380.0);
+        let x = ((win_w - BOOKMARK_EDITOR_WIDTH as f64) * 0.5).max(8.0);
+        let y = self.chrome_height() as f64 + 16.0;
+        let kind = PopupKind::BookmarkEditor {
+            mode,
+            title,
+            url,
+            error: None,
+            focused_url: false,
+            return_folder,
+        };
+        self.show_popup(
+            event_loop,
+            "bookmark-editor".to_string(),
+            kind,
+            x,
+            y,
+            BOOKMARK_EDITOR_WIDTH,
+            true,
+        );
+        self.focus_bookmark_editor_input(false, true);
+    }
+
+    fn focus_bookmark_editor_input(&mut self, focus_url: bool, select_all: bool) {
+        let Some(popup) = &mut self.popup else {
+            return;
+        };
+        if let PopupKind::BookmarkEditor { focused_url, url, .. } = &mut popup.kind {
+            *focused_url = focus_url && url.is_some();
+        } else {
+            return;
+        }
+        let target_id = if focus_url {
+            "bm-url-input"
+        } else {
+            "bm-title-input"
+        };
+        if let Some(id) = popup.doc.get_element_by_id(target_id) {
+            popup.doc.set_focus_to(id);
+            if select_all {
+                popup.doc.with_text_input(id, |mut driver| {
+                    driver.select_all();
+                });
+            }
+        }
+        popup.window.request_redraw();
+    }
+
+    fn read_popup_input(&self, id: &str) -> Option<String> {
+        let popup = self.popup.as_ref()?;
+        let input_id = popup.doc.get_element_by_id(id)?;
+        popup
+            .doc
+            .get_node(input_id)
+            .and_then(|n| n.element_data())
+            .and_then(|e| e.text_input_data())
+            .map(|ti| ti.editor.raw_text().to_string())
+    }
+
+    fn submit_bookmark_editor(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let Some((mode, has_url, return_folder)) = self.popup.as_ref().and_then(|p| match &p.kind {
+            PopupKind::BookmarkEditor {
+                mode,
+                url,
+                return_folder,
+                ..
+            } => Some((mode.clone(), url.is_some(), return_folder.clone())),
+            _ => None,
+        }) else {
+            return;
+        };
+        let title_val = self.read_popup_input("bm-title-input").unwrap_or_default();
+        let url_val = if has_url {
+            Some(self.read_popup_input("bm-url-input").unwrap_or_default())
+        } else {
+            None
+        };
+        let res = match &mode {
+            BookmarkEditorMode::EditUrl { spec } => {
+                self.bookmarks
+                    .update_spec(spec, &title_val, url_val.as_deref())
+                    .map(|()| tr!("북마크 수정됨"))
+            }
+            BookmarkEditorMode::EditFolder { spec } => self
+                .bookmarks
+                .update_spec(spec, &title_val, None)
+                .map(|()| tr!("폴더 이름 변경됨")),
+            BookmarkEditorMode::AddFolder { parent_spec } => self
+                .bookmarks
+                .add_folder(parent_spec, &title_val)
+                .map(|()| tr!("새 폴더 추가됨")),
+        };
+        match res {
+            Ok(note) => {
+                self.set_status_note(note);
+                self.close_popup();
+                self.reload_bookmark_views();
+                if let Some(ret) = return_folder {
+                    self.reopen_bookmark_folder(event_loop, ret);
+                }
+            }
+            Err(err) => {
+                let focus_url = has_url && matches!(mode, BookmarkEditorMode::EditUrl { .. }) && !title_val.trim().is_empty();
+                if let Some(popup) = &mut self.popup
+                    && let PopupKind::BookmarkEditor {
+                        title, url, error, ..
+                    } = &mut popup.kind
+                {
+                    *title = title_val;
+                    *url = url_val;
+                    *error = Some(err);
+                }
+                self.refresh_popup();
+                self.focus_bookmark_editor_input(focus_url, false);
+            }
+        }
+    }
+
+    fn bookmark_editor_key(&mut self, code: KeyCode, event_loop: &dyn ActiveEventLoop) -> bool {
+        let Some((has_url, focused_url, return_folder)) = self.popup.as_ref().and_then(|p| match &p.kind {
+            PopupKind::BookmarkEditor {
+                url,
+                focused_url,
+                return_folder,
+                ..
+            } => Some((url.is_some(), *focused_url, return_folder.clone())),
+            _ => None,
+        }) else {
+            return false;
+        };
+        match code {
+            KeyCode::Escape => {
+                self.close_popup();
+                if let Some(ret) = return_folder {
+                    self.reopen_bookmark_folder(event_loop, ret);
+                }
+                true
+            }
+            KeyCode::Tab if has_url => {
+                self.focus_bookmark_editor_input(!focused_url, true);
+                true
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                let active_id = if focused_url {
+                    "bm-url-input"
+                } else {
+                    "bm-title-input"
+                };
+                if self
+                    .popup
+                    .as_ref()
+                    .is_some_and(|p| Self::is_input_composing(&p.doc, active_id))
+                {
+                    return false;
+                }
+                self.submit_bookmark_editor(event_loop);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Opens the bookmark right-click context menu at main-window physical `pos`.
     pub(super) fn open_bookmark_menu(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
         pos: PhysicalPosition<f64>,
         spec: String,
         url: Option<String>,
+        menu_kind: BookmarkMenuKind,
+        return_folder: Option<BookmarkFolderReturn>,
     ) {
-        let has_url = url.is_some();
-        let kind = PopupKind::BookmarkMenu { spec, url };
+        let kind = PopupKind::BookmarkMenu {
+            spec,
+            url,
+            menu_kind,
+            return_folder,
+        };
         let scale = self.hidpi_scale.max(1.0) as f64;
         let (win_w, win_h) = (self.win_size.width as f64 / scale, self.win_size.height as f64 / scale);
         let (w, h) = (
             crate::chrome_ui::BOOKMARK_MENU_WIDTH as f64,
-            crate::chrome_ui::bookmark_menu_height(has_url) as f64,
+            crate::chrome_ui::bookmark_menu_height(menu_kind) as f64,
         );
         let x = (pos.x / scale + 2.0).min(win_w - w - 4.0).max(0.0);
         let y = (pos.y / scale + 2.0).min(win_h - h - 4.0).max(0.0);
@@ -566,11 +884,16 @@ impl BrowserApp {
     pub(super) fn handle_popup_action(&mut self, action: &str, new_tab: bool, event_loop: &dyn ActiveEventLoop) {
         if let Some(cmd) = action.strip_prefix("bm-ctx:") {
             let ctx = match self.popup.as_ref().map(|p| &p.kind) {
-                Some(PopupKind::BookmarkMenu { spec, url }) => Some((spec.clone(), url.clone())),
+                Some(PopupKind::BookmarkMenu {
+                    spec,
+                    url,
+                    return_folder,
+                    ..
+                }) => Some((spec.clone(), url.clone(), return_folder.clone())),
                 _ => None,
             };
             self.close_popup();
-            let Some((spec, url)) = ctx else {
+            let Some((spec, url, return_folder)) = ctx else {
                 return;
             };
             match cmd {
@@ -579,15 +902,97 @@ impl BrowserApp {
                         self.open_new_tab(&u);
                     }
                 }
+                "edit" => {
+                    let mode = if url.is_some() {
+                        BookmarkEditorMode::EditUrl { spec }
+                    } else {
+                        BookmarkEditorMode::EditFolder { spec }
+                    };
+                    self.open_bookmark_editor(event_loop, mode, return_folder);
+                }
+                "copy-url" => {
+                    if let Some(u) = url {
+                        let msg = match arboard::Clipboard::new().and_then(|mut c| c.set_text(u)) {
+                            Ok(()) => tr!("URL이 클립보드에 복사됨"),
+                            Err(_) => tr!("클립보드 접근 실패"),
+                        };
+                        self.set_status_note(msg);
+                        self.rebuild_chrome();
+                    }
+                }
+                "add-folder" => {
+                    self.open_bookmark_editor(
+                        event_loop,
+                        BookmarkEditorMode::AddFolder { parent_spec: spec },
+                        return_folder,
+                    );
+                }
+                "manager" => {
+                    self.navigate_current("rust://bookmarks");
+                }
                 "delete" if self.bookmarks.remove_spec(&spec).is_ok() => {
                     self.set_status_note(tr!("북마크 삭제됨"));
-                    self.rebuild_chrome();
-                    let cur_url = self.tabs[self.active_tab].url.clone();
-                    if cur_url.starts_with("rust://bookmarks") {
-                        self.navigate_current(&cur_url);
+                    self.reload_bookmark_views();
+                    if let Some(ret) = return_folder {
+                        self.reopen_bookmark_folder(event_loop, ret);
                     }
                 }
                 _ => {}
+            }
+            return;
+        }
+        if let Some(cmd) = action.strip_prefix("bm-edit:") {
+            match cmd {
+                "cancel" => {
+                    let return_folder = match self.popup.as_ref().map(|p| &p.kind) {
+                        Some(PopupKind::BookmarkEditor { return_folder, .. }) => return_folder.clone(),
+                        _ => None,
+                    };
+                    self.close_popup();
+                    if let Some(ret) = return_folder {
+                        self.reopen_bookmark_folder(event_loop, ret);
+                    }
+                }
+                "save" => self.submit_bookmark_editor(event_loop),
+                _ => {}
+            }
+            return;
+        }
+        if action == "popup-add-folder" {
+            let Some(ret) = self.bookmark_folder_return() else {
+                return;
+            };
+            if ret.root == BookmarkRootKind::Custom {
+                return;
+            }
+            let parent_spec = format_spec(ret.root, &ret.path);
+            self.open_bookmark_editor(event_loop, BookmarkEditorMode::AddFolder { parent_spec }, Some(ret));
+            return;
+        }
+        if let Some(spec) = action.strip_prefix("popup-edit:") {
+            let spec = spec.to_string();
+            let Some(ret) = self.bookmark_folder_return() else {
+                return;
+            };
+            let Some((_, url)) = self.bookmarks.peek_spec(&spec) else {
+                return;
+            };
+            let mode = if url.is_some() {
+                BookmarkEditorMode::EditUrl { spec }
+            } else {
+                BookmarkEditorMode::EditFolder { spec }
+            };
+            self.open_bookmark_editor(event_loop, mode, Some(ret));
+            return;
+        }
+        if let Some(spec) = action.strip_prefix("popup-del:") {
+            if self.bookmarks.remove_spec(spec).is_ok() {
+                self.set_status_note(tr!("북마크 삭제됨"));
+                if let Some(PopupKind::Bookmarks { selected, .. }) = self.popup.as_mut().map(|p| &mut p.kind) {
+                    *selected = None;
+                }
+                self.refresh_popup();
+                self.reload_bookmark_views();
             }
             return;
         }
@@ -751,7 +1156,7 @@ impl BrowserApp {
         popup.next_anim_frame = animating.then(|| Instant::now() + std::time::Duration::from_millis(16));
     }
 
-    fn bookmark_popup_key(&mut self, code: KeyCode) -> bool {
+    fn bookmark_popup_key(&mut self, code: KeyCode, event_loop: &dyn ActiveEventLoop) -> bool {
         let Some(PopupKind::Bookmarks {
             root,
             path,
@@ -759,12 +1164,15 @@ impl BrowserApp {
             root_title,
             index_offset,
             selected,
+            ..
         }) = self.popup.as_ref().map(|p| &p.kind)
         else {
             return false;
         };
+        let root_val = *root;
+        let path_val = path.clone();
         let Some((_, nodes, can_go_back, eff_offset)) =
-            self.build_popup_view_data(*root, path, *base_depth, *index_offset, root_title)
+            self.build_popup_view_data(root_val, &path_val, *base_depth, *index_offset, root_title)
         else {
             return false;
         };
@@ -801,6 +1209,40 @@ impl BrowserApp {
                 }
                 self.refresh_popup();
                 true
+            }
+            KeyCode::Delete => {
+                if let Some(idx) = cur_sel {
+                    let mut full = path_val;
+                    full.push(eff_offset + idx);
+                    let spec = format_spec(root_val, &full);
+                    if self.bookmarks.remove_spec(&spec).is_ok() {
+                        self.set_status_note(tr!("북마크 삭제됨"));
+                        let next_sel = if len <= 1 { None } else { Some(idx.min(len - 2)) };
+                        if let Some(PopupKind::Bookmarks { selected, .. }) = self.popup.as_mut().map(|p| &mut p.kind) {
+                            *selected = next_sel;
+                        }
+                        self.refresh_popup();
+                        self.reload_bookmark_views();
+                    }
+                    return true;
+                }
+                false
+            }
+            KeyCode::F2 => {
+                if let (Some(idx), Some(node)) = (cur_sel, chosen_node)
+                    && let Some(ret) = self.bookmark_folder_return()
+                {
+                    let mut full = path_val;
+                    full.push(eff_offset + idx);
+                    let spec = format_spec(root_val, &full);
+                    let mode = match node {
+                        BookmarkNode::Url(_) => BookmarkEditorMode::EditUrl { spec },
+                        BookmarkNode::Folder(_) => BookmarkEditorMode::EditFolder { spec },
+                    };
+                    self.open_bookmark_editor(event_loop, mode, Some(ret));
+                    return true;
+                }
+                false
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
                 if let (Some(idx), Some(node)) = (cur_sel, chosen_node) {
@@ -908,7 +1350,11 @@ impl BrowserApp {
                         self.close_popup();
                         return;
                     }
-                    if self.palette_key(code, event_loop) || self.find_key(code) || self.bookmark_popup_key(code) {
+                    if self.palette_key(code, event_loop)
+                        || self.find_key(code)
+                        || self.bookmark_editor_key(code, event_loop)
+                        || self.bookmark_popup_key(code, event_loop)
+                    {
                         return;
                     }
                     if code == KeyCode::Escape {
@@ -918,7 +1364,11 @@ impl BrowserApp {
                 }
                 let is_text_popup = matches!(
                     self.popup.as_ref().map(|p| &p.kind),
-                    Some(PopupKind::CommandPalette { .. } | PopupKind::FindBar { .. })
+                    Some(
+                        PopupKind::CommandPalette { .. }
+                            | PopupKind::FindBar { .. }
+                            | PopupKind::BookmarkEditor { .. }
+                    )
                 );
                 if is_text_popup {
                     let key_data = winit_key_event_to_blitz(&event, self.keyboard_modifiers.state());
@@ -967,6 +1417,73 @@ impl BrowserApp {
                 };
                 popup.pointer_pos = position;
                 let btn = mouse_button(&button);
+                // Right-click on a row inside a bookmark folder popup opens the context menu.
+                if state == ElementState::Released
+                    && btn == blitz_traits::events::MouseEventButton::Secondary
+                    && matches!(popup.kind, PopupKind::Bookmarks { .. })
+                {
+                    let c = popup.coords(position);
+                    let mut hit: Option<(String, Option<String>)> = None;
+                    let mut node_id = popup.doc.element_from_point(c.client_x, c.client_y);
+                    while let Some(id) = node_id {
+                        let Some(node) = popup.doc.get_node(id) else { break };
+                        if let Some(el) = node.element_data()
+                            && let Some(spec) = el.attr(blitz_dom::LocalName::from("data-bm-spec"))
+                        {
+                            let url = el
+                                .attr(blitz_dom::LocalName::from("data-bm-url"))
+                                .map(str::to_string);
+                            hit = Some((spec.to_string(), url));
+                            break;
+                        }
+                        node_id = node.parent;
+                    }
+                    if let (Some((spec, url)), Some(main_win)) = (hit, self.window.as_ref()) {
+                        let mo = super::helpers::client_origin_on_screen(&**main_win);
+                        let po = super::helpers::client_origin_on_screen(&*popup.window);
+                        let main_pos = PhysicalPosition::new(
+                            position.x + (po.x - mo.x) as f64,
+                            position.y + (po.y - mo.y) as f64,
+                        );
+                        let menu_kind = if url.is_some() {
+                            BookmarkMenuKind::Url
+                        } else {
+                            BookmarkMenuKind::Folder
+                        };
+                        let ret = self.bookmark_folder_return();
+                        self.open_bookmark_menu(event_loop, main_pos, spec, url, menu_kind, ret);
+                        return;
+                    }
+                }
+                // Track which input in the bookmark editor received focus via click.
+                if state == ElementState::Pressed
+                    && btn == blitz_traits::events::MouseEventButton::Main
+                    && matches!(popup.kind, PopupKind::BookmarkEditor { .. })
+                {
+                    let c = popup.coords(position);
+                    let mut clicked_input: Option<bool> = None;
+                    let mut node_id = popup.doc.element_from_point(c.client_x, c.client_y);
+                    while let Some(id) = node_id {
+                        let Some(node) = popup.doc.get_node(id) else { break };
+                        if let Some(el) = node.element_data()
+                            && let Some(el_id) = el.attr(blitz_dom::LocalName::from("id"))
+                        {
+                            if el_id == "bm-url-input" {
+                                clicked_input = Some(true);
+                                break;
+                            } else if el_id == "bm-title-input" {
+                                clicked_input = Some(false);
+                                break;
+                            }
+                        }
+                        node_id = node.parent;
+                    }
+                    if let (Some(is_url), PopupKind::BookmarkEditor { focused_url, .. }) =
+                        (clicked_input, &mut popup.kind)
+                    {
+                        *focused_url = is_url;
+                    }
+                }
                 match state {
                     ElementState::Pressed => popup.buttons |= btn.into(),
                     ElementState::Released => popup.buttons &= !MouseEventButtons::from(btn),

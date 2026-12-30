@@ -20,22 +20,30 @@ pub fn estimate_popup_height(item_count: usize, can_go_back: bool) -> u32 {
 const POPUP_CSS: &str = r#"
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
 .shell { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-strong); background: var(--surface); }
-.hdr { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-bottom: 1px solid var(--divider); background: var(--surface-2); flex-shrink: 0; }
+.hdr { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; border-bottom: 1px solid var(--divider); background: var(--surface-2); flex-shrink: 0; }
 .back { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; color: var(--text-2); }
 .back:hover { background: var(--hover); color: var(--text); }
 .hdr-ico { color: var(--text-2); display: inline-flex; }
 .hdr-title { flex: 1; font-size: 12px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; }
 .hdr-cnt { font-size: 11px; color: var(--text-2); padding: 1px 7px; border-radius: 999px; background: var(--surface-3); }
+.hdr-btn { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; color: var(--text-2); flex-shrink: 0; }
+.hdr-btn:hover { background: var(--hover); color: var(--text); }
+.hdr-btn:active { background: var(--press); }
 .list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
-.row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--text); }
+.row { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--text); }
 .row:hover { background: var(--hover); }
 .row:active { background: var(--press); }
 .row.sel { background: var(--surface-3); color: var(--text); font-weight: 600; }
 .fico { color: var(--amber); opacity: 0.85; display: inline-flex; flex-shrink: 0; }
-.title { flex: 1; white-space: nowrap; overflow: hidden; }
-.arrow { color: var(--text-3); display: inline-flex; }
+.title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
+.row-acts { display: none; align-items: center; gap: 2px; flex-shrink: 0; }
+.row:hover .row-acts, .row.sel .row-acts { display: flex; }
+.ract { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--text-3); flex-shrink: 0; }
+.ract:hover { background: var(--press); color: var(--text); }
+.ract.danger:hover { background: var(--danger-bg); color: var(--danger); }
+.arrow { color: var(--text-3); display: inline-flex; flex-shrink: 0; }
 .empty { padding: 18px; text-align: center; color: var(--text-3); font-size: 12px; }
-.ftr { display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 12px; border-top: 1px solid var(--divider); background: var(--surface-2); font-size: 11.5px; color: var(--text-2); flex-shrink: 0; }
+.ftr { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 12px; border-top: 1px solid var(--divider); background: var(--surface-2); font-size: 11.5px; color: var(--text-2); flex-shrink: 0; }
 .ftr:hover { background: var(--hover); color: var(--text); }
 "#;
 
@@ -68,16 +76,28 @@ pub fn page_menu_height() -> u32 {
     4 * 30 + 9 + 12
 }
 
+/// Kind of bookmark right-click context menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BookmarkMenuKind {
+    Url,
+    Folder,
+    BarBackground,
+}
+
 /// Logical width of the bookmark bar right-click menu.
 pub const BOOKMARK_MENU_WIDTH: u32 = 200;
 
-pub fn bookmark_menu_height(has_url: bool) -> u32 {
+pub fn bookmark_menu_height(kind: BookmarkMenuKind) -> u32 {
     // Rows × 30 + optional divider 9 + padding 2×5 + border 2.
-    if has_url { 2 * 30 + 9 + 12 } else { 30 + 12 }
+    match kind {
+        BookmarkMenuKind::Url => 4 * 30 + 9 + 12,
+        BookmarkMenuKind::Folder => 3 * 30 + 9 + 12,
+        BookmarkMenuKind::BarBackground => 2 * 30 + 12,
+    }
 }
 
-/// Bookmark bar chip right-click menu. Rows post `bm-ctx:<cmd>`.
-pub fn render_bookmark_menu_html(has_url: bool) -> String {
+/// Bookmark right-click context menu. Rows post `bm-ctx:<cmd>`.
+pub fn render_bookmark_menu_html(kind: BookmarkMenuKind) -> String {
     let mut h = String::with_capacity(2048);
     h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
     h.push_str(THEME_CSS);
@@ -95,20 +115,124 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .sep { height: 1px; margin: 4px 6px; background: var(--divider); }
 </style></head><body><div class="menu">"#,
     );
-    if has_url {
-        let _ = write!(
-            h,
-            r#"<div class="mi" data-action="bm-ctx:open-new-tab"><span class="ico">{}</span><span>⟦새 탭에서 열기⟧</span></div>"#,
-            svg(Icon::ExternalLink, 14)
-        );
-        h.push_str(r#"<div class="sep"></div>"#);
+    match kind {
+        BookmarkMenuKind::Url => {
+            let _ = write!(
+                h,
+                r#"<div class="mi" data-action="bm-ctx:open-new-tab"><span class="ico">{ext}</span><span>⟦새 탭에서 열기⟧</span></div>
+<div class="mi" data-action="bm-ctx:edit"><span class="ico">{edit}</span><span>⟦수정…⟧</span></div>
+<div class="mi" data-action="bm-ctx:copy-url"><span class="ico">{copy}</span><span>⟦URL 복사⟧</span></div>
+<div class="sep"></div>
+<div class="mi danger" data-action="bm-ctx:delete"><span class="ico">{trash}</span><span>⟦삭제⟧</span></div>"#,
+                ext = svg(Icon::ExternalLink, 14),
+                edit = svg(Icon::Edit, 14),
+                copy = svg(Icon::Copy, 14),
+                trash = svg(Icon::Trash, 14),
+            );
+        }
+        BookmarkMenuKind::Folder => {
+            let _ = write!(
+                h,
+                r#"<div class="mi" data-action="bm-ctx:edit"><span class="ico">{edit}</span><span>⟦이름 변경…⟧</span></div>
+<div class="mi" data-action="bm-ctx:add-folder"><span class="ico">{fplus}</span><span>⟦새 폴더 추가…⟧</span></div>
+<div class="sep"></div>
+<div class="mi danger" data-action="bm-ctx:delete"><span class="ico">{trash}</span><span>⟦삭제⟧</span></div>"#,
+                edit = svg(Icon::Edit, 14),
+                fplus = svg(Icon::FolderPlus, 14),
+                trash = svg(Icon::Trash, 14),
+            );
+        }
+        BookmarkMenuKind::BarBackground => {
+            let _ = write!(
+                h,
+                r#"<div class="mi" data-action="bm-ctx:add-folder"><span class="ico">{fplus}</span><span>⟦새 폴더 추가…⟧</span></div>
+<div class="mi" data-action="bm-ctx:manager"><span class="ico">{ext}</span><span>⟦북마크 관리자 열기⟧</span></div>"#,
+                fplus = svg(Icon::FolderPlus, 14),
+                ext = svg(Icon::ExternalLink, 14),
+            );
+        }
     }
+    h.push_str("</div></body></html>");
+    crate::i18n::localize(&h)
+}
+
+/// Logical width of the bookmark editor dialog popup.
+pub const BOOKMARK_EDITOR_WIDTH: u32 = 360;
+
+pub fn bookmark_editor_height(has_url: bool, has_error: bool) -> u32 {
+    (if has_url { 214 } else { 156 }) + if has_error { 24 } else { 0 }
+}
+
+const BM_EDITOR_CSS: &str = r#"
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
+.ed-shell { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-strong); background: var(--surface); }
+.ed-hdr { display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--divider); background: var(--surface-2); flex-shrink: 0; }
+.ed-title { font-size: 13px; font-weight: 700; color: var(--text); }
+.ed-close { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; color: var(--text-2); }
+.ed-close:hover { background: var(--hover); color: var(--text); }
+.ed-body { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 10px; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.lbl { font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+.ed-input {
+  width: 100%; height: 32px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--omni);
+  color: var(--text); font-size: 12.5px; outline: none; user-select: text; cursor: text;
+}
+.ed-input:focus { background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.ed-err { font-size: 11.5px; color: var(--danger); line-height: 1.3; }
+.ed-ftr { display: flex; align-items: center; justify-content: flex-end; gap: 8px; height: 44px; padding: 0 14px; border-top: 1px solid var(--divider); background: var(--surface-2); flex-shrink: 0; }
+.ed-btn {
+  display: inline-flex; align-items: center; justify-content: center; height: 28px; padding: 0 14px;
+  border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface);
+  font-size: 12px; font-weight: 600; color: var(--text);
+}
+.ed-btn:hover { background: var(--hover); }
+.ed-btn:active { background: var(--press); }
+.ed-btn.primary { background: var(--ink); border-color: var(--ink); color: var(--ink-fg); }
+.ed-btn.primary:hover { opacity: 0.88; }
+"#;
+
+pub fn render_bookmark_editor_html(
+    heading: &str,
+    title_val: &str,
+    url_val: Option<&str>,
+    submit_label: &str,
+    error: Option<&str>,
+) -> String {
+    let mut h = String::with_capacity(2800);
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
+    h.push_str(THEME_CSS);
+    h.push_str(BM_EDITOR_CSS);
+    let url_field = match url_val {
+        Some(u) => format!(
+            r#"<div class="field"><span class="lbl">URL</span><input id="bm-url-input" class="ed-input" type="text" value="{}" placeholder="https://..." /></div>"#,
+            html_escape(u),
+        ),
+        None => String::new(),
+    };
+    let err_html = match error {
+        Some(msg) if !msg.is_empty() => format!(r#"<div class="ed-err">{}</div>"#, html_escape(msg)),
+        _ => String::new(),
+    };
     let _ = write!(
         h,
-        r#"<div class="mi danger" data-action="bm-ctx:delete"><span class="ico">{}</span><span>⟦삭제⟧</span></div>"#,
-        svg(Icon::Trash, 14)
+        r#"</style></head><body><div class="ed-shell">
+<div class="ed-hdr"><span class="ed-title">{heading}</span><div class="ed-close" data-action="bm-edit:cancel">{close}</div></div>
+<div class="ed-body">
+  <div class="field"><span class="lbl">⟦이름⟧</span><input id="bm-title-input" class="ed-input" type="text" value="{title}" /></div>
+  {url_field}
+  {err_html}
+</div>
+<div class="ed-ftr">
+  <div class="ed-btn" data-action="bm-edit:cancel">⟦취소⟧</div>
+  <div class="ed-btn primary" data-action="bm-edit:save">{submit}</div>
+</div>
+</div></body></html>"#,
+        heading = html_escape(heading),
+        close = svg(Icon::Close, 13),
+        title = html_escape(title_val),
+        submit = html_escape(submit_label),
     );
-    h.push_str("</div></body></html>");
     crate::i18n::localize(&h)
 }
 
@@ -160,8 +284,10 @@ pub fn render_bookmark_popup_html(
     can_go_back: bool,
     index_offset: usize,
     selected: Option<usize>,
+    parent_spec: &str,
+    can_add_folder: bool,
 ) -> String {
-    let mut h = String::with_capacity(4096 + nodes.len() * 280);
+    let mut h = String::with_capacity(4096 + nodes.len() * 380);
     h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
     h.push_str(THEME_CSS);
     h.push_str(POPUP_CSS);
@@ -175,33 +301,47 @@ pub fn render_bookmark_popup_html(
     } else {
         let _ = write!(h, r#"<span class="hdr-ico">{}</span>"#, svg(Icon::Folder, 14));
     }
+    let add_btn = if can_add_folder {
+        format!(
+            r#"<div class="hdr-btn" data-action="popup-add-folder" title="⟦새 폴더 추가⟧">{}</div>"#,
+            svg(Icon::FolderPlus, 13),
+        )
+    } else {
+        String::new()
+    };
     let _ = write!(
         h,
-        r#"<div class="hdr-title">{}</div><span class="hdr-cnt num">{}</span></div><div class="list">"#,
+        r#"<div class="hdr-title">{}</div>{add_btn}<span class="hdr-cnt num">{}</span></div><div class="list">"#,
         html_escape(title),
         nodes.len(),
     );
 
     let folder_svg = svg(Icon::Folder, 14);
     let chev_svg = svg(Icon::ChevronRight, 13);
+    let edit_svg = svg(Icon::Edit, 12);
+    let trash_svg = svg(Icon::Trash, 12);
     for (idx, node) in nodes.iter().enumerate() {
         let abs_idx = index_offset + idx;
         let sel = if selected == Some(idx) { " sel" } else { "" };
+        let item_spec = format!("{parent_spec}-{abs_idx}");
+        let acts = format!(
+            r#"<span class="row-acts"><span class="ract" data-action="popup-edit:{item_spec}" title="⟦수정⟧">{edit_svg}</span><span class="ract danger" data-action="popup-del:{item_spec}" title="⟦삭제⟧">{trash_svg}</span></span>"#
+        );
         match node {
             BookmarkNode::Folder(folder) => {
                 let _ = write!(
                     h,
-                    r#"<div class="row{sel}" data-action="popup-enter:{abs_idx}"><span class="fico">{folder_svg}</span><span class="title">{}</span><span class="arrow">{chev_svg}</span></div>"#,
-                    html_escape(&truncate_chars(&folder.title, 30)),
+                    r#"<div class="row{sel}" data-action="popup-enter:{abs_idx}" data-bm-spec="{item_spec}"><span class="fico">{folder_svg}</span><span class="title">{}</span>{acts}<span class="arrow">{chev_svg}</span></div>"#,
+                    html_escape(&truncate_chars(&folder.title, 26)),
                 );
             }
             BookmarkNode::Url(item) => {
                 let _ = write!(
                     h,
-                    r#"<div class="row{sel}" data-action="popup-open:{url}">{fav}<span class="title">{name}</span></div>"#,
+                    r#"<div class="row{sel}" data-action="popup-open:{url}" data-bm-spec="{item_spec}" data-bm-url="{url}">{fav}<span class="title">{name}</span>{acts}</div>"#,
                     url = html_escape(&item.url),
                     fav = favicon_html(&item.title, &item.url),
-                    name = html_escape(&truncate_chars(&item.title, 34)),
+                    name = html_escape(&truncate_chars(&item.title, 30)),
                 );
             }
         }

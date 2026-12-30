@@ -10,11 +10,11 @@ pub use pages::{
     render_welcome_page,
 };
 pub use popups::{
-    BOOKMARK_MENU_WIDTH, PAGE_MENU_WIDTH, PaletteEntry, PaletteIcon, bookmark_menu_height, downloads_popup_height,
-    estimate_popup_height, page_menu_height, palette_popup_height, render_bookmark_menu_html,
-    render_bookmark_popup_html, render_command_palette_list_html, render_command_palette_shell_html,
-    render_downloads_popup_html, render_find_bar_html, render_page_menu_html, render_suggest_popup_html,
-    suggest_popup_height,
+    BOOKMARK_EDITOR_WIDTH, BOOKMARK_MENU_WIDTH, BookmarkMenuKind, PAGE_MENU_WIDTH, PaletteEntry, PaletteIcon,
+    bookmark_editor_height, bookmark_menu_height, downloads_popup_height, estimate_popup_height, page_menu_height,
+    palette_popup_height, render_bookmark_editor_html, render_bookmark_menu_html, render_bookmark_popup_html,
+    render_command_palette_list_html, render_command_palette_shell_html, render_downloads_popup_html,
+    render_find_bar_html, render_page_menu_html, render_suggest_popup_html, suggest_popup_height,
 };
 pub use sidebar::{SidebarMotion, SidebarPicker, SidebarRenderState, chat_input_height, render_sidebar_html};
 pub use skeleton::{page_skeleton_key, render_page_skeleton_html};

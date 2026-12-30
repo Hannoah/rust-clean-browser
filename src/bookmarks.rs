@@ -235,6 +235,104 @@ impl BookmarkStore {
         removed
     }
 
+    /// Returns `(title, Some(url))` for a bookmark URL or `(title, None)` for a folder.
+    pub fn peek_spec(&self, spec: &str) -> Option<(String, Option<String>)> {
+        let (kind, path) = parse_folder_spec(spec);
+        if path.is_empty() {
+            return None;
+        }
+        match kind {
+            BookmarkRootKind::Custom => {
+                if path.len() != 1 {
+                    return None;
+                }
+                self.custom
+                    .get(path[0])
+                    .map(|b| (b.title.clone(), Some(b.url.clone())))
+            }
+            BookmarkRootKind::Bar | BookmarkRootKind::Other => {
+                let (parent, idx) = (&path[..path.len() - 1], path[path.len() - 1]);
+                let (_, nodes) = self.resolve_folder(kind, parent)?;
+                match nodes.get(idx)? {
+                    BookmarkNode::Url(item) => Some((item.title.clone(), Some(item.url.clone()))),
+                    BookmarkNode::Folder(folder) => Some((folder.title.clone(), None)),
+                }
+            }
+        }
+    }
+
+    /// Updates a bookmark URL (title and optional URL) or renames a folder identified by `spec`.
+    pub fn update_spec(&mut self, spec: &str, new_title: &str, new_url: Option<&str>) -> Result<(), String> {
+        self.update_spec_in_memory(spec, new_title, new_url)?;
+        self.save_custom_file();
+        Ok(())
+    }
+
+    pub fn update_spec_in_memory(&mut self, spec: &str, new_title: &str, new_url: Option<&str>) -> Result<(), String> {
+        let (kind, path) = parse_folder_spec(spec);
+        if path.is_empty() {
+            return Err(tr!("북마크를 찾을 수 없습니다.").to_string());
+        }
+        match kind {
+            BookmarkRootKind::Custom => {
+                if path.len() != 1 || path[0] >= self.custom.len() {
+                    return Err(tr!("북마크를 찾을 수 없습니다.").to_string());
+                }
+                let item = &mut self.custom[path[0]];
+                apply_url_update(item, new_title, new_url)
+            }
+            BookmarkRootKind::Bar | BookmarkRootKind::Other => {
+                let (parent, idx) = (&path[..path.len() - 1], path[path.len() - 1]);
+                let root = if kind == BookmarkRootKind::Bar {
+                    &mut self.bar
+                } else {
+                    &mut self.other
+                };
+                let list = folder_children_mut(root, parent)?;
+                let Some(node) = list.get_mut(idx) else {
+                    return Err(tr!("북마크 인덱스가 범위를 벗어났습니다.").to_string());
+                };
+                match node {
+                    BookmarkNode::Url(item) => apply_url_update(item, new_title, new_url),
+                    BookmarkNode::Folder(folder) => {
+                        let t = new_title.trim();
+                        if t.is_empty() {
+                            return Err(tr!("이름을 입력하세요.").to_string());
+                        }
+                        folder.title = t.to_string();
+                        Ok(())
+                    }
+                }
+            }
+        }
+    }
+
+    /// Creates a new empty folder under `parent_spec` (`"bar"`, `"bar-0"`, `"other"`, etc.).
+    pub fn add_folder(&mut self, parent_spec: &str, title: &str) -> Result<(), String> {
+        self.add_folder_in_memory(parent_spec, title)?;
+        self.save_custom_file();
+        Ok(())
+    }
+
+    pub fn add_folder_in_memory(&mut self, parent_spec: &str, title: &str) -> Result<(), String> {
+        let t = title.trim();
+        if t.is_empty() {
+            return Err(tr!("이름을 입력하세요.").to_string());
+        }
+        let (kind, path) = parse_folder_spec(parent_spec);
+        let root = match kind {
+            BookmarkRootKind::Custom => return Err(tr!("잘못된 대상 폴더입니다.").to_string()),
+            BookmarkRootKind::Bar => &mut self.bar,
+            BookmarkRootKind::Other => &mut self.other,
+        };
+        let list = folder_children_mut(root, &path)?;
+        list.push(BookmarkNode::Folder(BookmarkFolder {
+            title: t.to_string(),
+            children: Vec::new(),
+        }));
+        Ok(())
+    }
+
     /// Removes a bookmark URL or folder identified by spec (`"custom-0"`, `"bar-1"`, `"bar-1-0"`, `"other-0"`).
     /// Returns the removed node's title.
     pub fn remove_spec(&mut self, spec: &str) -> Result<String, String> {
@@ -527,6 +625,20 @@ impl BookmarkStore {
     }
 }
 
+pub fn format_spec(root: BookmarkRootKind, path: &[usize]) -> String {
+    let mut s = match root {
+        BookmarkRootKind::Bar => "bar",
+        BookmarkRootKind::Other => "other",
+        BookmarkRootKind::Custom => "custom",
+    }
+    .to_string();
+    for &idx in path {
+        s.push('-');
+        s.push_str(&idx.to_string());
+    }
+    s
+}
+
 pub fn parse_folder_spec(spec: &str) -> (BookmarkRootKind, Vec<usize>) {
     let mut parts = spec.split('-');
     let kind = match parts.next() {
@@ -785,6 +897,28 @@ fn parse_chrome_bookmarks(path: &Path) -> Result<(Vec<BookmarkNode>, Vec<Bookmar
     }
 
     Ok((bar, other))
+}
+
+fn apply_url_update(item: &mut BookmarkItem, new_title: &str, new_url: Option<&str>) -> Result<(), String> {
+    if let Some(raw) = new_url {
+        let trimmed = raw.trim();
+        let normalized = if !trimmed.is_empty() && !trimmed.contains("://") {
+            format!("https://{trimmed}")
+        } else {
+            trimmed.to_string()
+        };
+        if !is_allowed_bookmark_url(&normalized) {
+            return Err(tr!("허용되지 않은 북마크 주소 형식입니다.").to_string());
+        }
+        item.url = normalized;
+    }
+    let t = new_title.trim();
+    item.title = if t.is_empty() {
+        item.url.clone()
+    } else {
+        t.to_string()
+    };
+    Ok(())
 }
 
 fn is_allowed_bookmark_url(url: &str) -> bool {
@@ -1080,5 +1214,98 @@ mod tests {
         assert_eq!(store.remove_spec_in_memory("bar-0").unwrap(), "Top");
         assert_eq!(store.remove_spec_in_memory("bar-0").unwrap(), "Folder");
         assert!(store.bar.is_empty());
+    }
+
+    #[test]
+    fn format_peek_update_and_add_folder() {
+        assert_eq!(format_spec(BookmarkRootKind::Bar, &[]), "bar");
+        assert_eq!(format_spec(BookmarkRootKind::Bar, &[0, 2]), "bar-0-2");
+        assert_eq!(format_spec(BookmarkRootKind::Other, &[1]), "other-1");
+        assert_eq!(format_spec(BookmarkRootKind::Custom, &[0]), "custom-0");
+
+        let mut store = BookmarkStore {
+            source_label: "Test".into(),
+            custom: vec![BookmarkItem {
+                title: "Custom".into(),
+                url: "https://custom.example/".into(),
+            }],
+            bar: vec![
+                BookmarkNode::Url(BookmarkItem {
+                    title: "Top".into(),
+                    url: "https://top.example/".into(),
+                }),
+                BookmarkNode::Folder(BookmarkFolder {
+                    title: "Docs".into(),
+                    children: vec![BookmarkNode::Url(BookmarkItem {
+                        title: "Nested".into(),
+                        url: "https://nested.example/".into(),
+                    })],
+                }),
+            ],
+            other: Vec::new(),
+        };
+
+        assert_eq!(store.peek_spec("bar"), None);
+        assert_eq!(store.peek_spec("custom-0-0"), None);
+        assert_eq!(
+            store.peek_spec("custom-0"),
+            Some(("Custom".into(), Some("https://custom.example/".into())))
+        );
+        assert_eq!(
+            store.peek_spec("bar-1-0"),
+            Some(("Nested".into(), Some("https://nested.example/".into())))
+        );
+        assert_eq!(store.peek_spec("bar-1"), Some(("Docs".into(), None)));
+
+        // Custom URL update with auto https:// prefix.
+        store
+            .update_spec_in_memory("custom-0", "  New Custom  ", Some("example.org/path"))
+            .unwrap();
+        assert_eq!(
+            store.peek_spec("custom-0"),
+            Some(("New Custom".into(), Some("https://example.org/path".into())))
+        );
+
+        // Bar URL update with empty title falls back to URL.
+        store
+            .update_spec_in_memory("bar-0", "   ", Some("https://updated.example/"))
+            .unwrap();
+        assert_eq!(
+            store.peek_spec("bar-0"),
+            Some((
+                "https://updated.example/".into(),
+                Some("https://updated.example/".into())
+            ))
+        );
+
+        // Nested URL update rejects invalid URL scheme.
+        assert!(
+            store
+                .update_spec_in_memory("bar-1-0", "Bad", Some("javascript:alert(1)"))
+                .is_err()
+        );
+        assert!(store.update_spec_in_memory("bar-1-0", "Bad", Some("")).is_err());
+        store
+            .update_spec_in_memory("bar-1-0", "Renamed Nested", None)
+            .unwrap();
+        assert_eq!(
+            store.peek_spec("bar-1-0"),
+            Some(("Renamed Nested".into(), Some("https://nested.example/".into())))
+        );
+
+        // Folder rename & empty name rejection.
+        assert!(store.update_spec_in_memory("bar-1", "   ", None).is_err());
+        store.update_spec_in_memory("bar-1", "  Guides  ", None).unwrap();
+        assert_eq!(store.peek_spec("bar-1"), Some(("Guides".into(), None)));
+
+        // Add folder: bar root, nested, other root, custom rejection, empty rejection.
+        assert!(store.add_folder_in_memory("custom", "Nope").is_err());
+        assert!(store.add_folder_in_memory("bar", "   ").is_err());
+        store.add_folder_in_memory("bar", "Tools").unwrap();
+        assert_eq!(store.peek_spec("bar-2"), Some(("Tools".into(), None)));
+        store.add_folder_in_memory("bar-1", "Sub").unwrap();
+        assert_eq!(store.peek_spec("bar-1-1"), Some(("Sub".into(), None)));
+        store.add_folder_in_memory("other", "Archive").unwrap();
+        assert_eq!(store.peek_spec("other-0"), Some(("Archive".into(), None)));
     }
 }

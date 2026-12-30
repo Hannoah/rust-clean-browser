@@ -445,13 +445,15 @@ impl BrowserApp {
         let mut favicons_changed = false;
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
-                AppEvent::Favicon(next) => {
-                    self.favicon_inflight = false;
-                    self.favicon_abort = None;
+                AppEvent::Favicon { id, next } => {
+                    self.favicon_inflight.remove(&id);
                     match next {
                         favicon::Next::Done { changed } => favicons_changed |= changed,
                         favicon::Next::Then(job) => self.favicon_queue.push_front(job),
                     }
+                }
+                AppEvent::WebViewFavicon { page_url, data_url } => {
+                    favicons_changed |= favicon::store_from_webview(&page_url, &data_url);
                 }
                 AppEvent::WebViewIcons { page_url, links } => {
                     self.request_favicon_known(&page_url, &links);
@@ -1010,6 +1012,20 @@ impl BrowserApp {
                     index_offset,
                     title,
                 } => self.open_bookmark_popup(event_loop, key, root, path, index_offset, title),
+                AppEvent::OpenBookmarkEditor { spec, add_folder } => {
+                    let mode = if add_folder {
+                        super::popup::BookmarkEditorMode::AddFolder { parent_spec: spec }
+                    } else if self
+                        .bookmarks
+                        .peek_spec(&spec)
+                        .is_some_and(|(_, u)| u.is_some())
+                    {
+                        super::popup::BookmarkEditorMode::EditUrl { spec }
+                    } else {
+                        super::popup::BookmarkEditorMode::EditFolder { spec }
+                    };
+                    self.open_bookmark_editor(event_loop, mode, None);
+                }
                 AppEvent::PopupAction { action, new_tab } => {
                     self.handle_popup_action(&action, new_tab, event_loop);
                 }

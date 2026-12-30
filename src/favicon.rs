@@ -1,10 +1,14 @@
-//! Site favicons, cached on disk as `<app data>/favicons2/<key>.png|.svg` (raster icons are
+//! Site favicons, cached on disk as `<app data>/favicons3/<key>.png|.svg` (raster icons are
 //! shrunk to 64px; SVG is kept as-is and rendered by Blitz). UI code only renders `<img>` for
 //! cached keys and falls back to the monogram badge otherwise.
 //!
 //! The icon is always the one the service declares (`<link rel=icon>`), like Chrome does:
-//! - rendered pages hand over their links (`begin_fetch_known`), which also refreshes stale icons;
-//! - unvisited URLs (bookmarks) fetch the page first to read its links (`begin_fetch`);
+//! - JS-mode WebView2 pages capture the rendered icon to a 64px PNG (`store_from_webview`) so
+//!   authenticated icons, `data:` URIs and styled SVGs work cleanly;
+//! - Clean-mode rendered pages hand over their links (`begin_fetch_known`), which also refreshes
+//!   stale icons and supports inline `data:` URIs;
+//! - unvisited URLs (bookmarks) fetch the page first to read its links (`begin_fetch`), ignoring
+//!   cross-site or same-site login/SSO redirects;
 //! - `/favicon.ico` is only the last resort.
 
 use serde::Deserialize;
@@ -15,11 +19,27 @@ use url::Url;
 
 const ICON_PX: u32 = 64;
 /// Hosts without a usable icon are not retried for this long (`<key>.none` marker files).
-const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(3 * 24 * 3600);
+const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
 /// Hosts serving several products with different icons under one domain: the first path
 /// segment becomes part of the cache key (`/wiki` = Confluence, `/jira` = Jira, ...).
 // ponytail: explicit list; add hosts here as mismatches show up.
-const MULTI_APP_HOSTS: &[&str] = &["atlassian.net", "docs.google.com"];
+const MULTI_APP_HOSTS: &[&str] = &[
+    "atlassian.net",
+    "docs.google.com",
+    "google.com",
+    "microsoft.com",
+    "office.com",
+    "live.com",
+    "sharepoint.com",
+    "azure.com",
+    "cloud.google.com",
+    "aws.amazon.com",
+    "naver.com",
+    "kakao.com",
+    "daum.net",
+    "github.io",
+    "sas.com",
+];
 
 /// One `<link>` element (from page HTML, or from a WebView via JSON).
 #[derive(Debug, Default, Deserialize)]
@@ -42,6 +62,13 @@ pub enum Job {
     Icon {
         key: String,
         url: Url,
+        fallback: Option<Url>,
+        guess: bool,
+    },
+    /// Store an already-decoded inline (`data:` URI) icon without network I/O.
+    Inline {
+        key: String,
+        bytes: Vec<u8>,
         fallback: Option<Url>,
         guess: bool,
     },
@@ -70,11 +97,13 @@ fn state() -> &'static Mutex<State> {
     static STATE: OnceLock<Mutex<State>> = OnceLock::new();
     STATE.get_or_init(|| {
         let base = crate::bookmarks::app_data_dir();
-        // The v1 cache held guessed `/favicon.ico` files keyed by host only: drop it.
-        if let Some(old) = base.as_ref().map(|d| d.join("favicons")) {
-            let _ = std::fs::remove_dir_all(old);
+        // Older caches held host-only `/favicon.ico` files or stale SVG/SSO entries: drop them.
+        for legacy in ["favicons", "favicons2"] {
+            if let Some(old) = base.as_ref().map(|d| d.join(legacy)) {
+                let _ = std::fs::remove_dir_all(old);
+            }
         }
-        let dir = base.map(|d| d.join("favicons2"));
+        let dir = base.map(|d| d.join("favicons3"));
         let mut ready = HashMap::new();
         let mut failed = HashSet::new();
         for entry in dir
@@ -139,9 +168,13 @@ fn cache_key(page: &Url) -> Option<String> {
         .path_segments()
         .and_then(|mut s| s.next())
         .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+    let host_with_port = match page.port() {
+        Some(port) => format!("{host}_{port}"),
+        None => host.to_string(),
+    };
     let mut key = match segment {
-        Some(seg) if multi => format!("{host}~{seg}"),
-        _ => host.to_string(),
+        Some(seg) if multi => format!("{host_with_port}~{seg}"),
+        _ => host_with_port,
     };
     let reserved = matches!(
         key.as_str(),
@@ -210,8 +243,36 @@ pub fn begin_fetch_known(page_url: &str, links: &[Link]) -> Option<Job> {
     let key = cache_key(&page)?;
     let ico = page.join("/favicon.ico").ok()?;
     let mut st = state().lock().ok()?;
+    // Actively visiting a page clears any previous failed-guess lockout so its icon can retry.
+    if st.failed.remove(&key)
+        && let Some(dir) = st.dir.as_ref()
+    {
+        let _ = std::fs::remove_file(dir.join(format!("{key}.none")));
+    }
     let have_icon = st.ready.contains_key(&key);
     match pick_icon(links, &page) {
+        Some(icon) if icon.scheme() == "data" => {
+            if !st.attempted.insert(format!("{key} {icon}")) {
+                return None;
+            }
+            st.attempted.insert(key.clone());
+            let fallback = (!have_icon).then_some(ico);
+            if let Some(bytes) = decode_data_uri(icon.as_str()) {
+                Some(Job::Inline {
+                    key,
+                    bytes,
+                    fallback,
+                    guess: !have_icon,
+                })
+            } else {
+                fallback.map(|url| Job::Icon {
+                    key,
+                    url,
+                    fallback: None,
+                    guess: !have_icon,
+                })
+            }
+        }
         Some(icon) => {
             if !st.attempted.insert(format!("{key} {icon}")) {
                 return None;
@@ -226,7 +287,7 @@ pub fn begin_fetch_known(page_url: &str, links: &[Link]) -> Option<Job> {
             })
         }
         None => {
-            if have_icon || st.failed.contains(&key) || !st.attempted.insert(key.clone()) {
+            if have_icon || !st.attempted.insert(key.clone()) {
                 return None;
             }
             Some(Job::Icon {
@@ -239,19 +300,106 @@ pub fn begin_fetch_known(page_url: &str, links: &[Link]) -> Option<Job> {
     }
 }
 
+/// Stores a rasterized PNG `data:` URI captured directly from a JS-mode WebView2 canvas
+/// (works for authenticated/SSO icons and styled SVGs). Returns `true` if the cached icon changed.
+pub fn store_from_webview(page_url: &str, data_url: &str) -> bool {
+    let Some(page) = Url::parse(page_url).ok() else {
+        return false;
+    };
+    let Some(key) = cache_key(&page) else {
+        return false;
+    };
+    let Some(bytes) = decode_data_uri(data_url) else {
+        return false;
+    };
+    if let Ok(mut st) = state().lock() {
+        st.attempted.insert(key.clone());
+        st.failed.remove(&key);
+    }
+    store(&key, &bytes).unwrap_or(false)
+}
+
+/// Decodes a `data:image/...` URI (either `;base64,` or percent-encoded text like SVG).
+fn decode_data_uri(uri: &str) -> Option<Vec<u8>> {
+    let rest = uri.strip_prefix("data:")?;
+    let (meta, payload) = rest.split_once(',')?;
+    let meta_lower = meta.trim().to_ascii_lowercase();
+    let is_base64 = meta_lower.ends_with(";base64");
+    let mime = meta_lower
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if !mime.starts_with("image/") {
+        return None;
+    }
+    let bytes = if is_base64 {
+        let cleaned: String = payload.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+        if cleaned.len() > MAX_ICON_BYTES * 2 {
+            return None;
+        }
+        crate::chat::decode_base64(&cleaned)?
+    } else {
+        let decoded = percent_decode_bytes(payload.as_bytes());
+        decoded
+    };
+    if bytes.is_empty() || bytes.len() > MAX_ICON_BYTES {
+        return None;
+    }
+    Some(bytes)
+}
+
+fn percent_decode_bytes(input: &[u8]) -> Vec<u8> {
+    let hex = |b: u8| match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    };
+    let mut out = Vec::with_capacity(input.len());
+    let mut i = 0;
+    while i < input.len() {
+        if input[i] == b'%'
+            && i + 2 < input.len()
+            && let (Some(hi), Some(lo)) = (hex(input[i + 1]), hex(input[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(input[i]);
+        i += 1;
+    }
+    out
+}
+
 /// Result of a `Job::Page` fetch: pick the page's declared icon, else `/favicon.ico`.
 /// `bytes` is `None` when the page could not be fetched.
 pub fn page_fetched(key: String, requested: &Url, final_url: &str, bytes: Option<&[u8]>) -> Job {
     let ico = requested.join("/favicon.ico").expect("http(s) URL");
     let declared = bytes.zip(Url::parse(final_url).ok()).and_then(|(bytes, page)| {
-        // A sign-in redirect lands on another site whose icon isn't this service's.
-        if !same_site(requested, &page) {
+        // A sign-in/SSO redirect lands on a login page whose icon isn't this service's.
+        if is_login_redirect(requested, &page) {
             return None;
         }
         let html = String::from_utf8_lossy(&bytes[..bytes.len().min(512 * 1024)]);
         pick_icon(&links_in_html(&html), &page)
     });
     match declared {
+        Some(url) if url.scheme() == "data" => match decode_data_uri(url.as_str()) {
+            Some(bytes) => Job::Inline {
+                key,
+                bytes,
+                fallback: Some(ico),
+                guess: true,
+            },
+            None => Job::Icon {
+                key,
+                url: ico,
+                fallback: None,
+                guess: true,
+            },
+        },
         Some(url) => {
             let fallback = (url != ico).then_some(ico);
             Job::Icon {
@@ -268,6 +416,33 @@ pub fn page_fetched(key: String, requested: &Url, final_url: &str, bytes: Option
             guess: true,
         },
     }
+}
+
+fn is_login_redirect(requested: &Url, final_url: &Url) -> bool {
+    if !same_site(requested, final_url) {
+        return true;
+    }
+    let req_host = requested.host_str().unwrap_or("").to_ascii_lowercase();
+    let fin_host = final_url.host_str().unwrap_or("").to_ascii_lowercase();
+    if req_host != fin_host {
+        const LOGIN_PREFIXES: &[&str] = &[
+            "login.", "auth.", "sso.", "signin.", "id.", "accounts.", "oauth.",
+        ];
+        if LOGIN_PREFIXES.iter().any(|p| fin_host.starts_with(p))
+            && !LOGIN_PREFIXES.iter().any(|p| req_host.starts_with(p))
+        {
+            return true;
+        }
+    }
+    let req_path = requested.path().to_ascii_lowercase();
+    let fin_path = final_url.path().to_ascii_lowercase();
+    if req_path != fin_path {
+        const LOGIN_PATHS: &[&str] = &["/login", "/signin", "/sign-in", "/sso", "/oauth", "/saml", "/auth/"];
+        if LOGIN_PATHS.iter().any(|p| fin_path.contains(p)) && !LOGIN_PATHS.iter().any(|p| req_path.contains(p)) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Result of a `Job::Icon` fetch (`bytes`: `None` on network/HTTP failure).
@@ -312,7 +487,8 @@ fn same_site(a: &Url, b: &Url) -> bool {
 }
 
 /// Best icon among `links`, resolved against `page`: `rel=icon` over `apple-touch-icon`;
-/// 32–96px raster first, then SVG / unsized, then larger, then 16px. Ties keep document order.
+/// raster icons beat SVG (Blitz strips `<style>` from remote SVGs), with 32–96px preferred first,
+/// then >96px, unsized, <32px, and SVG last. Ties keep document order.
 pub fn pick_icon(links: &[Link], page: &Url) -> Option<Url> {
     let mut best: Option<(u32, Url)> = None;
     for link in links {
@@ -326,22 +502,41 @@ pub fn pick_icon(links: &[Link], page: &Url) -> Option<Url> {
         let Ok(url) = page.join(&href) else {
             continue;
         };
-        // Only http(s) icons are fetched (no data:/javascript:/blob:/file:).
-        if !matches!(url.scheme(), "http" | "https") {
-            continue;
+        // Allow http(s) and inline `data:image/...` URIs only (no javascript:/blob:/file:).
+        match url.scheme() {
+            "http" | "https" => {}
+            "data" => {
+                if !url
+                    .as_str()
+                    .get(5..)
+                    .is_some_and(|rest| rest.trim_start().to_ascii_lowercase().starts_with("image/"))
+                {
+                    continue;
+                }
+            }
+            _ => continue,
         }
-        let svg = link.ty.contains("svg") || url.path().to_ascii_lowercase().ends_with(".svg");
+        let is_svg = link.ty.to_ascii_lowercase().contains("svg")
+            || url.path().to_ascii_lowercase().ends_with(".svg")
+            || (url.scheme() == "data"
+                && url
+                    .as_str()
+                    .get(5..)
+                    .is_some_and(|rest| rest.trim_start().to_ascii_lowercase().starts_with("image/svg+xml")));
         let size = link
             .sizes
             .split_ascii_whitespace()
             .filter_map(|s| s.to_ascii_lowercase().split_once('x')?.0.parse::<u32>().ok())
             .max();
-        let fit = match size {
-            _ if svg => 3,
-            Some(n) if (32..=96).contains(&n) => 4,
-            Some(n) if n > 96 => 2,
-            Some(_) => 1,
-            None => 3,
+        let fit = if is_svg {
+            1
+        } else {
+            match size {
+                Some(n) if (32..=96).contains(&n) => 5,
+                Some(n) if n > 96 => 4,
+                Some(_) => 2,
+                None => 3,
+            }
         };
         let score = if is_icon { 10 } else { 0 } + fit;
         if best.as_ref().is_none_or(|(s, _)| score > *s) {
@@ -522,6 +717,18 @@ mod tests {
             cache_key(&url("https://github.com/sassoftware")).as_deref(),
             Some("github.com")
         );
+        assert_eq!(
+            cache_key(&url("http://localhost:3000/app")).as_deref(),
+            Some("localhost_3000")
+        );
+        assert_eq!(
+            cache_key(&url("http://localhost:8080/app")).as_deref(),
+            Some("localhost_8080")
+        );
+        assert_eq!(
+            cache_key(&url("https://www.google.com/maps")).as_deref(),
+            Some("google.com~maps")
+        );
         assert_eq!(cache_key(&url("rust://home")), None);
         assert_eq!(cache_key(&url("file:///C:/x.html")), None);
         assert_eq!(cache_key(&url("https://www./")), None);
@@ -542,12 +749,30 @@ mod tests {
             pick_icon(&links, &page).unwrap().as_str(),
             "https://a.test/fav32.png?v=1&x=2"
         );
-        // rel=icon wins over apple-touch-icon; SVG is accepted.
+        // Raster rel=icon wins over SVG rel=icon; SVG wins when it's the only rel=icon.
+        let both = links_in_html(
+            r#"<link rel="icon" href="logo.svg" type="image/svg+xml"><link rel="icon" href="icon.png" sizes="32x32">"#,
+        );
+        assert_eq!(pick_icon(&both, &page).unwrap().as_str(), "https://a.test/dir/icon.png");
         let svg = links_in_html(r#"<link rel="apple-touch-icon" href="t.png"><link rel="icon" href="logo.svg">"#);
         assert_eq!(pick_icon(&svg, &page).unwrap().as_str(), "https://a.test/dir/logo.svg");
+        // Inline data:image/* URIs are allowed; non-image data: and javascript:/file: are rejected.
+        let data = pick_icon(
+            &links_in_html(r#"<link rel="icon" href="data:image/png;base64,AA==">"#),
+            &page,
+        )
+        .unwrap();
+        assert_eq!(data.scheme(), "data");
         assert!(
             pick_icon(
-                &links_in_html(r#"<link rel="icon" href="data:image/png;base64,AA">"#),
+                &links_in_html(r#"<link rel="icon" href="data:text/html;base64,AA==">"#),
+                &page
+            )
+            .is_none()
+        );
+        assert!(
+            pick_icon(
+                &links_in_html(r#"<link rel="icon" href="javascript:alert(1)">"#),
                 &page
             )
             .is_none()
@@ -571,6 +796,18 @@ mod tests {
             panic!()
         };
         assert_eq!(icon.as_str(), "https://app.example.com/favicon.ico");
+        // Same-site login subdomains & login paths are also ignored.
+        let Job::Icon { url: icon, .. } = page_fetched("k".into(), &req, "https://login.example.com/", Some(html))
+        else {
+            panic!()
+        };
+        assert_eq!(icon.as_str(), "https://app.example.com/favicon.ico");
+        let Job::Icon { url: icon, .. } =
+            page_fetched("k".into(), &req, "https://app.example.com/sso/callback", Some(html))
+        else {
+            panic!()
+        };
+        assert_eq!(icon.as_str(), "https://app.example.com/favicon.ico");
         assert!(same_site(
             &url("https://a.naver.co.kr/"),
             &url("https://www.naver.co.kr/")
@@ -580,6 +817,30 @@ mod tests {
             &url("https://login.example.com/"),
             &url("https://example.com/")
         ));
+    }
+
+    #[test]
+    fn decodes_data_uris_and_stores_from_webview() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(16, 16, image::Rgba([20, 100, 220, 255]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let b64 = crate::screenshot::base64(png.get_ref());
+        let data_url = format!("data:image/png;base64,{b64}");
+        assert_eq!(decode_data_uri(&data_url).as_deref(), Some(png.get_ref().as_slice()));
+
+        let svg_uri = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3C%2Fsvg%3E";
+        let decoded_svg = String::from_utf8(decode_data_uri(svg_uri).unwrap()).unwrap();
+        assert!(decoded_svg.contains("<svg"));
+        assert!(decode_data_uri("data:text/plain;base64,QQ==").is_none());
+
+        let key_host = format!("wv-icon-{}.test", std::process::id());
+        let page_url = format!("https://{key_host}/dashboard");
+        assert!(store_from_webview(&page_url, &data_url));
+        let cached = cached_icon_url(&page_url).unwrap();
+        assert!(cached.ends_with(".png"));
+        let path = Url::parse(&cached).unwrap().to_file_path().unwrap();
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

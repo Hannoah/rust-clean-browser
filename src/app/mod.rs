@@ -150,8 +150,16 @@ pub enum AppEvent {
         success: bool,
     },
     /// A queued favicon fetch finished.
-    Favicon(favicon::Next),
-    /// `<link>`s of the page shown in the JS-mode WebView.
+    Favicon {
+        id: u64,
+        next: favicon::Next,
+    },
+    /// Rasterized PNG `data:` URI captured directly from a JS-mode WebView2 canvas.
+    WebViewFavicon {
+        page_url: String,
+        data_url: String,
+    },
+    /// `<link>`s of the page shown in the JS-mode WebView (fallback when canvas capture fails).
     WebViewIcons {
         page_url: String,
         links: Vec<favicon::Link>,
@@ -311,6 +319,10 @@ pub enum AppEvent {
         index_offset: usize,
         title: String,
     },
+    OpenBookmarkEditor {
+        spec: String,
+        add_folder: bool,
+    },
     PopupAction {
         action: String,
         new_tab: bool,
@@ -378,10 +390,10 @@ pub struct BrowserApp {
     suggest_query: String,
     html_cache: HtmlCache,
     page_cache: DiskPageCache,
-    /// Pending favicon downloads, fetched one at a time while no page is loading.
+    /// Pending favicon downloads, fetched concurrently (up to `MAX_FAVICON_INFLIGHT`).
     favicon_queue: VecDeque<favicon::Job>,
-    favicon_inflight: bool,
-    favicon_abort: Option<AbortController>,
+    favicon_inflight: std::collections::HashMap<u64, AbortController>,
+    next_favicon_id: u64,
 
     win_size: PhysicalSize<u32>,
     hidpi_scale: f32,
@@ -708,8 +720,8 @@ impl BrowserApp {
             html_cache: HtmlCache::new(8, 2 * 1024 * 1024),
             page_cache: DiskPageCache::new(crate::bookmarks::app_data_dir().map(|p| p.join("pages"))),
             favicon_queue: VecDeque::new(),
-            favicon_inflight: false,
-            favicon_abort: None,
+            favicon_inflight: std::collections::HashMap::new(),
+            next_favicon_id: 1,
             win_size: PhysicalSize::new(1280, 820),
             hidpi_scale: 1.0,
             os_color_scheme: ColorScheme::Light,
@@ -1110,83 +1122,161 @@ impl BrowserApp {
     }
 
     fn pump_favicons(&mut self) {
+        const MAX_FAVICON_INFLIGHT: usize = 4;
         self.ensure_active_valid();
-        // Watchdog: if a previous fetch never called back, don't stall the queue forever.
-        if self.favicon_inflight && self.favicon_queue.len() > 32 {
-            self.favicon_inflight = false;
-            self.favicon_abort = None;
-        }
-        if self.favicon_inflight || self.tabs[self.active_tab].is_loading {
-            return;
-        }
-        let Some(job) = self.favicon_queue.pop_front() else {
-            return;
-        };
-        self.favicon_inflight = true;
-        let (bus_ok, bus_fail) = (self.bus.clone(), self.bus.clone());
-        // Keep the controller alive for the fetch lifetime; dropping it
-        // mid-fetch could cancel the signal on some providers.
-        let abort = AbortController::default();
-        let signal = abort.signal.clone();
-        self.favicon_abort = Some(abort);
-        match job {
-            favicon::Job::Page { key, url } => {
-                let (key2, url2) = (key.clone(), url.clone());
-                self.net_provider.fetch_document(
-                    Request::get(url.clone()),
-                    signal,
-                    move |final_url, bytes| {
-                        let next = favicon::page_fetched(key, &url, &final_url, Some(&bytes));
-                        bus_ok.send(AppEvent::Favicon(favicon::Next::Then(next)));
-                    },
-                    move |_| {
-                        let next = favicon::page_fetched(key2, &url2, "", None);
-                        bus_fail.send(AppEvent::Favicon(favicon::Next::Then(next)));
-                    },
-                );
-            }
-            favicon::Job::Icon {
-                key,
-                url,
-                fallback,
-                guess,
-            } => {
-                let (key2, fallback2) = (key.clone(), fallback.clone());
-                self.net_provider.fetch_document(
-                    Request::get(url),
-                    signal,
-                    move |_, bytes| {
-                        bus_ok.send(AppEvent::Favicon(favicon::icon_fetched(
-                            key,
-                            fallback,
-                            guess,
-                            Some(&bytes),
-                        )));
-                    },
-                    move |_| {
-                        bus_fail.send(AppEvent::Favicon(favicon::icon_fetched(key2, fallback2, guess, None)));
-                    },
-                );
+        while self.favicon_inflight.len() < MAX_FAVICON_INFLIGHT {
+            let Some(job) = self.favicon_queue.pop_front() else {
+                break;
+            };
+            let id = self.next_favicon_id;
+            self.next_favicon_id = self.next_favicon_id.wrapping_add(1).max(1);
+            match job {
+                favicon::Job::Inline {
+                    key,
+                    bytes,
+                    fallback,
+                    guess,
+                } => {
+                    let next = favicon::icon_fetched(key, fallback, guess, Some(&bytes));
+                    self.bus.send(AppEvent::Favicon { id, next });
+                }
+                favicon::Job::Page { key, url } => {
+                    let abort = AbortController::default();
+                    let signal = abort.signal.clone();
+                    self.favicon_inflight.insert(id, abort);
+                    let (bus_ok, bus_fail) = (self.bus.clone(), self.bus.clone());
+                    let (key2, url2) = (key.clone(), url.clone());
+                    self.net_provider.fetch_document(
+                        Request::get(url.clone()),
+                        signal,
+                        move |final_url, bytes| {
+                            let next = favicon::page_fetched(key, &url, &final_url, Some(&bytes));
+                            bus_ok.send(AppEvent::Favicon {
+                                id,
+                                next: favicon::Next::Then(next),
+                            });
+                        },
+                        move |_| {
+                            let next = favicon::page_fetched(key2, &url2, "", None);
+                            bus_fail.send(AppEvent::Favicon {
+                                id,
+                                next: favicon::Next::Then(next),
+                            });
+                        },
+                    );
+                }
+                favicon::Job::Icon {
+                    key,
+                    url,
+                    fallback,
+                    guess,
+                } => {
+                    let abort = AbortController::default();
+                    let signal = abort.signal.clone();
+                    self.favicon_inflight.insert(id, abort);
+                    let (bus_ok, bus_fail) = (self.bus.clone(), self.bus.clone());
+                    let (key2, fallback2) = (key.clone(), fallback.clone());
+                    self.net_provider.fetch_document(
+                        Request::get(url),
+                        signal,
+                        move |_, bytes| {
+                            let next = favicon::icon_fetched(key, fallback, guess, Some(&bytes));
+                            bus_ok.send(AppEvent::Favicon { id, next });
+                        },
+                        move |_| {
+                            let next = favicon::icon_fetched(key2, fallback2, guess, None);
+                            bus_fail.send(AppEvent::Favicon { id, next });
+                        },
+                    );
+                }
             }
         }
     }
 
-    /// Asks the JS-mode WebView for the page's `<link>`s (SPAs often add their icon late,
-    /// so this runs on load and on title changes).
+    /// Captures the active JS-mode WebView's icon using its authenticated cookie jar and live SVG
+    /// rendering (drawing into a 64x64 canvas PNG). Falls back to sending `<link>` metadata when
+    /// CORS or decoding prevents canvas capture.
     fn query_webview_icons(&self) {
         let Some(wv) = &self.active_webview else {
             return;
         };
         let page_url = self.tabs[self.active_tab].url.clone();
-        let bus = self.bus.clone();
-        let _ = wv.evaluate_script_with_callback(
-            "Array.from(document.querySelectorAll('link[rel]'), l => ({rel: l.rel, href: l.href, sizes: l.getAttribute('sizes') || '', type: l.type || ''}))",
-            move |json| {
-                if let Ok(links) = serde_json::from_str::<Vec<favicon::Link>>(&json) {
-                    bus.send(AppEvent::WebViewIcons { page_url: page_url.clone(), links });
-                }
-            },
+        let page_url_js = serde_json::to_string(&page_url).unwrap_or_else(|_| "\"\"".to_string());
+        let script = format!(
+            r#"(function () {{
+  const pageUrl = {page_url_js} || location.href;
+  const links = Array.from(document.querySelectorAll('link[rel]'), l => ({{
+    rel: l.rel || '',
+    href: l.href || '',
+    sizes: l.getAttribute('sizes') || '',
+    type: l.type || ''
+  }}));
+  function fallback() {{
+    try {{ window.ipc.postMessage('webicons:' + JSON.stringify({{ u: pageUrl, l: links }})); }} catch (e) {{}}
+  }}
+  function pick() {{
+    let best = null;
+    for (const l of links) {{
+      const rel = l.rel.toLowerCase().split(/\s+/);
+      const isIcon = rel.includes('icon');
+      const isTouch = rel.some(r => r.startsWith('apple-touch-icon'));
+      if ((!isIcon && !isTouch) || !l.href) continue;
+      if (!/^https?:|^data:image\//i.test(l.href)) continue;
+      const isSvg = /svg/i.test(l.type) || /\.svg(\?|#|$)/i.test(l.href) || /^data:image\/svg\+xml/i.test(l.href);
+      let maxSz = 0;
+      for (const s of (l.sizes || '').split(/\s+/)) {{
+        const n = parseInt(s.split(/x/i)[0], 10);
+        if (n > maxSz) maxSz = n;
+      }}
+      const fit = isSvg ? 1 : (maxSz >= 32 && maxSz <= 96 ? 5 : maxSz > 96 ? 4 : maxSz > 0 ? 2 : 3);
+      const score = (isIcon ? 10 : 0) + fit;
+      if (!best || score > best.score) best = {{ score, href: l.href }};
+    }}
+    if (best) return best.href;
+    try {{ return new URL('/favicon.ico', location.href).href; }} catch (e) {{ return ''; }}
+  }}
+  const target = pick();
+  if (!target) {{ fallback(); return; }}
+  function drawAndPost(src, revoke) {{
+    const img = new Image();
+    img.onload = function () {{
+      try {{
+        const w = img.naturalWidth || 64, h = img.naturalHeight || 64;
+        const size = 64;
+        const c = document.createElement('canvas');
+        c.width = size; c.height = size;
+        const ctx = c.getContext('2d');
+        const scale = Math.min(size / Math.max(w, 1), size / Math.max(h, 1));
+        const dw = Math.max(1, w * scale), dh = Math.max(1, h * scale);
+        ctx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
+        const data = c.toDataURL('image/png');
+        if (revoke) URL.revokeObjectURL(src);
+        window.ipc.postMessage('favicon:' + JSON.stringify({{ u: pageUrl, d: data }}));
+      }} catch (e) {{
+        if (revoke) URL.revokeObjectURL(src);
+        fallback();
+      }}
+    }};
+    img.onerror = function () {{
+      if (revoke) URL.revokeObjectURL(src);
+      fallback();
+    }};
+    img.src = src;
+  }}
+  if (/^data:image\//i.test(target)) {{
+    drawAndPost(target, false);
+  }} else {{
+    fetch(target, {{ credentials: 'include' }})
+      .then(r => {{ if (!r.ok) throw new Error('http'); return r.blob(); }})
+      .then(blob => {{
+        if (!blob.size || blob.size > 512 * 1024) throw new Error('size');
+        drawAndPost(URL.createObjectURL(blob), true);
+      }})
+      .catch(fallback);
+  }}
+}})();"#
         );
+        let _ = wv.evaluate_script(&script);
     }
 
     fn rebuild_chrome(&mut self) {

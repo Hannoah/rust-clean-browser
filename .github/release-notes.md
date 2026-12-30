@@ -1,7 +1,22 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.40)
+## 이번 버전 (v0.5.41)
+
+- **북마크바 · 북마크 폴더 · 관리자 수정/삭제/추가 기능**:
+  - 북마크바 우클릭 메뉴 확장: URL 칩(**새 탭에서 열기 · 수정… · URL 복사 · 삭제**), 폴더 칩(**이름 변경… · 새 폴더 추가… · 삭제**), 빈 바 영역(**새 폴더 추가… · 북마크 관리자 열기**)
+  - 북마크 폴더 팝업에 헤더 새 폴더(`+`) 버튼, 행 hover/선택 인라인 수정·삭제 아이콘, 행 우클릭 메뉴, `F2`(수정)/`Delete`(삭제) 단축키 추가 및 스크롤 시 헤더/푸터 클릭 영역 보호
+  - 제목·URL 수정, 폴더 이름 변경, 새 폴더 추가 전용 에디터 대화상자(`Tab` 필드 전환, IME 조합 가드 포함 `Enter` 저장, `Esc` 취소 및 이전 폴더 팝업 복원)
+  - 북마크 관리자(`rust://bookmarks`)의 폴더 카드·URL 행에 수정/삭제 버튼과 상단 **새 폴더** 버튼 추가
+  *Full bookmark & folder management across the bookmarks bar, folder popups, and bookmark manager: right-click context menus (Open in new tab, Edit/Rename, Copy URL, Add folder, Delete), inline popup row actions, `F2`/`Delete` shortcuts, and an editor dialog popup.*
+- **파비콘 시스템 전면 개선**:
+  - 캐시 폴더를 `favicons3`로 마이그레이션(기존 `favicons`/`favicons2` 자동 정리), 멀티앱 호스트 15개 및 비기본 포트(`localhost_3000` 등) 캐시 키 분리로 아이콘 덮어쓰기 방지
+  - 타 사이트뿐 아니라 같은 도메인 로그인/SSO 서브도메인·경로 리다이렉트 무시, 실패 캐시(`RETRY_AFTER`) 3일 → 6시간 단축 및 페이지 직접 방문 시 즉시 재시도
+  - `data:image/*` URI 지원 및 `<style>`이 제거되는 SVG보다 래스터 아이콘 우선 선택
+  - JS 모드(WebView2)에서 로그인 쿠키를 포함해 아이콘을 64×64 `<canvas>` PNG로 직접 캡처하고, 최대 4개 병렬 다운로드로 큐 병목 해소
+  *Overhauled favicons: `favicons3` cache migration, expanded multi-app host & port-aware cache keys, same-site login/SSO redirect filtering with 6h retry backoff, `data:image/*` URI support with raster preference over SVG, authenticated WebView2 canvas PNG capture, and 4-way concurrent fetching.*
+
+### v0.5.40
 
 - **창·탭 세션 자동 기억 및 복원**:
   - 열려 있던 모든 창(위치·크기 포함)과 탭(URL·제목·JS/리더 모드·확대 배율)을 `session.json`에 자동 저장해 재시작·업데이트·재설치 시 그대로 다시 열림 (비활성 탭은 지연 로딩 유지)

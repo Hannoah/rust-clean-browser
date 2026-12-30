@@ -94,6 +94,21 @@ fn ipc_event(tab_id: u64, body: &str) -> Option<AppEvent> {
             tab_id,
             active: v == "1",
         }),
+        Some(("favicon", json)) => {
+            let v: serde_json::Value = serde_json::from_str(json).ok()?;
+            Some(AppEvent::WebViewFavicon {
+                page_url: v.get("u")?.as_str()?.to_string(),
+                data_url: v.get("d")?.as_str()?.to_string(),
+            })
+        }
+        Some(("webicons", json)) => {
+            let v: serde_json::Value = serde_json::from_str(json).ok()?;
+            let links = serde_json::from_value(v.get("l")?.clone()).ok()?;
+            Some(AppEvent::WebViewIcons {
+                page_url: v.get("u")?.as_str()?.to_string(),
+                links,
+            })
+        }
         _ => None,
     }
 }
@@ -584,12 +599,29 @@ impl BrowserApp {
             self.tabs[idx].js_mode = false;
             let dark = self.color_scheme == ColorScheme::Dark;
             let html = if url.starts_with("rust://bookmarks") {
+                let keep_folder_url = parse_query_param(&url, "folder")
+                    .map(|f| format!("rust://bookmarks?folder={f}"))
+                    .unwrap_or_else(|| "rust://bookmarks".to_string());
                 if parse_query_param(&url, "sync").as_deref() == Some("1") {
                     match self.bookmarks.import_from_chrome() {
                         Ok(n) => self.set_status_note(&tr!("Chrome 북마크 {n}개 동기화", n = n)),
                         Err(e) => self.set_status_note(&e),
                     }
                     self.tabs[idx].url = "rust://bookmarks".to_string();
+                } else if let Some(spec) = parse_query_param(&url, "del_spec") {
+                    if self.bookmarks.remove_spec(&spec).is_ok() {
+                        self.set_status_note(tr!("북마크 삭제됨"));
+                    }
+                    self.tabs[idx].url = keep_folder_url;
+                } else if let Some(spec) = parse_query_param(&url, "edit_spec") {
+                    self.bus.send(AppEvent::OpenBookmarkEditor {
+                        spec,
+                        add_folder: false,
+                    });
+                    self.tabs[idx].url = keep_folder_url;
+                } else if let Some(spec) = parse_query_param(&url, "add_folder") {
+                    self.bus.send(AppEvent::OpenBookmarkEditor { spec, add_folder: true });
+                    self.tabs[idx].url = keep_folder_url;
                 } else if let Some(del_url) = parse_query_param(&url, "del") {
                     if self.bookmarks.remove_url(&del_url) {
                         self.set_status_note(tr!("북마크 삭제됨"));

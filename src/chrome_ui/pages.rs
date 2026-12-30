@@ -394,16 +394,28 @@ body { background: var(--surface-2); }
 .sb-n { font-size: 11px; color: var(--text-3); padding: 1px 6px; border-radius: 6px; background: var(--surface-3); }
 .sb.active .sb-n { background: var(--surface); color: var(--accent-text); }
 .main { flex: 1; padding: 22px 28px 56px; min-width: 0; }
-.ptitle { margin: 0 0 14px; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+.ptitle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
+.ptitle { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
 .folders { display: flex; flex-wrap: wrap; gap: 9px; margin-bottom: 16px; }
-.fcard {
-  display: flex; align-items: center; gap: 8px; padding: 9px 13px;
-  border-radius: 11px; background: var(--surface); border: 1px solid var(--border);
-  text-decoration: none; color: var(--text); font-size: 13px; font-weight: 500;
-  box-shadow: var(--shadow-xs);
+.fcard-wrap {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding-right: 4px; border-radius: 11px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-xs);
 }
-.fcard:hover { border-color: var(--accent); background: var(--hover); }
-.fcard.drop { background: var(--accent-bg); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+.fcard-wrap:hover { border-color: var(--accent); background: var(--hover); }
+.fcard-wrap.drop { background: var(--accent-bg); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+.fcard {
+  display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px;
+  text-decoration: none; color: var(--text); font-size: 13px; font-weight: 500;
+}
+.fcard-acts { display: flex; align-items: center; gap: 1px; }
+.fact {
+  display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 6px;
+  color: var(--text-3); text-decoration: none; flex-shrink: 0;
+}
+.fact:hover { background: var(--press); color: var(--text); }
+.fact.danger:hover { background: var(--danger-bg); color: var(--danger); }
 .fcnt { color: var(--text-3); font-size: 11px; }
 .ico-f { color: var(--amber); opacity: 0.85; display: inline-flex; flex-shrink: 0; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 13px; overflow: hidden; box-shadow: var(--shadow-xs); }
@@ -419,9 +431,15 @@ body { background: var(--surface-2); }
 .rtitle { font-weight: 500; white-space: nowrap; overflow: hidden; }
 .rdom { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--surface-3); color: var(--text-2); flex-shrink: 0; }
 .rurl { color: var(--text-3); font-size: 11.5px; margin-left: auto; white-space: nowrap; overflow: hidden; max-width: 320px; }
+.ract-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; margin-right: 2px; border-radius: 7px;
+  color: var(--text-3); text-decoration: none; flex-shrink: 0;
+}
+.ract-btn:hover { background: var(--press); color: var(--text); }
 .rdel {
   display: flex; align-items: center; justify-content: center;
-  width: 30px; height: 30px; margin-right: 10px; border-radius: 7px;
+  width: 28px; height: 28px; margin-right: 10px; border-radius: 7px;
   color: var(--text-3); text-decoration: none; flex-shrink: 0;
 }
 .rdel:hover { background: var(--danger-bg); color: var(--danger); }
@@ -491,11 +509,13 @@ pub fn render_bookmarks_page(bookmarks: &BookmarkStore, current_url: &str, drop_
 
     let mut folders = String::new();
     let mut rows = String::new();
+    let edit_svg = svg(Icon::Edit, 12);
+    let trash_svg = svg(Icon::Trash, 12);
     let heading = if let Some(q) = &query {
         let matches = bookmarks.search(q);
         for item in &matches {
             let src = format!("url:{}", item.url);
-            append_manager_url_row(&mut rows, item, &src);
+            append_manager_url_row(&mut rows, item, &src, None);
         }
         tr!("검색: \"{q}\" ({n}개)", q = q, n = matches.len())
     } else {
@@ -509,24 +529,38 @@ pub fn render_bookmarks_page(bookmarks: &BookmarkStore, current_url: &str, drop_
                 BookmarkNode::Folder(f) => {
                     let next_key = format!("{canon_key}-{i}");
                     let fcard_cls = if drop_target_folder == Some(next_key.as_str()) {
-                        "fcard drop"
+                        "fcard-wrap drop"
                     } else {
-                        "fcard"
+                        "fcard-wrap"
                     };
                     let _ = write!(
                         folders,
-                        r#"<a class="{fcard_cls}" data-bm-folder="{next_key}" href="rust://bookmarks?folder={next_key}"><span class="ico-f">{folder_svg}</span><span>{name}</span><span class="fcnt num">{}</span></a>"#,
+                        r#"<div class="{fcard_cls}" data-bm-folder="{next_key}"><a class="fcard" href="rust://bookmarks?folder={next_key}"><span class="ico-f">{folder_svg}</span><span>{name}</span><span class="fcnt num">{}</span></a><span class="fcard-acts"><a class="fact" href="rust://bookmarks?edit_spec={next_key}&amp;folder={canon_key}" title="⟦수정⟧">{edit_svg}</a><a class="fact danger" href="rust://bookmarks?del_spec={next_key}&amp;folder={canon_key}" title="⟦삭제⟧">{trash_svg}</a></span></div>"#,
                         count_urls(&f.children),
                         name = html_escape(&f.title),
                     );
                 }
                 BookmarkNode::Url(item) => {
                     let item_key = format!("{canon_key}-{i}");
-                    append_manager_url_row(&mut rows, item, &item_key);
+                    append_manager_url_row(&mut rows, item, &item_key, Some(&canon_key));
                 }
             }
         }
         title
+    };
+
+    let add_folder_btn = if query.is_some() {
+        String::new()
+    } else {
+        let target = if active_key == "custom" {
+            "bar"
+        } else {
+            active_key.as_str()
+        };
+        format!(
+            r#"<a class="btn" href="rust://bookmarks?add_folder={target}&amp;folder={active_key}">{}<span>⟦새 폴더⟧</span></a>"#,
+            svg(Icon::FolderPlus, 13),
+        )
     };
 
     let mut body = String::new();
@@ -550,7 +584,7 @@ pub fn render_bookmarks_page(bookmarks: &BookmarkStore, current_url: &str, drop_
         r#"</style></head><body>
 <div class="top"><div class="brand"><span class="brand-ico">{bm_ico}</span><span class="num">⟦북마크⟧ ({total})</span></div>
 <div class="search"><input id="bm-search" type="text" value="{search_val}" placeholder="⟦북마크 제목 또는 URL 검색 (Enter)⟧" /><a class="btn" href="rust://bookmarks">⟦전체⟧</a><a class="btn" href="rust://bookmarks?sync=1">{sync_ico}<span>⟦Chrome 동기화⟧</span></a></div></div>
-<div class="layout"><div class="side">{side}</div><div class="main"><h2 class="ptitle">{heading}</h2>{body}</div></div>
+<div class="layout"><div class="side">{side}</div><div class="main"><div class="ptitle-row"><h2 class="ptitle">{heading}</h2>{add_folder_btn}</div>{body}</div></div>
 </body></html>"#,
         bm_ico = svg(Icon::Bookmark, 18),
         sync_ico = svg(Icon::Reload, 13),
@@ -595,12 +629,27 @@ pub(super) fn render_sidebar_folders(
     }
 }
 
-pub(super) fn append_manager_url_row(out: &mut String, item: &BookmarkItem, src_spec: &str) {
+pub(super) fn append_manager_url_row(out: &mut String, item: &BookmarkItem, src_spec: &str, folder_ctx: Option<&str>) {
     let title = html_escape(&truncate_chars(&item.title, 54));
-    let del_q: String = url::form_urlencoded::byte_serialize(item.url.as_bytes()).collect();
+    let (edit_btn, del_href) = if !src_spec.starts_with("url:") {
+        let suffix = folder_ctx
+            .map(|f| format!("&amp;folder={}", html_escape(f)))
+            .unwrap_or_default();
+        let src_esc = html_escape(src_spec);
+        (
+            format!(
+                r#"<a class="ract-btn" href="rust://bookmarks?edit_spec={src_esc}{suffix}" title="⟦수정⟧">{}</a>"#,
+                svg(Icon::Edit, 13),
+            ),
+            format!("rust://bookmarks?del_spec={src_esc}{suffix}"),
+        )
+    } else {
+        let del_q: String = url::form_urlencoded::byte_serialize(item.url.as_bytes()).collect();
+        (String::new(), format!("rust://bookmarks?del={del_q}"))
+    };
     let _ = write!(
         out,
-        r#"<div class="row-wrap"><a class="row" data-bm-src="{src}" data-bm-title="{title}" href="{url}">{fav}<span class="rtitle">{title}</span><span class="rdom">{domain}</span><span class="rurl">{url_short}</span></a><a class="rdel" href="rust://bookmarks?del={del_q}">{trash}</a></div>"#,
+        r#"<div class="row-wrap"><a class="row" data-bm-src="{src}" data-bm-title="{title}" href="{url}">{fav}<span class="rtitle">{title}</span><span class="rdom">{domain}</span><span class="rurl">{url_short}</span></a>{edit_btn}<a class="rdel" href="{del_href}" title="⟦삭제⟧">{trash}</a></div>"#,
         src = html_escape(src_spec),
         url = html_escape(&item.url),
         fav = favicon_html(&item.title, &item.url),

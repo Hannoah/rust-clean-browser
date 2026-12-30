@@ -36,6 +36,8 @@ pub enum Icon {
     ChevronUp,
     ChevronDown,
     Trash,
+    Edit,
+    FolderPlus,
     Sun,
     Moon,
     Monitor,
@@ -113,6 +115,12 @@ impl Icon {
             Icon::ChevronDown => r#"<path d="M3.5 6L8 10.5 12.5 6"/>"#,
             Icon::Trash => {
                 r#"<path d="M3.2 4.5h9.6M6 4.5V3.1a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8v1.4M4.8 4.5l.6 8.3a1 1 0 0 0 1 .9h3.2a1 1 0 0 0 1-.9l.6-8.3"/>"#
+            }
+            Icon::Edit => {
+                r#"<path d="M11.3 2.5l2.2 2.2-7.8 7.8-2.9.7.7-2.9 7.8-7.8z"/><path d="M9.7 4.1l2.2 2.2"/>"#
+            }
+            Icon::FolderPlus => {
+                r#"<path d="M2.2 4.2a1 1 0 0 1 1-1h3.3l1.3 1.5h5a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H3.2a1 1 0 0 1-1-1V4.2z"/><path d="M8 6.8v4.2M5.9 8.9h4.2"/>"#
             }
             Icon::Sun => {
                 r#"<circle cx="8" cy="8" r="2.6"/><path d="M8 2v1.4M8 12.6V14M2 8h1.4M12.6 8H14M3.8 3.8l1 1M11.2 11.2l1 1M12.2 3.8l-1 1M4.8 11.2l-1 1"/>"#

@@ -6,7 +6,7 @@ use super::helpers::{
     normalize_url_input, pointer_event, primary_modifier, resize_cursor, wheel_delta,
 };
 use super::{BookmarkDrag, BrowserApp, TabDrag, UiRegion};
-use crate::chrome_ui::TITLEBAR_HEIGHT;
+use crate::chrome_ui::{BMBAR_HEIGHT, BookmarkMenuKind, TITLEBAR_HEIGHT, TOOLBAR_HEIGHT};
 use crate::events::{
     button_source_to_blitz, pointer_kind_to_blitz, pointer_source_to_blitz, pointer_source_to_blitz_details,
     theme_to_color_scheme, winit_ime_to_blitz, winit_key_event_to_blitz,
@@ -306,14 +306,31 @@ impl BrowserApp {
                 }
 
                 let region = self.region_at(position);
-                // Right-click on a bookmark bar chip: context menu (open in new tab / delete).
+                // Right-click on a bookmark bar chip or empty bar space: context menu.
                 if state == ElementState::Released
                     && btn == MouseEventButton::Secondary
                     && region == UiRegion::Chrome
-                    && let Some((spec, url)) = self.bm_bar_chip_at(position)
                 {
-                    self.open_bookmark_menu(event_loop, position, spec, url);
-                    return;
+                    if let Some((spec, url)) = self.bm_bar_chip_at(position) {
+                        let kind = if url.is_some() {
+                            BookmarkMenuKind::Url
+                        } else {
+                            BookmarkMenuKind::Folder
+                        };
+                        self.open_bookmark_menu(event_loop, position, spec, url, kind, None);
+                        return;
+                    }
+                    if self.is_bm_bar_at(position) {
+                        self.open_bookmark_menu(
+                            event_loop,
+                            position,
+                            "bar".to_string(),
+                            None,
+                            BookmarkMenuKind::BarBackground,
+                            None,
+                        );
+                        return;
+                    }
                 }
                 // Right-click on a Clean-mode page: our own menu (a JS-mode WebView shows its own).
                 if state == ElementState::Released
@@ -1320,6 +1337,16 @@ impl BrowserApp {
         }
         self.apply_drag_layers();
         true
+    }
+
+    /// True when `pos` lies inside the visible bookmark bar strip.
+    fn is_bm_bar_at(&self, pos: PhysicalPosition<f64>) -> bool {
+        if self.popup_window || !self.prefs.show_bookmarks_bar {
+            return false;
+        }
+        let l: LogicalPosition<f32> = pos.to_logical(self.hidpi_scale as f64);
+        let top = (TITLEBAR_HEIGHT + TOOLBAR_HEIGHT) as f32;
+        l.y >= top && l.y < top + BMBAR_HEIGHT as f32
     }
 
     /// Finds a bookmark bar chip (`custom-*` or `bar-*`) under `pos`, returning `(spec, url)`.
