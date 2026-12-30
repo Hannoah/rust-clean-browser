@@ -88,11 +88,13 @@ impl BrowserApp {
             }
             WindowEvent::RedrawRequested => self.redraw(),
             WindowEvent::Moved(_) => {
+                self.geometry_save_due = Some(std::time::Instant::now() + std::time::Duration::from_millis(300));
                 if self.popup.is_some() {
                     self.close_popup();
                 }
             }
             WindowEvent::SurfaceResized(size) => {
+                self.geometry_save_due = Some(std::time::Instant::now() + std::time::Duration::from_millis(300));
                 self.win_size = size;
                 let maximized = self.window.as_ref().is_some_and(|win| win.is_maximized());
                 if maximized != self.maximized {
@@ -307,10 +309,7 @@ impl BrowserApp {
 
                 let region = self.region_at(position);
                 // Right-click on a bookmark bar chip or empty bar space: context menu.
-                if state == ElementState::Released
-                    && btn == MouseEventButton::Secondary
-                    && region == UiRegion::Chrome
-                {
+                if state == ElementState::Released && btn == MouseEventButton::Secondary && region == UiRegion::Chrome {
                     if let Some((spec, url)) = self.bm_bar_chip_at(position) {
                         let kind = if url.is_some() {
                             BookmarkMenuKind::Url

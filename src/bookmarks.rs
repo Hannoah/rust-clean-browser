@@ -29,7 +29,7 @@ pub enum BookmarkRootKind {
     Custom,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct BookmarkStore {
     pub source_label: String,
     pub bar: Vec<BookmarkNode>,
@@ -146,10 +146,12 @@ impl BookmarkStore {
                 if total > 0 || self.bar.is_empty() {
                     merge_extra_urls(&self.bar, &mut bar);
                     merge_extra_urls(&self.other, &mut other);
-                    self.bar = bar;
-                    self.other = other;
-                    self.source_label = format!("Chrome ({profile_label})");
-                    self.save_custom_file();
+                    self.commit(|next| {
+                        next.bar = bar;
+                        next.other = other;
+                        next.source_label = format!("Chrome ({profile_label})");
+                        Ok(())
+                    })?;
                     if total > 0 {
                         return Ok(total);
                     }
@@ -169,10 +171,12 @@ impl BookmarkStore {
         }
         merge_extra_urls(&self.bar, &mut bar);
         merge_extra_urls(&self.other, &mut other);
-        self.bar = bar;
-        self.other = other;
-        self.source_label = label.to_string();
-        self.save_custom_file();
+        self.commit(|next| {
+            next.bar = bar;
+            next.other = other;
+            next.source_label = label.to_string();
+            Ok(())
+        })?;
         Ok(total)
     }
 
@@ -223,16 +227,15 @@ impl BookmarkStore {
             || tree_contains_url(&self.other, url)
     }
 
-    pub fn remove_url(&mut self, url: &str) -> bool {
-        let before = self.custom.len();
-        self.custom.retain(|b| b.url != url);
-        let removed = (self.custom.len() != before)
-            | remove_url_from_tree(&mut self.bar, url)
-            | remove_url_from_tree(&mut self.other, url);
-        if removed {
-            self.save_custom_file();
-        }
-        removed
+    pub fn remove_url(&mut self, url: &str) -> Result<bool, String> {
+        self.commit(|next| {
+            let before = next.custom.len();
+            next.custom.retain(|b| b.url != url);
+            let removed = (next.custom.len() != before)
+                | remove_url_from_tree(&mut next.bar, url)
+                | remove_url_from_tree(&mut next.other, url);
+            Ok(removed)
+        })
     }
 
     /// Returns `(title, Some(url))` for a bookmark URL or `(title, None)` for a folder.
@@ -246,9 +249,7 @@ impl BookmarkStore {
                 if path.len() != 1 {
                     return None;
                 }
-                self.custom
-                    .get(path[0])
-                    .map(|b| (b.title.clone(), Some(b.url.clone())))
+                self.custom.get(path[0]).map(|b| (b.title.clone(), Some(b.url.clone())))
             }
             BookmarkRootKind::Bar | BookmarkRootKind::Other => {
                 let (parent, idx) = (&path[..path.len() - 1], path[path.len() - 1]);
@@ -263,9 +264,7 @@ impl BookmarkStore {
 
     /// Updates a bookmark URL (title and optional URL) or renames a folder identified by `spec`.
     pub fn update_spec(&mut self, spec: &str, new_title: &str, new_url: Option<&str>) -> Result<(), String> {
-        self.update_spec_in_memory(spec, new_title, new_url)?;
-        self.save_custom_file();
-        Ok(())
+        self.commit(|next| next.update_spec_in_memory(spec, new_title, new_url))
     }
 
     pub fn update_spec_in_memory(&mut self, spec: &str, new_title: &str, new_url: Option<&str>) -> Result<(), String> {
@@ -309,9 +308,7 @@ impl BookmarkStore {
 
     /// Creates a new empty folder under `parent_spec` (`"bar"`, `"bar-0"`, `"other"`, etc.).
     pub fn add_folder(&mut self, parent_spec: &str, title: &str) -> Result<(), String> {
-        self.add_folder_in_memory(parent_spec, title)?;
-        self.save_custom_file();
-        Ok(())
+        self.commit(|next| next.add_folder_in_memory(parent_spec, title))
     }
 
     pub fn add_folder_in_memory(&mut self, parent_spec: &str, title: &str) -> Result<(), String> {
@@ -336,9 +333,7 @@ impl BookmarkStore {
     /// Removes a bookmark URL or folder identified by spec (`"custom-0"`, `"bar-1"`, `"bar-1-0"`, `"other-0"`).
     /// Returns the removed node's title.
     pub fn remove_spec(&mut self, spec: &str) -> Result<String, String> {
-        let title = self.remove_spec_in_memory(spec)?;
-        self.save_custom_file();
-        Ok(title)
+        self.commit(|next| next.remove_spec_in_memory(spec))
     }
 
     pub fn remove_spec_in_memory(&mut self, spec: &str) -> Result<String, String> {
@@ -372,30 +367,29 @@ impl BookmarkStore {
         }
     }
 
-    pub fn toggle_custom(&mut self, title: &str, url: &str) -> bool {
-        if let Some(pos) = self.custom.iter().position(|b| b.url == url) {
-            self.custom.remove(pos);
-            self.save_custom_file();
-            false
-        } else if remove_url_from_tree(&mut self.bar, url) | remove_url_from_tree(&mut self.other, url) {
-            self.save_custom_file();
-            false
-        } else {
-            let clean_title = if title.trim().is_empty() {
-                url.to_string()
+    pub fn toggle_custom(&mut self, title: &str, url: &str) -> Result<bool, String> {
+        self.commit(|next| {
+            Ok(if let Some(pos) = next.custom.iter().position(|b| b.url == url) {
+                next.custom.remove(pos);
+                false
+            } else if remove_url_from_tree(&mut next.bar, url) | remove_url_from_tree(&mut next.other, url) {
+                false
             } else {
-                title.trim().to_string()
-            };
-            self.custom.insert(
-                0,
-                BookmarkItem {
-                    title: clean_title,
-                    url: url.to_string(),
-                },
-            );
-            self.save_custom_file();
-            true
-        }
+                let clean_title = if title.trim().is_empty() {
+                    url.to_string()
+                } else {
+                    title.trim().to_string()
+                };
+                next.custom.insert(
+                    0,
+                    BookmarkItem {
+                        title: clean_title,
+                        url: url.to_string(),
+                    },
+                );
+                true
+            })
+        })
     }
 
     /// Moves or registers a bookmark (`src_spec`: `"custom-0"`, `"bar-0-1"`, or `"url:<url>"`)
@@ -407,9 +401,7 @@ impl BookmarkStore {
         fallback_title: &str,
         dst_folder_spec: &str,
     ) -> Result<(String, String), String> {
-        let res = self.move_to_folder_in_memory(src_spec, fallback_title, dst_folder_spec)?;
-        self.save_custom_file();
-        Ok(res)
+        self.commit(|next| next.move_to_folder_in_memory(src_spec, fallback_title, dst_folder_spec))
     }
 
     pub fn move_to_folder_in_memory(
@@ -490,9 +482,7 @@ impl BookmarkStore {
     /// The bar shows `custom` items first, then `bar` nodes; `gap` counts across both.
     /// Left of that boundary an item stays a `custom` one. Folders always land on the `bar` side.
     pub fn move_to_bar_slot(&mut self, src_spec: &str, fallback_title: &str, gap: usize) -> Result<(), String> {
-        self.move_to_bar_slot_in_memory(src_spec, fallback_title, gap)?;
-        self.save_custom_file();
-        Ok(())
+        self.commit(|next| next.move_to_bar_slot_in_memory(src_spec, fallback_title, gap))
     }
 
     pub fn move_to_bar_slot_in_memory(
@@ -609,19 +599,18 @@ impl BookmarkStore {
         serde_json::from_str(&raw).ok()
     }
 
-    fn save_custom_file(&self) {
-        let Some(path) = Self::custom_file_path() else {
-            return;
-        };
-        let persisted = PersistedBookmarks::Tree {
-            source_label: self.source_label.clone(),
-            bar: self.bar.clone(),
-            other: self.other.clone(),
-            custom: self.custom.clone(),
-        };
-        if let Ok(json) = serde_json::to_string_pretty(&persisted) {
-            let _ = crate::net::atomic_write_private(&path, json.as_bytes());
-        }
+    fn commit<T>(&mut self, edit: impl FnOnce(&mut Self) -> Result<T, String>) -> Result<T, String> {
+        let path = Self::custom_file_path().ok_or_else(|| tr!("북마크 저장 실패").to_string())?;
+        self.commit_at(&path, edit)
+    }
+
+    fn commit_at<T>(&mut self, path: &Path, edit: impl FnOnce(&mut Self) -> Result<T, String>) -> Result<T, String> {
+        let mut next = self.clone();
+        let value = edit(&mut next)?;
+        let json = serde_json::to_vec_pretty(&next).map_err(|e| format!("{}: {e}", tr!("북마크 저장 실패")))?;
+        crate::net::atomic_write_private(path, &json).map_err(|e| format!("{}: {e}", tr!("북마크 저장 실패")))?;
+        *self = next;
+        Ok(value)
     }
 }
 
@@ -913,11 +902,7 @@ fn apply_url_update(item: &mut BookmarkItem, new_title: &str, new_url: Option<&s
         item.url = normalized;
     }
     let t = new_title.trim();
-    item.title = if t.is_empty() {
-        item.url.clone()
-    } else {
-        t.to_string()
-    };
+    item.title = if t.is_empty() { item.url.clone() } else { t.to_string() };
     Ok(())
 }
 
@@ -999,6 +984,15 @@ fn collect_matching(nodes: &[BookmarkNode], q_lower: &str, out: &mut Vec<Bookmar
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_write_keeps_original_bookmarks() {
+        let mut store = BookmarkStore::default();
+        let invalid = Path::new(file!()).join("bookmarks.json");
+        let result = store.commit_at(&invalid, |next| next.add_folder_in_memory("bar", "New"));
+        assert!(result.is_err());
+        assert!(store.bar.is_empty());
+    }
 
     #[test]
     fn bar_slot_reorders_across_custom_and_bar() {
@@ -1285,9 +1279,7 @@ mod tests {
                 .is_err()
         );
         assert!(store.update_spec_in_memory("bar-1-0", "Bad", Some("")).is_err());
-        store
-            .update_spec_in_memory("bar-1-0", "Renamed Nested", None)
-            .unwrap();
+        store.update_spec_in_memory("bar-1-0", "Renamed Nested", None).unwrap();
         assert_eq!(
             store.peek_spec("bar-1-0"),
             Some(("Renamed Nested".into(), Some("https://nested.example/".into())))

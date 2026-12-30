@@ -559,6 +559,7 @@ pub struct BrowserApp {
     drag_ghost: Option<drag::DragGhost>,
     /// Content hash of the last persisted session snapshot (avoids redundant disk writes).
     last_session_hash: u64,
+    geometry_save_due: Option<Instant>,
 }
 
 const FRESH_TAB_MS: u64 = 130;
@@ -598,22 +599,21 @@ impl BrowserApp {
         let mut init_pos = launch.position;
         let mut init_size = launch.size;
         let mut restored_win: Option<crate::session::SavedWindow> = None;
-        if !launch.popup {
-            if let Some(win_idx) = launch.restore_window {
-                restored_win = crate::session::load_restore_window(win_idx);
-            } else if !launch.new_window {
-                let restored = crate::session::load_restore_windows();
-                if !restored.is_empty() {
-                    crate::session::replace_with_restored(restored.clone());
-                    restored_win = Some(restored[0].clone());
-                    if let Ok(exe) = std::env::current_exe() {
-                        for idx in 1..restored.len() {
+        if !launch.popup && (!launch.new_window || launch.restore_window.is_some()) {
+            match crate::session::restore_window(launch.restore_window) {
+                Ok((saved, count)) => {
+                    restored_win = saved;
+                    if launch.restore_window.is_none()
+                        && let Ok(exe) = std::env::current_exe()
+                    {
+                        for idx in 1..count {
                             let _ = std::process::Command::new(&exe)
                                 .args(["--new-window", "--restore-window", &idx.to_string()])
                                 .spawn();
                         }
                     }
                 }
+                Err(err) => eprintln!("Session restore failed: {err}"),
             }
         }
 
@@ -764,6 +764,7 @@ impl BrowserApp {
             follow_grab: launch.follow,
             drag_ghost: None,
             last_session_hash: 0,
+            geometry_save_due: None,
             initial_position: init_pos.map(|(x, y)| PhysicalPosition::new(x, y)),
             initial_size: init_size.map(|(w, h)| LogicalSize::new(w as f64, h as f64)),
             sidebar_open: false,
@@ -1495,6 +1496,20 @@ impl BrowserApp {
         self.rebuild_sidebar(false);
     }
 
+    fn delete_bookmark(&mut self, spec: &str) -> bool {
+        match self.bookmarks.remove_spec(spec) {
+            Ok(_) => {
+                self.set_status_note(tr!("북마크 삭제됨"));
+                true
+            }
+            Err(err) => {
+                self.set_status_note(&err);
+                self.rebuild_chrome();
+                false
+            }
+        }
+    }
+
     pub(super) fn save_session(&mut self, closing: bool) {
         if self.popup_window || (!closing && self.window.is_none()) {
             return;
@@ -1520,11 +1535,6 @@ impl BrowserApp {
                 }
             })
             .collect();
-        let hash = hasher.finish();
-        if !closing && hash == self.last_session_hash {
-            return;
-        }
-        self.last_session_hash = hash;
         let position = self
             .window
             .as_ref()
@@ -1538,7 +1548,13 @@ impl BrowserApp {
                 ((self.win_size.height as f64) / scale).round().max(200.0) as u32,
             )
         });
-        crate::session::update_window(
+        position.hash(&mut hasher);
+        size.hash(&mut hasher);
+        let hash = hasher.finish();
+        if !closing && hash == self.last_session_hash {
+            return;
+        }
+        match crate::session::update_window(
             crate::session::SavedWindow {
                 pid: std::process::id(),
                 active_tab: self.active_tab,
@@ -1549,7 +1565,10 @@ impl BrowserApp {
                 closed_at: None,
             },
             closing,
-        );
+        ) {
+            Ok(()) => self.last_session_hash = hash,
+            Err(err) => eprintln!("Session save failed: {err}"),
+        }
     }
 
     pub(super) fn exit_app(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -2031,7 +2050,12 @@ impl ApplicationHandler for BrowserApp {
             popup.next_anim_frame = None;
             popup.window.request_redraw();
         }
+        if self.geometry_save_due.is_some_and(|due| now >= due) {
+            self.geometry_save_due = None;
+            self.save_session(false);
+        }
         let next_wakeup = [
+            self.geometry_save_due,
             self.next_anim_frame,
             self.status_note_until,
             self.popup.as_ref().and_then(|p| p.next_anim_frame),

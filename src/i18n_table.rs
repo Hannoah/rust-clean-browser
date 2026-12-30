@@ -58,6 +58,7 @@ pub static ROWS: &[(&str, &str, &str, &str)] = &[
     ("WebView2 초기화 실패: {e}", "WebView2 failed to initialize: {e}", "WebView2 初始化失败：{e}", "WebView2 の初期化に失敗: {e}"),
     ("HTTPS로 업그레이드됨", "Upgraded to HTTPS", "已升级为 HTTPS", "HTTPS にアップグレード"),
     ("Chrome 북마크 {n}개 동기화", "Synced {n} Chrome bookmarks", "已同步 {n} 个 Chrome 书签", "Chrome ブックマーク {n} 件を同期"),
+    ("북마크 저장 실패", "Failed to save bookmarks", "书签保存失败", "ブックマークの保存に失敗しました"),
     ("북마크 삭제됨", "Bookmark removed", "书签已删除", "ブックマークを削除"),
     ("새 탭에서 열기", "Open in new tab", "在新标签页中打开", "新しいタブで開く"),
     ("방문 기록 비워짐", "History cleared", "历史记录已清除", "履歴を消去"),

@@ -609,9 +609,7 @@ impl BrowserApp {
                     }
                     self.tabs[idx].url = "rust://bookmarks".to_string();
                 } else if let Some(spec) = parse_query_param(&url, "del_spec") {
-                    if self.bookmarks.remove_spec(&spec).is_ok() {
-                        self.set_status_note(tr!("북마크 삭제됨"));
-                    }
+                    self.delete_bookmark(&spec);
                     self.tabs[idx].url = keep_folder_url;
                 } else if let Some(spec) = parse_query_param(&url, "edit_spec") {
                     self.bus.send(AppEvent::OpenBookmarkEditor {
@@ -623,8 +621,10 @@ impl BrowserApp {
                     self.bus.send(AppEvent::OpenBookmarkEditor { spec, add_folder: true });
                     self.tabs[idx].url = keep_folder_url;
                 } else if let Some(del_url) = parse_query_param(&url, "del") {
-                    if self.bookmarks.remove_url(&del_url) {
-                        self.set_status_note(tr!("북마크 삭제됨"));
+                    match self.bookmarks.remove_url(&del_url) {
+                        Ok(true) => self.set_status_note(tr!("북마크 삭제됨")),
+                        Ok(false) => {}
+                        Err(err) => self.set_status_note(&err),
                     }
                     self.tabs[idx].url = "rust://bookmarks".to_string();
                 }

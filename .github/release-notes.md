@@ -1,7 +1,15 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.41)
+## 이번 버전 (v0.5.42)
+
+- 비정상 종료 후 창이 중복 복원되거나 여러 창을 동시에 저장할 때 탭이 누락되는 문제를 수정했습니다.
+- 창 위치와 크기만 변경해도 세션에 저장합니다.
+- 북마크 저장에 실패하면 기존 데이터를 유지하고 오류를 표시합니다.
+
+*Fixed duplicate windows after crash recovery and lost updates during concurrent session saves. Window moves and resizes now trigger saves. Failed bookmark writes preserve the previous state and display an error.*
+
+### v0.5.41
 
 - **북마크바 · 북마크 폴더 · 관리자 수정/삭제/추가 기능**:
   - 북마크바 우클릭 메뉴 확장: URL 칩(**새 탭에서 열기 · 수정… · URL 복사 · 삭제**), 폴더 칩(**이름 변경… · 새 폴더 추가… · 삭제**), 빈 바 영역(**새 폴더 추가… · 북마크 관리자 열기**)

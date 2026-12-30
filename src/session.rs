@@ -3,8 +3,8 @@
 
 use crate::bookmarks::app_data_dir;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::{fs, io, path::Path};
 
 const CLOSE_GROUP_WINDOW_SECS: u64 = 15;
 
@@ -52,27 +52,30 @@ pub fn now_unix_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-fn session_path() -> Option<PathBuf> {
-    Some(app_data_dir()?.join("session.json"))
+// Lock a stable sidecar because atomic replacement changes the session file itself.
+fn transact<T>(edit: impl FnOnce(&mut SessionState) -> T) -> io::Result<T> {
+    let dir = app_data_dir().ok_or_else(|| io::Error::other("Missing session directory"))?;
+    transact_at(&dir, edit)
 }
 
-fn load_state() -> SessionState {
-    let Some(path) = session_path() else {
-        return SessionState::default();
+fn transact_at<T>(dir: &Path, edit: impl FnOnce(&mut SessionState) -> T) -> io::Result<T> {
+    fs::create_dir_all(dir)?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.join("session.lock"))?;
+    lock.lock()?;
+    let path = dir.join("session.json");
+    let mut state = match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => SessionState::default(),
+        Err(e) => return Err(e),
     };
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
-}
-
-fn save_state(state: &SessionState) {
-    let Some(path) = session_path() else {
-        return;
-    };
-    if let Ok(json) = serde_json::to_string_pretty(state) {
-        let _ = crate::net::atomic_write_private(&path, json.as_bytes());
-    }
+    let result = edit(&mut state);
+    crate::net::atomic_write_private(&path, &serde_json::to_vec_pretty(&state)?)?;
+    Ok(result)
 }
 
 pub fn is_restorable_tab(url: &str) -> bool {
@@ -84,10 +87,8 @@ fn is_restorable_window(win: &SavedWindow) -> bool {
     win.tabs.len() > 1 || win.tabs.first().is_some_and(|t| is_restorable_tab(&t.url))
 }
 
-pub fn update_window(win: SavedWindow, closing: bool) {
-    let mut state = load_state();
-    update_window_in_memory(&mut state, win, closing, now_unix_secs());
-    save_state(&state);
+pub fn update_window(win: SavedWindow, closing: bool) -> io::Result<()> {
+    transact(|state| update_window_in_memory(state, win, closing, now_unix_secs()))
 }
 
 pub fn update_window_in_memory(state: &mut SessionState, mut win: SavedWindow, closing: bool, now: u64) {
@@ -131,16 +132,28 @@ pub fn select_restore_windows(state: &SessionState) -> Vec<SavedWindow> {
         .collect()
 }
 
-pub fn load_restore_windows() -> Vec<SavedWindow> {
-    select_restore_windows(&load_state())
+pub fn restore_window(index: Option<usize>) -> io::Result<(Option<SavedWindow>, usize)> {
+    transact(|state| claim_window(state, index, std::process::id()))
 }
 
-pub fn replace_with_restored(windows: Vec<SavedWindow>) {
-    save_state(&SessionState { windows });
-}
-
-pub fn load_restore_window(idx: usize) -> Option<SavedWindow> {
-    load_state().windows.get(idx).cloned()
+fn claim_window(state: &mut SessionState, index: Option<usize>, pid: u32) -> (Option<SavedWindow>, usize) {
+    if index.is_none() {
+        state.windows = select_restore_windows(state);
+        // Keep pending children in place even if the parent exits before they start.
+        for window in &mut state.windows {
+            window.closed_at = None;
+            window.pid = 0; // Reserved until the child claims its slot.
+        }
+    }
+    let count = state.windows.len();
+    let Some(window) = state.windows.get_mut(index.unwrap_or(0)) else {
+        return (None, count);
+    };
+    if window.pid != 0 {
+        return (None, count);
+    }
+    window.pid = pid;
+    (Some(window.clone()), count)
 }
 
 #[cfg(test)]
@@ -217,5 +230,45 @@ mod tests {
         let restored = select_restore_windows(&s);
         assert_eq!(restored.len(), 1);
         assert_eq!(restored[0].tabs.len(), 2);
+    }
+
+    #[test]
+    fn restore_replaces_crashed_pids_and_preserves_pending_children() {
+        let mut s = SessionState::default();
+        update_window_in_memory(&mut s, win(1, "https://a.example"), false, 100);
+        update_window_in_memory(&mut s, win(2, "https://b.example"), false, 101);
+        let (first, count) = claim_window(&mut s, None, 2);
+        assert_eq!(count, 2);
+        update_window_in_memory(&mut s, first.unwrap(), true, 200);
+        let second = claim_window(&mut s, Some(1), 3).0.unwrap();
+        assert_eq!(second.tabs[0].url, "https://b.example");
+        update_window_in_memory(&mut s, second, true, 250);
+        assert_eq!(select_restore_windows(&s), vec![s.windows[0].clone()]);
+        assert_eq!(s.windows[0].pid, 3);
+    }
+
+    #[test]
+    fn concurrent_writers_preserve_all_windows() {
+        let dir = std::env::temp_dir().join(format!(
+            "rust-browser-session-{}-{}",
+            std::process::id(),
+            now_unix_secs()
+        ));
+        fs::create_dir(&dir).unwrap();
+        std::thread::scope(|scope| {
+            for pid in 1..=8 {
+                let dir = &dir;
+                scope.spawn(move || {
+                    transact_at(dir, |s| {
+                        update_window_in_memory(s, win(pid, "https://example.org"), false, 100)
+                    })
+                    .unwrap()
+                });
+            }
+        });
+        assert_eq!(transact_at(&dir, |s| s.windows.len()).unwrap(), 8);
+        fs::remove_file(dir.join("session.json")).unwrap();
+        fs::remove_file(dir.join("session.lock")).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 }

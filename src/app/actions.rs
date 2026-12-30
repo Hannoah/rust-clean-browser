@@ -282,12 +282,11 @@ impl BrowserApp {
                 "toggle-bookmark" => {
                     self.ensure_active_valid();
                     let tab = &self.tabs[self.active_tab];
-                    let added = self.bookmarks.toggle_custom(&tab.title, &tab.url);
-                    self.set_status_note(if added {
-                        tr!("북마크 추가됨")
-                    } else {
-                        tr!("북마크 해제됨")
-                    });
+                    match self.bookmarks.toggle_custom(&tab.title, &tab.url) {
+                        Ok(true) => self.set_status_note(tr!("북마크 추가됨")),
+                        Ok(false) => self.set_status_note(tr!("북마크 해제됨")),
+                        Err(err) => self.set_status_note(&err),
+                    }
                     self.rebuild_chrome();
                 }
                 "translate" => self.toggle_translate(),
@@ -1015,11 +1014,7 @@ impl BrowserApp {
                 AppEvent::OpenBookmarkEditor { spec, add_folder } => {
                     let mode = if add_folder {
                         super::popup::BookmarkEditorMode::AddFolder { parent_spec: spec }
-                    } else if self
-                        .bookmarks
-                        .peek_spec(&spec)
-                        .is_some_and(|(_, u)| u.is_some())
-                    {
+                    } else if self.bookmarks.peek_spec(&spec).is_some_and(|(_, u)| u.is_some()) {
                         super::popup::BookmarkEditorMode::EditUrl { spec }
                     } else {
                         super::popup::BookmarkEditorMode::EditFolder { spec }

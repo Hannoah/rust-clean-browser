@@ -325,11 +325,7 @@ fn decode_data_uri(uri: &str) -> Option<Vec<u8>> {
     let (meta, payload) = rest.split_once(',')?;
     let meta_lower = meta.trim().to_ascii_lowercase();
     let is_base64 = meta_lower.ends_with(";base64");
-    let mime = meta_lower
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .trim();
+    let mime = meta_lower.split(';').next().unwrap_or("").trim();
     if !mime.starts_with("image/") {
         return None;
     }
@@ -425,9 +421,7 @@ fn is_login_redirect(requested: &Url, final_url: &Url) -> bool {
     let req_host = requested.host_str().unwrap_or("").to_ascii_lowercase();
     let fin_host = final_url.host_str().unwrap_or("").to_ascii_lowercase();
     if req_host != fin_host {
-        const LOGIN_PREFIXES: &[&str] = &[
-            "login.", "auth.", "sso.", "signin.", "id.", "accounts.", "oauth.",
-        ];
+        const LOGIN_PREFIXES: &[&str] = &["login.", "auth.", "sso.", "signin.", "id.", "accounts.", "oauth."];
         if LOGIN_PREFIXES.iter().any(|p| fin_host.starts_with(p))
             && !LOGIN_PREFIXES.iter().any(|p| req_host.starts_with(p))
         {
@@ -770,13 +764,7 @@ mod tests {
             )
             .is_none()
         );
-        assert!(
-            pick_icon(
-                &links_in_html(r#"<link rel="icon" href="javascript:alert(1)">"#),
-                &page
-            )
-            .is_none()
-        );
+        assert!(pick_icon(&links_in_html(r#"<link rel="icon" href="javascript:alert(1)">"#), &page).is_none());
     }
 
     #[test]

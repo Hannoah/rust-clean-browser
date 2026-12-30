@@ -8,9 +8,9 @@ use super::find::FindMatch;
 use super::helpers::{mouse_button, plain_coords, pointer_event, popup_window_style, primary_modifier, wheel_delta};
 use crate::bookmarks::{BookmarkNode, BookmarkRootKind, format_spec};
 use crate::chrome_ui::{
-    BOOKMARK_EDITOR_WIDTH, BookmarkMenuKind, DOWNLOADS_POPUP_WIDTH, POPUP_WIDTH, PaletteEntry,
-    bookmark_editor_height, downloads_popup_height, estimate_popup_height, render_bookmark_editor_html,
-    render_bookmark_popup_html, render_downloads_popup_html, render_suggest_popup_html, suggest_popup_height,
+    BOOKMARK_EDITOR_WIDTH, BookmarkMenuKind, DOWNLOADS_POPUP_WIDTH, POPUP_WIDTH, PaletteEntry, bookmark_editor_height,
+    downloads_popup_height, estimate_popup_height, render_bookmark_editor_html, render_bookmark_popup_html,
+    render_downloads_popup_html, render_suggest_popup_html, suggest_popup_height,
 };
 use crate::events::{winit_ime_to_blitz, winit_key_event_to_blitz};
 use crate::history::Suggestion;
@@ -716,11 +716,7 @@ impl BrowserApp {
         } else {
             return;
         }
-        let target_id = if focus_url {
-            "bm-url-input"
-        } else {
-            "bm-title-input"
-        };
+        let target_id = if focus_url { "bm-url-input" } else { "bm-title-input" };
         if let Some(id) = popup.doc.get_element_by_id(target_id) {
             popup.doc.set_focus_to(id);
             if select_all {
@@ -762,11 +758,10 @@ impl BrowserApp {
             None
         };
         let res = match &mode {
-            BookmarkEditorMode::EditUrl { spec } => {
-                self.bookmarks
-                    .update_spec(spec, &title_val, url_val.as_deref())
-                    .map(|()| tr!("북마크 수정됨"))
-            }
+            BookmarkEditorMode::EditUrl { spec } => self
+                .bookmarks
+                .update_spec(spec, &title_val, url_val.as_deref())
+                .map(|()| tr!("북마크 수정됨")),
             BookmarkEditorMode::EditFolder { spec } => self
                 .bookmarks
                 .update_spec(spec, &title_val, None)
@@ -786,11 +781,10 @@ impl BrowserApp {
                 }
             }
             Err(err) => {
-                let focus_url = has_url && matches!(mode, BookmarkEditorMode::EditUrl { .. }) && !title_val.trim().is_empty();
+                let focus_url =
+                    has_url && matches!(mode, BookmarkEditorMode::EditUrl { .. }) && !title_val.trim().is_empty();
                 if let Some(popup) = &mut self.popup
-                    && let PopupKind::BookmarkEditor {
-                        title, url, error, ..
-                    } = &mut popup.kind
+                    && let PopupKind::BookmarkEditor { title, url, error, .. } = &mut popup.kind
                 {
                     *title = title_val;
                     *url = url_val;
@@ -827,11 +821,7 @@ impl BrowserApp {
                 true
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
-                let active_id = if focused_url {
-                    "bm-url-input"
-                } else {
-                    "bm-title-input"
-                };
+                let active_id = if focused_url { "bm-url-input" } else { "bm-title-input" };
                 if self
                     .popup
                     .as_ref()
@@ -930,8 +920,7 @@ impl BrowserApp {
                 "manager" => {
                     self.navigate_current("rust://bookmarks");
                 }
-                "delete" if self.bookmarks.remove_spec(&spec).is_ok() => {
-                    self.set_status_note(tr!("북마크 삭제됨"));
+                "delete" if self.delete_bookmark(&spec) => {
                     self.reload_bookmark_views();
                     if let Some(ret) = return_folder {
                         self.reopen_bookmark_folder(event_loop, ret);
@@ -986,8 +975,7 @@ impl BrowserApp {
             return;
         }
         if let Some(spec) = action.strip_prefix("popup-del:") {
-            if self.bookmarks.remove_spec(spec).is_ok() {
-                self.set_status_note(tr!("북마크 삭제됨"));
+            if self.delete_bookmark(spec) {
                 if let Some(PopupKind::Bookmarks { selected, .. }) = self.popup.as_mut().map(|p| &mut p.kind) {
                     *selected = None;
                 }
@@ -1215,8 +1203,7 @@ impl BrowserApp {
                     let mut full = path_val;
                     full.push(eff_offset + idx);
                     let spec = format_spec(root_val, &full);
-                    if self.bookmarks.remove_spec(&spec).is_ok() {
-                        self.set_status_note(tr!("북마크 삭제됨"));
+                    if self.delete_bookmark(&spec) {
                         let next_sel = if len <= 1 { None } else { Some(idx.min(len - 2)) };
                         if let Some(PopupKind::Bookmarks { selected, .. }) = self.popup.as_mut().map(|p| &mut p.kind) {
                             *selected = next_sel;
@@ -1365,9 +1352,7 @@ impl BrowserApp {
                 let is_text_popup = matches!(
                     self.popup.as_ref().map(|p| &p.kind),
                     Some(
-                        PopupKind::CommandPalette { .. }
-                            | PopupKind::FindBar { .. }
-                            | PopupKind::BookmarkEditor { .. }
+                        PopupKind::CommandPalette { .. } | PopupKind::FindBar { .. } | PopupKind::BookmarkEditor { .. }
                     )
                 );
                 if is_text_popup {
@@ -1430,9 +1415,7 @@ impl BrowserApp {
                         if let Some(el) = node.element_data()
                             && let Some(spec) = el.attr(blitz_dom::LocalName::from("data-bm-spec"))
                         {
-                            let url = el
-                                .attr(blitz_dom::LocalName::from("data-bm-url"))
-                                .map(str::to_string);
+                            let url = el.attr(blitz_dom::LocalName::from("data-bm-url")).map(str::to_string);
                             hit = Some((spec.to_string(), url));
                             break;
                         }
@@ -1441,10 +1424,8 @@ impl BrowserApp {
                     if let (Some((spec, url)), Some(main_win)) = (hit, self.window.as_ref()) {
                         let mo = super::helpers::client_origin_on_screen(&**main_win);
                         let po = super::helpers::client_origin_on_screen(&*popup.window);
-                        let main_pos = PhysicalPosition::new(
-                            position.x + (po.x - mo.x) as f64,
-                            position.y + (po.y - mo.y) as f64,
-                        );
+                        let main_pos =
+                            PhysicalPosition::new(position.x + (po.x - mo.x) as f64, position.y + (po.y - mo.y) as f64);
                         let menu_kind = if url.is_some() {
                             BookmarkMenuKind::Url
                         } else {

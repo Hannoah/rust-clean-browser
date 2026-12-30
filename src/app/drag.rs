@@ -399,9 +399,13 @@ impl BrowserApp {
         }
         let (gap, folder, _) = self.bm_drop_target_at(pos);
         if let Some(gap) = gap {
-            let _ = self.bookmarks.move_to_bar_slot(&drag.src_spec, &drag.title, gap);
+            if let Err(err) = self.bookmarks.move_to_bar_slot(&drag.src_spec, &drag.title, gap) {
+                self.set_status_note(&err);
+            }
         } else if let Some(folder_spec) = folder {
-            let _ = self.bookmarks.move_to_folder(&drag.src_spec, &drag.title, &folder_spec);
+            if let Err(err) = self.bookmarks.move_to_folder(&drag.src_spec, &drag.title, &folder_spec) {
+                self.set_status_note(&err);
+            }
         }
         if matches!(self.popup.as_ref().map(|p| &p.kind), Some(PopupKind::Bookmarks { .. })) {
             self.close_popup();
