@@ -336,8 +336,7 @@ fn decode_data_uri(uri: &str) -> Option<Vec<u8>> {
         }
         crate::chat::decode_base64(&cleaned)?
     } else {
-        let decoded = percent_decode_bytes(payload.as_bytes());
-        decoded
+        percent_decode_bytes(payload.as_bytes())
     };
     if bytes.is_empty() || bytes.len() > MAX_ICON_BYTES {
         return None;
