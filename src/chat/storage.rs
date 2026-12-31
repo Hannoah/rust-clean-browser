@@ -78,6 +78,15 @@ impl ChatConfig {
         if self.provider == ChatProvider::Gemini {
             self.provider = ChatProvider::Agy;
         }
+        // agy dropped the Gemini 3.8 Flash models and exits on unknown IDs: fall back to auto.
+        for models in [&mut self.provider_models, &mut self.control_models] {
+            if models
+                .get(ChatProvider::Agy.id())
+                .is_some_and(|m| m.trim().starts_with("gemini-3.8-flash"))
+            {
+                models.remove(ChatProvider::Agy.id());
+            }
+        }
         if !self.provider.is_cli() {
             let pid = self.provider.id().to_string();
             let key = self.api_key.trim().to_string();
@@ -332,7 +341,12 @@ impl ChatConfig {
 
     /// Effective `--effort` flag: the stored override, or auto (`low` in agent-control
     /// mode for fast control turns, no flag otherwise). `""` means "pass no flag".
+    /// Always `""` for agy: its model IDs carry the level (`...-low`), and it exits when `--effort`
+    /// disagrees with the ID or the model takes no effort.
     pub fn effective_effort(&self, provider: ChatProvider, agent_mode: bool) -> String {
+        if provider == ChatProvider::Agy {
+            return String::new();
+        }
         let selected = self.selected_effort(provider);
         if !selected.is_empty() {
             selected
