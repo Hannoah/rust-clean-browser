@@ -133,11 +133,11 @@ impl BrowserApp {
         if copy && ok && !extracted.is_empty() {
             self.copy_to_clipboard(&extracted);
         }
-        if ok
-            && !extracted.is_empty()
+        // Failed tools count too: a command's error output is what the model needs to fix it.
+        if !extracted.is_empty()
             && let Some(run) = self.agent_run.as_mut().filter(|r| r.req_id == req_id)
         {
-            run.extracted_data = Some(extracted);
+            append_extracted(&mut run.extracted_data, &summary, &extracted);
         }
         self.on_agent_action_done(req_id, ok, summary, 0);
     }
@@ -440,7 +440,7 @@ impl BrowserApp {
         }
 
         // Stop early on repeated DOM action errors instead of looping.
-        if !ok && run.consecutive_errors >= 2 {
+        if !ok && run.consecutive_errors >= 4 {
             let err_note = tr!("연속 동작 실패로 중단했습니다: {summary}", summary = summary);
             self.finish_agent_run(Some(err_note));
             return;
@@ -471,18 +471,14 @@ impl BrowserApp {
         // answer is built from it, even if the plan already said `done`.
         if run.pending_actions.is_empty()
             && run.finish_after_queue
-            && run.step < run.max_steps
             && (run.extracted_data.is_some() || run.screenshot.is_some())
         {
             run.finish_after_queue = false;
         }
-        if run.pending_actions.is_empty() && (run.finish_after_queue || run.step >= run.max_steps) {
-            let fallback_note = if !run.finish_after_queue && run.step >= run.max_steps {
-                Some(tr!("최대 실행 라운드({n}단계)에 도달했습니다.", n = run.max_steps))
-            } else {
-                None
-            };
-            self.finish_agent_run(fallback_note);
+        // Out of rounds is not the end yet: one more model call answers from what was gathered
+        // (`final_round_note`), and `on_chat_finished` stops there.
+        if run.pending_actions.is_empty() && run.finish_after_queue {
+            self.finish_agent_run(None);
             return;
         }
 
@@ -658,6 +654,20 @@ impl BrowserApp {
             ));
             return;
         }
+        if let AgentAction::Invalid { .. } = &action {
+            self.on_agent_action_done(req_id, false, desc, 0);
+            return;
+        }
+        // A search is a navigation to one fixed site, so it needs no per-site confirmation. The
+        // query is always encoded: it can never turn into a URL of the page's choosing.
+        let (action, confirmed) = match action {
+            AgentAction::WebSearch { query } => {
+                let q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+                let url = format!("https://www.google.com/search?q={q}");
+                (AgentAction::Navigate { url }, true)
+            }
+            other => (other, confirmed),
+        };
         let bus = self.bus.clone();
         if let AgentAction::Navigate { url } | AgentAction::OpenTab { url } = &action {
             let target = url.trim();
@@ -869,7 +879,7 @@ impl BrowserApp {
                     });
                 }
             }
-            AgentAction::Extract { kind, copy } => {
+            AgentAction::Extract { kind, copy, offset } => {
                 let Some(wv) = &self.active_webview else {
                     self.on_agent_action_done(
                         req_id,
@@ -879,7 +889,7 @@ impl BrowserApp {
                     );
                     return;
                 };
-                let js = build_agent_extract_js(kind);
+                let js = build_agent_extract_js(kind, *offset);
                 let desc_c = desc.clone();
                 let copy_flag = *copy;
                 let res = wv.evaluate_script_with_callback(&crate::i18n::localize(&js), move |raw| {
@@ -1074,6 +1084,21 @@ impl BrowserApp {
     }
 }
 
+/// Adds one tool result to the data for the next round (several tools can run in one batch).
+fn append_extracted(slot: &mut Option<String>, label: &str, data: &str) {
+    const MAX_TOTAL: usize = 30_000;
+    let acc = slot.get_or_insert_default();
+    if !acc.is_empty() {
+        acc.push_str("\n\n");
+    }
+    let room = MAX_TOTAL.saturating_sub(acc.chars().count());
+    acc.push_str(&format!("## {label}\n"));
+    acc.extend(data.chars().take(room));
+    if data.chars().count() > room {
+        acc.push_str("\n…(truncated: run this tool again on its own)");
+    }
+}
+
 pub(super) fn format_agent_final_message(cleaned: &str, summary: &str, log: &[String]) -> String {
     let body = if !cleaned.is_empty() {
         cleaned.to_string()
@@ -1150,4 +1175,17 @@ pub(crate) fn is_agent_host_trusted(host: &str, trusted_hosts: &[String], goal: 
         return false;
     }
     trusted_hosts.iter().any(|h| normalize_agent_host(h) == want) || extract_goal_hosts(goal).contains(&want)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn batched_tool_results_are_all_kept() {
+        let mut slot = None;
+        super::append_extracted(&mut slot, "read_tab 1", "one");
+        super::append_extracted(&mut slot, "read_tab 2", &"가".repeat(40_000));
+        let s = slot.unwrap();
+        assert!(s.starts_with("## read_tab 1\none\n\n## read_tab 2\n가"));
+        assert!(s.ends_with("on its own)") && s.chars().count() < 30_200);
+    }
 }

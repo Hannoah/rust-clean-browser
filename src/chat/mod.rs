@@ -14,8 +14,8 @@ mod tools;
 
 pub use activity::{ActivityStep, Progress, ProgressCb, apply_step};
 pub use agent::{
-    AgentAction, build_agent_action_js, build_agent_extract_js, build_agent_text_check_js, is_small_talk,
-    label_action_desc, parse_agent_response,
+    AgentAction, build_agent_action_js, build_agent_extract_js, build_agent_text_check_js, is_malformed_agent_reply,
+    is_small_talk, label_action_desc, parse_agent_response,
 };
 pub use api::{fetch_api_models, is_loopback_endpoint, test_api_connection};
 pub use attach::{
@@ -50,6 +50,9 @@ pub const CHARS_PER_TOKEN: f32 = 2.6;
 pub(crate) const CLI_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const WORKER_IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 pub(crate) const MAX_CLAUDE_WORKER_TURNS: usize = 12;
+/// Rounds (model calls) one control-mode run may use, plus one final answer-only round.
+pub const MAX_AGENT_STEPS: usize = 25;
+pub const MAX_AGENT_NOTES: usize = 20;
 pub const AGY_FAST_CONTROL_MODEL: &str = "gemini-helium-low";
 
 pub(crate) const SYSTEM_PROMPT: &str = "\
@@ -156,9 +159,9 @@ impl ChatProvider {
 
     pub fn default_model(self) -> &'static str {
         match self {
-            Self::OpenAiApi => "gpt-4o-mini",
-            Self::AnthropicApi => "claude-sonnet-4-5",
-            Self::GeminiApi => "gemini-2.5-flash",
+            Self::OpenAiApi => "gpt-6-luna",
+            Self::AnthropicApi => "claude-sonnet-5-6",
+            Self::GeminiApi => "gemini-helium",
             _ => "",
         }
     }
@@ -359,24 +362,32 @@ pub fn preset_models(provider: ChatProvider, agy_models: &[ModelOption]) -> Vec<
                 label: "Gemini 2.5 Pro".into(),
             },
         ],
-        ChatProvider::Codex => vec![
-            ModelOption {
+        ChatProvider::Codex => {
+            let mut list = vec![ModelOption {
                 id: String::new(),
                 label: tr!("기본 모델 (자동)").into(),
-            },
-            ModelOption {
-                id: "o4-mini".into(),
-                label: "o4-mini".into(),
-            },
-            ModelOption {
-                id: "o3".into(),
-                label: "o3".into(),
-            },
-            ModelOption {
-                id: "gpt-5".into(),
-                label: "GPT-5".into(),
-            },
-        ],
+            }];
+            let known = cli::codex_models();
+            if known.is_empty() {
+                list.extend([
+                    ModelOption {
+                        id: "gpt-6.3-astra".into(),
+                        label: "GPT-6.3-Astra".into(),
+                    },
+                    ModelOption {
+                        id: "gpt-6.2-sol".into(),
+                        label: "GPT-6.2-Sol".into(),
+                    },
+                    ModelOption {
+                        id: "gpt-6-luna".into(),
+                        label: "GPT-6-Luna".into(),
+                    },
+                ]);
+            } else {
+                list.extend(known);
+            }
+            list
+        }
         // `muse exec --list-models` on this machine.
         ChatProvider::Muse => vec![
             ModelOption {
@@ -396,46 +407,55 @@ pub fn preset_models(provider: ChatProvider, agy_models: &[ModelOption]) -> Vec<
                 label: "Muse Ember 1.0".into(),
             },
         ],
+        // Shown until the endpoint's own list is loaded.
         ChatProvider::OpenAiApi => vec![
             ModelOption {
-                id: "gpt-4o-mini".into(),
-                label: "GPT-4o mini".into(),
+                id: "gpt-6-luna".into(),
+                label: "GPT-6 Luna".into(),
             },
             ModelOption {
-                id: "gpt-4o".into(),
-                label: "GPT-4o".into(),
+                id: "gpt-6.1-terra".into(),
+                label: "GPT-6.1 Terra".into(),
             },
             ModelOption {
-                id: "o4-mini".into(),
-                label: "o4-mini".into(),
+                id: "gpt-6.2-sol".into(),
+                label: "GPT-6.2 Sol".into(),
             },
             ModelOption {
-                id: "gpt-4.1-mini".into(),
-                label: "GPT-4.1 mini".into(),
+                id: "gpt-6.3-astra".into(),
+                label: "GPT-6.3 Astra".into(),
             },
         ],
         ChatProvider::AnthropicApi => vec![
             ModelOption {
-                id: "claude-sonnet-4-5".into(),
-                label: "Claude Sonnet 4.5".into(),
+                id: "claude-sonnet-5-6".into(),
+                label: "Claude Sonnet 5.6".into(),
             },
             ModelOption {
-                id: "claude-opus-4-5".into(),
-                label: "Claude Opus 4.5".into(),
+                id: "claude-opus-5-6".into(),
+                label: "Claude Opus 5.6".into(),
             },
             ModelOption {
-                id: "claude-haiku-4-5".into(),
-                label: "Claude Haiku 4.5".into(),
+                id: "claude-haiku-5-5".into(),
+                label: "Claude Haiku 5.5".into(),
+            },
+            ModelOption {
+                id: "claude-fable-5-2".into(),
+                label: "Claude Fable 5.2".into(),
             },
         ],
         ChatProvider::GeminiApi => vec![
             ModelOption {
-                id: "gemini-2.5-flash".into(),
-                label: "Gemini 2.5 Flash".into(),
+                id: "gemini-helium".into(),
+                label: "Gemini Helium".into(),
             },
             ModelOption {
-                id: "gemini-2.5-pro".into(),
-                label: "Gemini 2.5 Pro".into(),
+                id: "gemini-4-neon".into(),
+                label: "Gemini 4 Neon".into(),
+            },
+            ModelOption {
+                id: "gemini-4-carbon".into(),
+                label: "Gemini 4 Carbon".into(),
             },
         ],
     }
@@ -449,6 +469,7 @@ pub fn context_window_tokens(provider: ChatProvider, model: &str) -> u32 {
         ChatProvider::GeminiApi => 1_048_576,
         ChatProvider::AnthropicApi => 200_000,
         _ if m.starts_with("gpt-4.1") => 1_047_576,
+        _ if m.starts_with("gpt-6") => 922_000,
         _ if m.starts_with("gpt-5") => 400_000,
         _ if m.starts_with('o') && m.chars().nth(1).is_some_and(|c| c.is_ascii_digit()) => 200_000,
         _ if m.starts_with("gpt-4o") || m.starts_with("gpt-4-turbo") => 128_000,
@@ -779,7 +800,30 @@ mod tests {
         assert!(!is_valid_model_id(""));
 
         cfg.set_selected_model(ChatProvider::OpenAiApi, "--evil".into());
-        assert_eq!(cfg.selected_model(ChatProvider::OpenAiApi), "gpt-4o-mini");
+        assert_eq!(cfg.selected_model(ChatProvider::OpenAiApi), "gpt-6-luna");
+    }
+
+    #[test]
+    fn codex_models_follow_its_catalog_order_and_visibility() {
+        let raw = r#"{"models":[
+            {"slug":"b","display_name":"B","visibility":"list","priority":2},
+            {"slug":"hidden","visibility":"hide","priority":0},
+            {"slug":"a","visibility":"list","priority":1},
+            {"slug":"--evil","visibility":"list","priority":3}]}"#;
+        let ids: Vec<_> = cli::parse_codex_models(raw)
+            .into_iter()
+            .map(|m| (m.id, m.label))
+            .collect();
+        assert_eq!(ids, [("a".into(), "a".into()), ("b".to_string(), "B".to_string())]);
+        assert!(cli::parse_codex_models("not json").is_empty());
+        let args = cli::codex_args("low");
+        assert!(
+            args.contains(&"--skip-git-repo-check".to_string()) && args.ends_with(&["--effort".into(), "low".into()])
+        );
+        assert!(
+            !args.iter().any(|a| cli::arg_unsafe_for_cmd(a)),
+            "must pass through codex.cmd"
+        );
     }
 
     #[test]
@@ -797,7 +841,7 @@ mod tests {
     fn resolves_selected_model_per_provider() {
         let mut cfg = ChatConfig::default();
         assert_eq!(cfg.selected_model(ChatProvider::Agy), "");
-        assert_eq!(cfg.selected_model(ChatProvider::OpenAiApi), "gpt-4o-mini");
+        assert_eq!(cfg.selected_model(ChatProvider::OpenAiApi), "gpt-6-luna");
 
         cfg.set_selected_model(ChatProvider::Agy, "gemini-4-neon-high".into());
         assert_eq!(cfg.selected_model(ChatProvider::Agy), "gemini-4-neon-high");
@@ -908,7 +952,7 @@ mod tests {
         // Removing the selected model falls back to the provider default.
         cfg.set_selected_model(ChatProvider::OpenAiApi, "gpt-4o".into());
         assert!(cfg.remove_custom_model(ChatProvider::OpenAiApi, "gpt-4o"));
-        assert_eq!(cfg.selected_model(ChatProvider::OpenAiApi), "gpt-4o-mini");
+        assert_eq!(cfg.selected_model(ChatProvider::OpenAiApi), "gpt-6-luna");
         assert!(!cfg.remove_custom_model(ChatProvider::OpenAiApi, "gpt-4o"));
         assert!(!cfg.remove_custom_model(ChatProvider::AnthropicApi, "x"));
     }
@@ -1124,13 +1168,56 @@ mod tests {
         assert!(cold.contains("이전 질문"), "{cold}");
         assert!(cold.contains("Round 2 of 10."), "{cold}");
         assert!(cold.contains("[AGENT NOTES]\n- board=12"), "{cold}");
-        assert!(cold.contains("Previous actions (do NOT repeat these):"), "{cold}");
+        assert!(
+            cold.contains("Action history (already executed, oldest first):"),
+            "{cold}"
+        );
         assert!(cold.contains("[3] <button> \"Open\""), "{cold}");
 
         let warm = build_claude_turn_prompt(&history, "확인해줘", Some(&page), Some(&agent), false);
         assert!(!warm.contains("<conversation_history>"), "{warm}");
         assert!(warm.contains("Use ONLY element IDs from the latest snapshot"), "{warm}");
         assert!(warm.contains("[3] <button> \"Open\""), "{warm}");
+    }
+
+    #[test]
+    fn last_round_asks_for_an_answer_and_agent_prompt_allows_pc_tools() {
+        let mut agent = AgentContext {
+            step: 3,
+            max_steps: 3,
+            action_log: (0..50).map(|i| format!("OK: a{i}")).collect(),
+            notes: Vec::new(),
+            image_png_b64: None,
+        };
+        let p = build_cli_prompt(&[], "goal", None, Some(&agent), true);
+        assert!(p.contains("FINAL ROUND") && p.contains("round 3 of 3"), "{p}");
+        assert!(p.contains("(10 earlier actions omitted)") && !p.contains("a9\n") && p.contains("a49\n"));
+        assert!(!p.contains("never modify files"), "{p}");
+        assert!(build_claude_turn_prompt(&[], "goal", None, Some(&agent), true).contains("FINAL ROUND"));
+        agent.step = 1;
+        assert!(!build_cli_prompt(&[], "goal", None, Some(&agent), true).contains("FINAL ROUND"));
+        // Plain chat keeps the read-only rule.
+        assert!(build_cli_prompt(&[], "goal", None, None, true).contains("never modify files"));
+    }
+
+    #[test]
+    fn broken_or_unknown_actions_are_reported_not_dropped() {
+        let plan = |r: &str| parse_agent_response(r).1;
+        // An unknown action in a batch becomes a failing step, so `done` can't hide it.
+        let p = plan(
+            "```browser-action {\"actions\":[{\"action\":\"scroll\"},{\"action\":\"teleport\"}],\"done\":true}```",
+        )
+        .unwrap();
+        assert!(matches!(&p.actions[1], AgentAction::Invalid { raw } if raw.contains("teleport")));
+        // More actions than one round runs: not finished yet.
+        let many = [r#"{"action":"back"}"#; 12].join(",");
+        let p = plan(&format!("```browser-action {{\"actions\":[{many}],\"done\":true}}```")).unwrap();
+        assert_eq!((p.actions.len(), p.finish_after), (10, false));
+        // Broken JSON in a control block is asked again; ordinary answers are not.
+        assert!(is_malformed_agent_reply("```browser-action {\"action\":\"click\",}```"));
+        assert!(is_malformed_agent_reply("```browser-action {\"action\":\"click\""));
+        assert!(!is_malformed_agent_reply("```browser-action {\"action\":\"back\"}```"));
+        assert!(!is_malformed_agent_reply("그냥 답변입니다."));
     }
 
     #[test]
@@ -1227,7 +1314,8 @@ mod tests {
                     AgentAction::SwitchTab { tab: 1 },
                     AgentAction::Extract {
                         kind: "tables".into(),
-                        copy: true
+                        copy: true,
+                        offset: 0
                     },
                     AgentAction::CloseTab { tab: 1 },
                 ],
@@ -1316,7 +1404,7 @@ mod tests {
             "text": "Body",
             "scrollY": u64::MAX / 10,
             "maxScroll": u64::MAX,
-            "elements": (0..80).map(|i| serde_json::json!({
+            "elements": (0..130).map(|i| serde_json::json!({
                 "id": i,
                 "tag": "button",
                 "kind": "",
@@ -1327,8 +1415,8 @@ mod tests {
         })
         .to_string();
         let ctx = format_agent_snapshot(&raw, "F", "https://f");
-        assert!(ctx.text.contains("[54] <button>"));
-        assert!(!ctx.text.contains("[55] <button>"));
+        assert!(ctx.text.contains("[99] <button>"));
+        assert!(!ctx.text.contains("[100] <button>"));
         assert!(!ctx.text.contains(&"A".repeat(101)));
     }
 
@@ -1417,9 +1505,9 @@ mod tests {
         let wait_js = build_agent_text_check_js("Done!");
         assert!(wait_js.contains("\"Done!\""));
 
-        let tbl_js = build_agent_extract_js("tables");
+        let tbl_js = build_agent_extract_js("tables", 0);
         assert!(tbl_js.contains("extractTables()"));
-        let link_js = build_agent_extract_js("links");
+        let link_js = build_agent_extract_js("links", 0);
         assert!(link_js.contains("extractLinks()"));
 
         assert!(build_agent_action_js(&AgentAction::Done { summary: "ok".into() }).is_none());

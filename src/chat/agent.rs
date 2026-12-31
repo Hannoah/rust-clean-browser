@@ -44,6 +44,16 @@ pub enum AgentAction {
     Extract {
         kind: String,
         copy: bool,
+        /// Where to continue in a long result (characters).
+        offset: usize,
+    },
+    /// Web search in the current tab.
+    WebSearch {
+        query: String,
+    },
+    /// An action the app could not read: fails with its text, so the model can correct it.
+    Invalid {
+        raw: String,
     },
     Back,
     Forward,
@@ -148,6 +158,14 @@ pub fn is_small_talk(text: &str) -> bool {
         "pdf",
         "표",
         "링크",
+        "줘",
+        "확인",
+        "로그인",
+        "예약",
+        "주문",
+        "구매",
+        "보내",
+        "삭제",
         "click",
         "open",
         "search",
@@ -193,6 +211,8 @@ impl AgentAction {
             Self::SwitchTab { .. } => "switch_tab",
             Self::CloseTab { .. } => "close_tab",
             Self::Extract { .. } => "extract",
+            Self::WebSearch { .. } => "web_search",
+            Self::Invalid { .. } => "invalid",
             Self::Back => "back",
             Self::Forward => "forward",
             Self::Reload => "reload",
@@ -256,7 +276,9 @@ impl AgentAction {
             Self::OpenTab { url } => tr!("새 탭 열기 → {url}", url = url.chars().take(40).collect::<String>()),
             Self::SwitchTab { tab } => tr!("탭 [{tab}]으로 전환", tab = tab),
             Self::CloseTab { tab } => tr!("탭 [{tab}] 닫기", tab = tab),
-            Self::Extract { kind, copy } => {
+            Self::WebSearch { query } => tr!("웹 검색: {q}", q = query.chars().take(24).collect::<String>()),
+            Self::Invalid { raw } => tr!("알 수 없는 동작: {raw}", raw = raw),
+            Self::Extract { kind, copy, .. } => {
                 if *copy {
                     tr!("데이터 추출({kind}) 및 복사", kind = kind)
                 } else {
@@ -472,12 +494,18 @@ pub fn build_agent_action_js(action: &AgentAction) -> Option<String> {
   var k={key_js};
   var t=document.activeElement||document.body;
   var w=(t&&t.ownerDocument&&t.ownerDocument.defaultView)||window;
-  var code=k==='Enter'?13:k==='Escape'?27:k==='Tab'?9:0;
-  var opt={{key:k,code:k,keyCode:code,which:code,bubbles:true,cancelable:true}};
+  var parts=k.length>1?k.split('+'):[k];var mods=parts.slice(0,-1).map(function(m){{return m.trim().toLowerCase();}});
+  k=(parts[parts.length-1]||'+').trim()||' ';
+  function has(){{for(var i=0;i<arguments.length;i++)if(mods.indexOf(arguments[i])>=0)return true;return false;}}
+  k=({{esc:'Escape',space:' ',up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',del:'Delete'}})[k.toLowerCase()]||k;
+  var codes={{Enter:13,Escape:27,Tab:9,Backspace:8,Delete:46,' ':32,PageUp:33,PageDown:34,End:35,Home:36,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40}};
+  var one=k.length===1;var code=codes[k]||(one?k.toUpperCase().charCodeAt(0):0);
+  var cn=k===' '?'Space':/^[a-z]$/i.test(k)?'Key'+k.toUpperCase():/^[0-9]$/.test(k)?'Digit'+k:k;
+  var opt={{key:k,code:cn,keyCode:code,which:code,ctrlKey:has('ctrl','control'),shiftKey:has('shift'),altKey:has('alt'),metaKey:has('meta','cmd'),bubbles:true,cancelable:true}};
   t.dispatchEvent(new w.KeyboardEvent('keydown',opt));
   t.dispatchEvent(new w.KeyboardEvent('keypress',opt));
   t.dispatchEvent(new w.KeyboardEvent('keyup',opt));
-  if(k==='Enter'&&t&&t.form){{
+  if(k==='Enter'&&!mods.length&&t&&t.form&&t.tagName!=='TEXTAREA'){{
     if(typeof t.form.requestSubmit==='function')t.form.requestSubmit();
     else t.form.submit();
   }}
@@ -571,7 +599,7 @@ pub fn build_agent_text_check_js(text: &str) -> String {
     )
 }
 
-pub fn build_agent_extract_js(kind: &str) -> String {
+pub fn build_agent_extract_js(kind: &str, offset: usize) -> String {
     let kind_js =
         serde_json::to_string(kind.trim().to_ascii_lowercase().as_str()).unwrap_or_else(|_| "\"tables\"".to_string());
     format!(
@@ -598,7 +626,7 @@ pub fn build_agent_extract_js(kind: &str) -> String {
         if(cs&&(cs.display==='none'||cs.visibility==='hidden'))continue;
         var rows=tbl.querySelectorAll('tr');
         var lines=[];
-        for(var ri=0;ri<rows.length&&lines.length<80;ri++){{
+        for(var ri=0;ri<rows.length&&lines.length<400;ri++){{
           var cells=rows[ri].querySelectorAll('th,td');
           if(!cells.length)continue;
           var cols=[];
@@ -615,9 +643,9 @@ pub fn build_agent_extract_js(kind: &str) -> String {
   }}
   function extractLinks(){{
     var seen=Object.create(null);var out=[];
-    for(var d=0;d<docs.length&&out.length<80;d++){{
+    for(var d=0;d<docs.length&&out.length<300;d++){{
       var as=docs[d].querySelectorAll('a[href]');
-      for(var i=0;i<as.length&&out.length<80;i++){{
+      for(var i=0;i<as.length&&out.length<300;i++){{
         var a=as[i];var href=a.href||a.getAttribute('href')||'';
         if(!href||href.indexOf('javascript:')===0||seen[href])continue;
         var txt=String(a.innerText||a.getAttribute('aria-label')||a.title||'').replace(/\s+/g,' ').trim().slice(0,80);
@@ -633,7 +661,9 @@ pub fn build_agent_extract_js(kind: &str) -> String {
   else if(kind==='text')data=(document.body?document.body.innerText:'');
   else if(kind==='all')data=extractTables()+'\n\n'+(document.body?document.body.innerText:'');
   else data=extractTables();
-  return JSON.stringify({{ok:true,data:String(data||'').slice(0,12000)}});
+  data=String(data||'');var off=Math.min({offset},data.length),end=Math.min(data.length,off+11800);
+  var head=(off>0||end<data.length)?'[chars '+off+'-'+end+' of '+data.length+(end<data.length?'; continue with offset '+end:'; end')+']\n':'';
+  return JSON.stringify({{ok:true,data:head+data.slice(off,end)}});
 }}catch(e){{return JSON.stringify({{ok:false,data:'',msg:String(e)}});}}}})()"#
     )
 }
@@ -675,6 +705,14 @@ pub(super) fn find_closing_fence(s: &str) -> Option<usize> {
         i += 1;
     }
     None
+}
+
+/// Most actions one round runs.
+const MAX_BATCH: usize = 10;
+
+/// The model meant to act (it opened a control block) but nothing in it could be read.
+pub fn is_malformed_agent_reply(reply: &str) -> bool {
+    reply.to_ascii_lowercase().contains("```browser-action") && parse_agent_response(reply).1.is_none()
 }
 
 /// Collects every ```browser-action block, fenced on its own line or inline
@@ -726,9 +764,10 @@ fn merge_plan(acc: &mut Option<AgentPlan>, next: AgentPlan) {
     if a.finish_after {
         return; // already finished; later blocks are noise
     }
-    let room = 6usize.saturating_sub(a.actions.len());
+    let room = MAX_BATCH.saturating_sub(a.actions.len());
+    let overflow = next.actions.len() > room;
     a.actions.extend(next.actions.into_iter().take(room));
-    a.finish_after = next.finish_after;
+    a.finish_after = next.finish_after && !overflow;
     if !next.summary.is_empty() {
         a.summary = next.summary;
     }
@@ -757,21 +796,27 @@ pub(super) fn parse_action_plan_json(raw: &str) -> Option<AgentPlan> {
         let mut actions = Vec::new();
         let mut finish_after = top_done;
         let mut summary = top_summary;
-        for item in arr.iter().take(6) {
-            if let Some(act) = parse_action_value(item) {
-                match act {
-                    AgentAction::Done { summary: s } => {
-                        finish_after = true;
-                        if !s.is_empty() {
-                            summary = s;
-                        }
-                        break;
+        for item in arr {
+            match parse_action_value(item) {
+                Some(AgentAction::Done { summary: s }) => {
+                    finish_after = true;
+                    if !s.is_empty() {
+                        summary = s;
                     }
-                    other => actions.push(other),
+                    break;
                 }
+                // Cut off: the rest is planned again next round, so this is not the end.
+                _ if actions.len() >= MAX_BATCH => {
+                    finish_after = false;
+                    break;
+                }
+                Some(act) => actions.push(act),
+                None => actions.push(AgentAction::Invalid {
+                    raw: item.to_string().chars().take(120).collect(),
+                }),
             }
         }
-        if actions.is_empty() && !finish_after {
+        if actions.iter().all(|a| matches!(a, AgentAction::Invalid { .. })) && !finish_after {
             return None;
         }
         return Some(AgentPlan {
@@ -865,7 +910,17 @@ pub(super) fn parse_action_value(val: &Value) -> Option<AgentAction> {
                 .trim()
                 .to_ascii_lowercase(),
             copy: val.get("copy").and_then(|v| v.as_bool()).unwrap_or(false),
+            offset: val.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
         }),
+        "web_search" | "search_web" | "search" => {
+            let query = val
+                .get("query")
+                .or_else(|| val.get("text"))?
+                .as_str()?
+                .trim()
+                .to_string();
+            (!query.is_empty()).then_some(AgentAction::WebSearch { query })
+        }
         "back" => Some(AgentAction::Back),
         "forward" => Some(AgentAction::Forward),
         "reload" => Some(AgentAction::Reload),
@@ -1001,6 +1056,9 @@ mod label_tests {
             assert!(s(t), "{t}");
         }
         for t in [
+            "확인해줘",
+            "로그인해줘",
+            "예약 부탁해",
             "요약해줘",
             "다음 눌러",
             "이 표 추출",

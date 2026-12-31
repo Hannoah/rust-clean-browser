@@ -199,7 +199,7 @@ pub const AGENT_SNAPSHOT_JS: &str = r#"(function(){try{
     return raw.replace(/\s+/g,' ').trim().slice(0,56);
   }
   function pushCand(el,ox,oy,root,doc,explicit){
-    if(cands.length>=140)return;
+    if(cands.length>=320)return;
     if(el.disabled)return;
     if(seen&&seen.has(el))return;
     var r=el.getBoundingClientRect();
@@ -237,11 +237,11 @@ pub const AGENT_SNAPSHOT_JS: &str = r#"(function(){try{
     cands.push({el:el,inVp:inVp,top:top,left:left,tag:tag,kind:kind,label:label,val:val,href:href,chk:chk,exp:exp,aSel:aSel,opts:opts,focused:focused});
   }
   function scan(root,doc,ox,oy,depth){
-    if(!root||cands.length>=140||depth>4)return;
+    if(!root||cands.length>=320||depth>4)return;
     var nodes;try{nodes=root.querySelectorAll(sel);}catch(e){return;}
-    for(var i=0;i<nodes.length&&cands.length<140;i++){pushCand(nodes[i],ox,oy,root,doc,true);}
+    for(var i=0;i<nodes.length&&cands.length<320;i++){pushCand(nodes[i],ox,oy,root,doc,true);}
     var ptrs;try{ptrs=root.querySelectorAll('div,span,li,td');}catch(e){ptrs=[];}
-    for(var pi=0;pi<ptrs.length&&pi<600&&cands.length<140;pi++){
+    for(var pi=0;pi<ptrs.length&&pi<2000&&cands.length<320;pi++){
       var pe=ptrs[pi];
       if(pe.offsetParent===null||pe.childElementCount>4)continue;
       if(hasAncestorOrChild(pe))continue;
@@ -249,11 +249,11 @@ pub const AGENT_SNAPSHOT_JS: &str = r#"(function(){try{
       if(pcs.cursor==='pointer'){pushCand(pe,ox,oy,root,doc,false);}
     }
     var iframes;try{iframes=root.querySelectorAll('iframe');}catch(e){iframes=[];}
-    for(var fi=0;fi<iframes.length&&cands.length<140;fi++){
+    for(var fi=0;fi<iframes.length&&cands.length<320;fi++){
       try{if(iframes[fi].contentDocument){var fr=iframes[fi].getBoundingClientRect();scan(iframes[fi].contentDocument,iframes[fi].contentDocument,ox+fr.left,oy+fr.top,depth+1);}}catch(e){}
     }
     var all;try{all=root.querySelectorAll('*');}catch(e){return;}
-    for(var k=0;k<all.length&&k<2000&&cands.length<140;k++){
+    for(var k=0;k<all.length&&k<2000&&cands.length<320;k++){
       if(all[k].shadowRoot)scan(all[k].shadowRoot,doc,ox,oy,depth+1);
     }
   }
@@ -265,7 +265,7 @@ pub const AGENT_SNAPSHOT_JS: &str = r#"(function(){try{
     return a.left-b.left;
   });
   var out=[];var focusedId=0;
-  for(var idx=0;idx<cands.length&&idx<55;idx++){
+  for(var idx=0;idx<cands.length&&idx<100;idx++){
     var c=cands[idx];var id=idx+1;
     window.__rbAid[id]=c.el;
     try{c.el.setAttribute('data-rb-aid',String(id));}catch(e){}
@@ -295,8 +295,25 @@ pub const AGENT_SNAPSHOT_JS: &str = r#"(function(){try{
     }
   }
   var hasDialog=Boolean(document.querySelector('[role="dialog"],dialog[open],.modal.show'));
-  var bodyText=(document.body?document.body.innerText:'').slice(0,2500);
-  return JSON.stringify({title:document.title||'',url:location.href||'',text:bodyText,elements:out,scrollY:sy,maxScroll:ms,focusedId:focusedId,hasDialog:hasDialog});
+  var full=document.body?document.body.innerText:'';var bodyText=full.slice(0,4000);var near=false;
+  function visibleText(root,cap){
+    var acc='',lastTop=null,n,seenN=0;
+    var tw=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    while((n=tw.nextNode())&&acc.length<cap&&seenN++<20000){
+      var t=n.nodeValue.replace(/\s+/g,' ').trim();if(!t)continue;
+      var pe=n.parentElement;if(!pe||/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(pe.tagName))continue;
+      var rg=document.createRange();rg.selectNodeContents(n);var r=rg.getBoundingClientRect();
+      if(!r.width||!r.height||r.bottom<-vh*0.25||r.top>vh*1.75)continue;
+      if(getComputedStyle(pe).visibility==='hidden')continue;
+      acc+=(acc?(lastTop!==null&&Math.abs(r.top-lastTop)<4?' ':'\n'):'')+t;lastTop=r.top;
+    }
+    return acc.slice(0,cap);
+  }
+  // Long page scrolled away from the top: show what is on screen, not the page's first lines again.
+  if(document.body&&full.length>4000&&sy>vh*0.5){var vt=visibleText(document.body,4000);if(vt.length>80){bodyText=vt;near=true;}}
+  var dlg=document.querySelector('[role="dialog"],dialog[open],.modal.show');
+  if(dlg&&full.length>4000){var dt=String(dlg.innerText||'').trim().slice(0,1500);if(dt&&bodyText.indexOf(dt.slice(0,60))<0)bodyText='(dialog) '+dt+'\n\n'+bodyText.slice(0,2500);}
+  return JSON.stringify({title:document.title||'',url:location.href||'',text:bodyText,textLen:full.length,near:near,moreEls:Math.max(0,cands.length-out.length),elements:out,scrollY:sy,maxScroll:ms,focusedId:focusedId,hasDialog:hasDialog});
 }catch(e){return JSON.stringify({title:document.title||'',url:location.href||'',text:'',elements:[],err:String(e)});}})()"#;
 
 pub(super) fn cap_snapshot_str(s: &str, max_chars: usize) -> String {
@@ -348,6 +365,12 @@ pub fn format_agent_snapshot(raw_json: &str, fallback_title: &str, fallback_url:
     if val.get("hasDialog").and_then(|v| v.as_bool()) == Some(true) {
         state_parts.push("Modal: OPEN".to_string());
     }
+    if let Some(n) = val.get("textLen").and_then(|v| v.as_u64()).filter(|n| *n > 4_000) {
+        state_parts.push(format!("Text: {n} chars in total, partly shown"));
+    }
+    if let Some(n) = val.get("moreEls").and_then(|v| v.as_u64()).filter(|n| *n > 0) {
+        state_parts.push(format!("{n} more elements not listed (scroll)"));
+    }
     if !state_parts.is_empty() {
         out.push_str("[PAGE STATE]\n");
         out.push_str(&state_parts.join(" | "));
@@ -359,7 +382,7 @@ pub fn format_agent_snapshot(raw_json: &str, fallback_title: &str, fallback_url:
         if elems.is_empty() {
             out.push_str("(보이는 상호작용 요소 없음 — scroll 또는 navigate 가능)\n");
         }
-        for el in elems.iter().take(55) {
+        for el in elems.iter().take(100) {
             let id = el.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
             let tag = cap_snapshot_str(el.get("tag").and_then(|v| v.as_str()).unwrap_or("el"), 16);
             let kind = cap_snapshot_str(el.get("kind").and_then(|v| v.as_str()).unwrap_or(""), 24);
@@ -424,8 +447,12 @@ pub fn format_agent_snapshot(raw_json: &str, fallback_title: &str, fallback_url:
     }
 
     if !cleaned.text.is_empty() {
-        out.push_str("\n[PAGE TEXT]\n");
-        let body: String = cleaned.text.chars().take(1600).collect();
+        out.push_str(if val.get("near").and_then(|v| v.as_bool()) == Some(true) {
+            "\n[PAGE TEXT AROUND VIEWPORT]\n"
+        } else {
+            "\n[PAGE TEXT]\n"
+        });
+        let body: String = cleaned.text.chars().take(4_200).collect();
         out.push_str(&body);
     }
 

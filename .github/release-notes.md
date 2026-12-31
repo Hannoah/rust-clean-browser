@@ -1,7 +1,22 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.44)
+## 이번 버전 (v0.5.45)
+
+- **브라우저 에이전트 강화**:
+  - 한 작업에서 최대 25단계까지 진행하고(기존 10단계), 단계를 다 쓰면 끝난 일과 남은 일을 정리해 답합니다.
+  - 긴 페이지에서 지금 화면에 보이는 글을 읽고, 버튼과 입력란을 최대 100개까지 인식합니다(기존 55개). 긴 본문은 이어서 읽을 수 있습니다.
+  - 웹 검색 동작을 추가했고, `Ctrl+A`나 방향키 같은 키도 누를 수 있습니다.
+  - 실패하면 이유를 확인하고 다른 방법을 시도합니다. AI 응답이 한 번 실패해도 작업 전체가 중단되지 않습니다.
+  - 여러 도구를 한 번에 쓰면 마지막 결과만 남던 문제와 실패한 명령의 출력이 AI에 전달되지 않던 문제를 수정했습니다.
+  - 새 사이트 이동과 PC 파일, 명령 사용 전 확인 절차는 그대로입니다.
+- **Codex CLI 수정**: 신뢰하는 폴더가 아니라는 이유로 바로 종료되어 답하지 못하던 문제를 고쳤습니다. 모델 목록은 Codex가 실제로 제공하는 목록을 따르며, 추론 강도도 고를 수 있습니다.
+- **Gemini(agy) 첫 답변 속도 개선**: 사용자의 MCP 서버가 모두 켜질 때까지 기다리지 않습니다(Windows).
+- **모델 목록 갱신**: OpenAI, Anthropic, Gemini API의 기본 모델과 목록을 현재 모델로 바꿨습니다. 종료된 Claude Sonnet 4.5가 기본값이던 문제도 해결했습니다.
+
+*Stronger browser agent: up to 25 rounds (was 10) with a final wrap-up answer, reads the text around the current scroll position, sees up to 100 elements (was 55), continues long text, searches the web, presses key combinations, recovers from failed steps and a failed model reply, and keeps every batched tool result and failed-command output. Confirmation prompts are unchanged. Codex works again outside trusted folders and lists its real models; Gemini (agy) no longer waits for your MCP servers before the first answer (Windows); API model lists and defaults are current.*
+
+### v0.5.44
 
 - Gemini(`agy`)가 웹페이지 내용을 읽는 동안 파일을 쓰거나 터미널 명령을 실행하지 못하도록 거부 규칙을 적용했습니다. 평소 쓰는 `agy` 설정은 바뀌지 않습니다.
 

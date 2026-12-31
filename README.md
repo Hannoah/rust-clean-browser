@@ -62,7 +62,7 @@ camera, microphone or audio are marked `LIVE` and are never suspended.
 
 - Reads the current page and **summarizes, translates, explains or answers questions** about it.
 - Uses local CLIs you're already logged in to (**Gemini, Claude, Codex, Muse**) or an API (**OpenAI-compatible / Ollama, Anthropic, Gemini**). Only providers that are actually available are listed; API model lists load live from your key.
-- **Control mode**: the agent can click, type, navigate, read other tabs, search PDFs, fill forms, search bookmarks and history, cite sources and take screenshots. Navigating to a site you didn't ask for always asks first.
+- **Control mode**: the agent can click, type, navigate, read other tabs, search PDFs, fill forms, search bookmarks and history, cite sources and take screenshots. It plans multi-step tasks (up to 25 rounds), searches the web, recovers from failed steps, and can save files or run commands on your PC once you allow it. Navigating to a site you didn't ask for always asks first.
 - Attach images, PDFs and text (button, drag-and-drop or `Ctrl+V`), compact long chats, regenerate answers. Chat history stays on this PC (encrypted with DPAPI on Windows).
 
 ### Command palette (`Ctrl+K`)

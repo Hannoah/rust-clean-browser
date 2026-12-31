@@ -139,7 +139,7 @@ pub(super) async fn run_api_chat(
             .into_iter()
             .rev()
             .collect();
-        (None, t, MAX_TURN_CHARS.min(600))
+        (None, t, MAX_TURN_CHARS.min(1_500))
     } else {
         let window = super::context_window_tokens(config.provider, &model);
         let (s, t) = super::api_history_window(history, window);
@@ -152,7 +152,11 @@ pub(super) async fn run_api_chat(
         user_turn
     };
     let system_prompt = if let Some(ctx) = agent {
-        format!("{SYSTEM_PROMPT}\n\n{}", format_agent_instructions(ctx))
+        format!(
+            "{}\n\n{}",
+            super::prompt::AGENT_SYSTEM_PROMPT,
+            format_agent_instructions(ctx)
+        )
     } else if let Some(s) = summary {
         format!(
             "{SYSTEM_PROMPT}\n\n## 이전 대화 요약 (앞선 대화를 압축한 것)\n{}",
@@ -198,7 +202,8 @@ pub(super) async fn run_api_chat(
                 msgs.push(json!({ "role": "user", "content": super::anthropic_user_content(&final_user, images) }));
                 let payload = json!({
                     "model": model.clone(),
-                    "max_tokens": if agent.is_some() { 768 } else { 2048 },
+                    // Current models always think first, and that counts too: a small cap cuts the answer off.
+                    "max_tokens": 16_000,
                     "stream": streamed,
                     "system": [{
                         "type": "text",
@@ -439,10 +444,16 @@ pub async fn test_api_connection(config: &ChatConfig, cancel: &AtomicBool) -> Re
 
     let (target_url, body_bytes, req) = match provider {
         ChatProvider::OpenAiApi => {
+            // OpenAI's reasoning models refuse `max_tokens`; other compatible servers may only know that one.
+            let (cap, n) = if model.starts_with("gpt-5") || model.starts_with("gpt-6") || model.starts_with('o') {
+                ("max_completion_tokens", 256)
+            } else {
+                ("max_tokens", 1)
+            };
             let payload = serde_json::json!({
                 "model": model,
                 "messages": [{"role": "user", "content": "ping"}],
-                "max_tokens": 1,
+                cap: n,
             });
             let bytes = serde_json::to_vec(&payload).map_err(|e| tr!("JSON 직렬화 실패: {e}", e = e))?;
             let mut req = client.post(&endpoint).header("Content-Type", "application/json");

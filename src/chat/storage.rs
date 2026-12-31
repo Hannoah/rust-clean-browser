@@ -87,6 +87,17 @@ impl ChatConfig {
                 models.remove(ChatProvider::Agy.id());
             }
         }
+        // Old presets that now always fail: Codex rejects them, the Anthropic API retired Sonnet 4.5.
+        for (provider, dead) in [
+            (ChatProvider::Codex, &["o4-mini", "o3", "gpt-5"][..]),
+            (ChatProvider::AnthropicApi, &["claude-sonnet-4-5"][..]),
+        ] {
+            for models in [&mut self.provider_models, &mut self.control_models] {
+                if models.get(provider.id()).is_some_and(|m| dead.contains(&m.trim())) {
+                    models.remove(provider.id());
+                }
+            }
+        }
         if !self.provider.is_cli() {
             let pid = self.provider.id().to_string();
             let key = self.api_key.trim().to_string();
