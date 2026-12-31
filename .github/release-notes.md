@@ -1,7 +1,20 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.42)
+## 이번 버전 (v0.5.44)
+
+- Gemini(`agy`)가 웹페이지 내용을 읽는 동안 파일을 쓰거나 터미널 명령을 실행하지 못하도록 거부 규칙을 적용했습니다. 평소 쓰는 `agy` 설정은 바뀌지 않습니다.
+
+*Gemini (`agy`) sessions started by the browser now deny file writes and terminal commands by rule. Your own `agy` settings are unchanged.*
+
+### v0.5.43
+
+- 브라우저 제어 모드에서 Gemini(`agy`)가 모델과 추론 강도 충돌로 바로 실패하던 문제를 수정했습니다. 강도는 모델 이름(Low/Medium/High)으로 고릅니다.
+- `agy`에서 없어진 Gemini 3.8 Flash 대신 Gemini Helium (Low)을 자동 제어 모델로 사용합니다.
+
+*Fixed Gemini (`agy`) failing in browser-control mode when the model and effort level conflicted; pick the level through the model. The automatic control model is now Gemini Helium (Low), replacing the retired Gemini 3.8 Flash.*
+
+### v0.5.42
 
 - 비정상 종료 후 창이 중복 복원되거나 여러 창을 동시에 저장할 때 탭이 누락되는 문제를 수정했습니다.
 - 창 위치와 크기만 변경해도 세션에 저장합니다.
