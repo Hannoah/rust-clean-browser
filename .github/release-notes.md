@@ -9,12 +9,12 @@
   - 웹 검색 동작을 추가했고, `Ctrl+A`나 방향키 같은 키도 누를 수 있습니다.
   - 실패하면 이유를 확인하고 다른 방법을 시도합니다. AI 응답이 한 번 실패해도 작업 전체가 중단되지 않습니다.
   - 여러 도구를 한 번에 쓰면 마지막 결과만 남던 문제와 실패한 명령의 출력이 AI에 전달되지 않던 문제를 수정했습니다.
-  - 새 사이트 이동과 PC 파일, 명령 사용 전 확인 절차는 그대로입니다.
+  - 새 사이트 이동과 PC 파일, 명령 사용 전 확인 절차는 그대로입니다. 단, 새 웹 검색 동작은 Google 검색 페이지를 확인 없이 엽니다.
 - **Codex CLI 수정**: 신뢰하는 폴더가 아니라는 이유로 바로 종료되어 답하지 못하던 문제를 고쳤습니다. 모델 목록은 Codex가 실제로 제공하는 목록을 따르며, 추론 강도도 고를 수 있습니다.
 - **Gemini(agy) 첫 답변 속도 개선**: 사용자의 MCP 서버가 모두 켜질 때까지 기다리지 않습니다(Windows).
 - **모델 목록 갱신**: OpenAI, Anthropic, Gemini API의 기본 모델과 목록을 현재 모델로 바꿨습니다. 종료된 Claude Sonnet 4.5가 기본값이던 문제도 해결했습니다.
 
-*Stronger browser agent: up to 25 rounds (was 10) with a final wrap-up answer, reads the text around the current scroll position, sees up to 100 elements (was 55), continues long text, searches the web, presses key combinations, recovers from failed steps and a failed model reply, and keeps every batched tool result and failed-command output. Confirmation prompts are unchanged. Codex works again outside trusted folders and lists its real models; Gemini (agy) no longer waits for your MCP servers before the first answer (Windows); API model lists and defaults are current.*
+*Stronger browser agent: up to 25 rounds (was 10) with a final wrap-up answer, reads the text around the current scroll position, sees up to 100 elements (was 55), continues long text, searches the web, presses key combinations, recovers from failed steps and a failed model reply, and keeps every batched tool result and failed-command output. Confirmation prompts are unchanged, except that the new web search opens Google results without asking. Codex works again outside trusted folders and lists its real models; Gemini (agy) no longer waits for your MCP servers before the first answer (Windows); API model lists and defaults are current.*
 
 ### v0.5.44
 

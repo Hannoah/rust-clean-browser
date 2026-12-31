@@ -344,6 +344,10 @@ pub fn preset_models(provider: ChatProvider, agy_models: &[ModelOption]) -> Vec<
                 label: "Claude Opus".into(),
             },
             ModelOption {
+                id: "fable".into(),
+                label: "Claude Fable".into(),
+            },
+            ModelOption {
                 id: "haiku".into(),
                 label: "Claude Haiku".into(),
             },
@@ -401,6 +405,10 @@ pub fn preset_models(provider: ChatProvider, agy_models: &[ModelOption]) -> Vec<
             ModelOption {
                 id: "muse-spark-1.2".into(),
                 label: "Muse Spark 1.2".into(),
+            },
+            ModelOption {
+                id: "muse-ember-1.1".into(),
+                label: "Muse Ember 1.1".into(),
             },
             ModelOption {
                 id: "muse-ember-1.0".into(),
@@ -878,17 +886,21 @@ mod tests {
 
         // Saved configs with the removed `gemini` provider migrate to `agy` on load.
         let path = std::env::temp_dir().join(format!("rb-chat-cfg-gem-{}.json", std::process::id()));
-        let cfg = ChatConfig {
+        let mut cfg = ChatConfig {
             provider: ChatProvider::Gemini,
             provider_models: [("agy".to_string(), "gemini-helium-medium".to_string())].into(),
             // Retired by agy: must fall back to the current auto model.
             control_models: [("agy".to_string(), "gemini-3.8-flash-medium".to_string())].into(),
             ..ChatConfig::default()
         };
+        cfg.set_selected_model(ChatProvider::Codex, "gpt-5".into());
+        cfg.set_selected_model(ChatProvider::AnthropicApi, "claude-sonnet-4-5".into());
         assert!(cfg.save_to_path(&path));
         let loaded = ChatConfig::load_from_path(&path).expect("load migrated chat config");
         assert_eq!(loaded.provider, ChatProvider::Agy);
         assert_eq!(loaded.selected_model(ChatProvider::Agy), "gemini-helium-medium");
+        assert_eq!(loaded.selected_model(ChatProvider::Codex), "");
+        assert_eq!(loaded.selected_model(ChatProvider::AnthropicApi), "claude-sonnet-5-6");
         assert_eq!(
             loaded.effective_control_model(ChatProvider::Agy),
             AGY_FAST_CONTROL_MODEL

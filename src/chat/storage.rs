@@ -98,6 +98,10 @@ impl ChatConfig {
                 }
             }
         }
+        // `selected_model` falls back to this copy of the last picked API model.
+        if self.api_model.trim() == "claude-sonnet-4-5" {
+            self.api_model.clear();
+        }
         if !self.provider.is_cli() {
             let pid = self.provider.id().to_string();
             let key = self.api_key.trim().to_string();
