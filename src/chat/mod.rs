@@ -1037,6 +1037,18 @@ mod tests {
     }
 
     #[test]
+    fn agy_settings_deny_writes_commands_and_mcp() {
+        let v: serde_json::Value = serde_json::from_str(AGY_READ_ONLY_SETTINGS).expect("valid JSON");
+        assert_ne!(v["toolPermission"], "always-proceed");
+        for rule in ["write_file(*)", "command(*)", "mcp(*)"] {
+            assert!(
+                v["permissions"]["deny"].as_array().unwrap().iter().any(|r| r == rule),
+                "{rule}"
+            );
+        }
+    }
+
+    #[test]
     fn parses_agy_stream_json_result_events() {
         let init = r#"{"event":"init","conversation_id":"abc"}"#;
         assert!(parse_agy_stream_result(init).is_none());

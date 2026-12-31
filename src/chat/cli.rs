@@ -258,6 +258,12 @@ pub(super) fn spawn_lossy_line_reader(stdout: std::process::ChildStdout, tx: std
     });
 }
 
+/// Session-only agy settings that make it read-only. Webpage text is untrusted input, and the
+/// user's own agy may auto-approve every tool, so writes, commands and MCP tools are denied by rule.
+/// (`--mode plan` is only a prompt, and agy ignores it under `--disable-slash-commands`.)
+/// Reads stay allowed: attached images are opened with `read_file`.
+pub(super) const AGY_READ_ONLY_SETTINGS: &str = r#"{"toolPermission":"request-review","allowNonWorkspaceAccess":false,"permissions":{"deny":["write_file(*)","command(*)","mcp(*)"]}}"#;
+
 pub(super) struct AgyStreamWorker {
     /// `AGY_WORKER_GEN` at spawn; a reset bumps the generation so stale workers are never reused.
     generation: u64,
@@ -302,9 +308,8 @@ impl AgyStreamWorker {
             "stream-json".to_string(),
             "--output-format".to_string(),
             "stream-json".to_string(),
-            // Webpage text is untrusted input: read-only plan mode inside agy's terminal sandbox.
-            "--mode".to_string(),
-            "plan".to_string(),
+            "--settings".to_string(),
+            AGY_READ_ONLY_SETTINGS.to_string(),
             "--sandbox".to_string(),
         ];
         let effort_trimmed = effort.trim().to_string();
