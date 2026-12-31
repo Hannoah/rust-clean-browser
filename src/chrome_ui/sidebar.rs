@@ -35,7 +35,7 @@ pub struct SidebarRenderState<'a> {
     pub active_model_id: &'a str,
     pub active_model_label: &'a str,
     pub control_model_id: &'a str,
-    /// Stored `--effort` override (`""` = auto). Only the Gemini/Claude CLI agents use it.
+    /// Stored `--effort` override (`""` = auto). agy has none: its model IDs carry the level.
     pub effort: &'a str,
     pub custom_presets: &'a [crate::chat::AgentPreset],
     pub model_options: &'a [crate::chat::ModelOption],
@@ -754,7 +754,7 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
     if state.provider.is_cli()
         && matches!(
             state.provider,
-            crate::chat::ChatProvider::Agy | crate::chat::ChatProvider::Claude | crate::chat::ChatProvider::Muse
+            crate::chat::ChatProvider::Claude | crate::chat::ChatProvider::Muse
         )
     {
         h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦추론 강도⟧</div><div class="set-chips">"#);
@@ -799,7 +799,7 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
             "set-chip"
         };
         let ctrl_auto_lbl = if state.provider == crate::chat::ChatProvider::Agy {
-            tr!("자동 (Flash Low · 빠름)")
+            tr!("자동 (Helium Low · 빠름)")
         } else {
             tr!("대화 모델과 동일")
         };

@@ -50,7 +50,7 @@ pub const CHARS_PER_TOKEN: f32 = 2.6;
 pub(crate) const CLI_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const WORKER_IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 pub(crate) const MAX_CLAUDE_WORKER_TURNS: usize = 12;
-pub const AGY_FAST_CONTROL_MODEL: &str = "gemini-3.8-flash-low";
+pub const AGY_FAST_CONTROL_MODEL: &str = "gemini-helium-low";
 
 pub(crate) const SYSTEM_PROMPT: &str = "\
 You are the built-in AI assistant inside Rust Clean Browser. \
@@ -301,11 +301,11 @@ pub fn preset_models(provider: ChatProvider, agy_models: &[ModelOption]) -> Vec<
                 list.extend([
                     ModelOption {
                         id: AGY_FAST_CONTROL_MODEL.into(),
-                        label: tr!("Gemini 3.8 Flash (Low · 빠름)").into(),
+                        label: tr!("Gemini Helium (Low · 빠름)").into(),
                     },
                     ModelOption {
-                        id: "gemini-3.8-flash-medium".into(),
-                        label: "Gemini 3.8 Flash".into(),
+                        id: "gemini-helium-medium".into(),
+                        label: "Gemini Helium (Medium)".into(),
                     },
                     ModelOption {
                         id: "gemini-4-neon-high".into(),
@@ -836,11 +836,19 @@ mod tests {
         let path = std::env::temp_dir().join(format!("rb-chat-cfg-gem-{}.json", std::process::id()));
         let cfg = ChatConfig {
             provider: ChatProvider::Gemini,
+            provider_models: [("agy".to_string(), "gemini-helium-medium".to_string())].into(),
+            // Retired by agy: must fall back to the current auto model.
+            control_models: [("agy".to_string(), "gemini-3.8-flash-medium".to_string())].into(),
             ..ChatConfig::default()
         };
         assert!(cfg.save_to_path(&path));
         let loaded = ChatConfig::load_from_path(&path).expect("load migrated chat config");
         assert_eq!(loaded.provider, ChatProvider::Agy);
+        assert_eq!(loaded.selected_model(ChatProvider::Agy), "gemini-helium-medium");
+        assert_eq!(
+            loaded.effective_control_model(ChatProvider::Agy),
+            AGY_FAST_CONTROL_MODEL
+        );
         let _ = std::fs::remove_file(path);
     }
 
@@ -914,15 +922,19 @@ mod tests {
         // Auto: no flag for normal chats, low for agent-control turns (previous behavior).
         assert_eq!(cfg.selected_effort(ChatProvider::Agy), "");
         assert_eq!(cfg.effective_effort(ChatProvider::Agy, false), "");
-        assert_eq!(cfg.effective_effort(ChatProvider::Agy, true), "low");
+        assert_eq!(cfg.effective_effort(ChatProvider::Agy, true), "");
         assert_eq!(cfg.effective_effort(ChatProvider::Claude, true), "low");
 
         cfg.set_effort(ChatProvider::Agy, "high".into());
         assert_eq!(cfg.selected_effort(ChatProvider::Agy), "high");
-        assert_eq!(cfg.effective_effort(ChatProvider::Agy, false), "high");
-        assert_eq!(cfg.effective_effort(ChatProvider::Agy, true), "high");
+        // agy model IDs carry the level: never a flag, even with a stored override.
+        assert_eq!(cfg.effective_effort(ChatProvider::Agy, false), "");
+        assert_eq!(cfg.effective_effort(ChatProvider::Agy, true), "");
         // Other providers are unaffected.
         assert_eq!(cfg.selected_effort(ChatProvider::Claude), "");
+        cfg.set_effort(ChatProvider::Claude, "high".into());
+        assert_eq!(cfg.effective_effort(ChatProvider::Claude, false), "high");
+        assert_eq!(cfg.effective_effort(ChatProvider::Claude, true), "high");
 
         cfg.set_effort(ChatProvider::Agy, "ultra".into());
         assert_eq!(cfg.selected_effort(ChatProvider::Agy), "high");

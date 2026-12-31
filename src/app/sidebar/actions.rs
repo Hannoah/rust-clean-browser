@@ -87,16 +87,9 @@ impl BrowserApp {
             self.chat_config
                 .set_effort(self.chat_config.provider, level.to_string());
             self.chat_config.save();
-            match self.chat_config.provider {
-                ChatProvider::Agy => {
-                    crate::chat::reset_agy_worker();
-                    self.warm_cli_for_current_mode();
-                }
-                ChatProvider::Claude => {
-                    crate::chat::reset_claude_worker();
-                    self.warm_cli_for_current_mode();
-                }
-                _ => {}
+            if self.chat_config.provider == ChatProvider::Claude {
+                crate::chat::reset_claude_worker();
+                self.warm_cli_for_current_mode();
             }
             self.sidebar_reset_drafts = true;
             self.last_sidebar_html.clear();
