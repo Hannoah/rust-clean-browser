@@ -278,6 +278,18 @@ impl PersistentCookieJar {
             self.saved_gen.store(snap_gen, Ordering::Release);
         }
     }
+
+    pub fn clear(&self) {
+        if let Ok(mut store) = self.store.lock() {
+            store.clear();
+            self.dirty_gen.fetch_add(1, Ordering::Release);
+        }
+        if let Some(path) = &self.path {
+            let _ = std::fs::remove_file(path);
+            let cur = self.dirty_gen.load(Ordering::Acquire);
+            self.saved_gen.store(cur, Ordering::Release);
+        }
+    }
 }
 
 impl reqwest::cookie::CookieStore for PersistentCookieJar {

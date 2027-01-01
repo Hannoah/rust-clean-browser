@@ -329,8 +329,12 @@ impl BrowserApp {
                 }
 
                 let region = self.region_at(position);
-                // Right-click on a tab or bookmark bar chip/background: context menu.
+                // Right-click on a tab, tab group pill, or bookmark bar chip/background: context menu.
                 if state == ElementState::Released && btn == MouseEventButton::Secondary && region == UiRegion::Chrome {
+                    if let Some(gid) = self.tab_group_at(position) {
+                        self.open_tab_group_menu(event_loop, position, gid);
+                        return;
+                    }
                     if let Some(idx) = self.tab_index_at(position) {
                         self.open_tab_menu(event_loop, position, idx);
                         return;
@@ -619,9 +623,15 @@ impl BrowserApp {
     fn handle_shortcut(&mut self, code: KeyCode, event_loop: &dyn ActiveEventLoop) -> bool {
         let state = self.keyboard_modifiers.state();
         // Cmd on macOS (Ctrl+Tab keeps working there too), Ctrl elsewhere.
-        let ctrl = primary_modifier(state) || (code == KeyCode::Tab && state.control_key());
+        let ctrl = primary_modifier(state)
+            || (code == KeyCode::Tab && state.control_key())
+            || (cfg!(target_os = "macos") && code == KeyCode::KeyF && state.meta_key() && state.control_key());
         let shift = state.shift_key();
         let alt = state.alt_key();
+        if cfg!(target_os = "macos") && code == KeyCode::KeyF && state.meta_key() && state.control_key() && !alt {
+            self.toggle_user_fullscreen();
+            return true;
+        }
         (ctrl && self.ctrl_shortcut(code, shift, event_loop))
             || (alt && self.alt_shortcut(code))
             || self.plain_key(code, !ctrl && !alt, shift)
@@ -666,7 +676,10 @@ impl BrowserApp {
             KeyCode::BracketLeft => self.history_step(false),
             KeyCode::BracketRight => self.history_step(true),
             KeyCode::KeyO if shift => self.navigate_current("rust://bookmarks"),
+            KeyCode::KeyN if shift => self.open_new_incognito_window(None),
             KeyCode::KeyN => self.open_new_window(None),
+            KeyCode::Delete | KeyCode::Backspace if shift => self.open_clear_data_popup(event_loop),
+            KeyCode::F11 => self.toggle_user_fullscreen(),
             KeyCode::KeyT => {
                 self.open_new_tab("rust://home");
                 self.focus_url_bar();
@@ -753,6 +766,10 @@ impl BrowserApp {
             } else {
                 self.reload_active_tab();
             }
+            return true;
+        }
+        if code == KeyCode::F11 {
+            self.toggle_user_fullscreen();
             return true;
         }
         if code == KeyCode::F6 {
@@ -1234,6 +1251,25 @@ impl BrowserApp {
         self.set_hover_link(href);
     }
 
+    /// Tab group id at `pos` when pressing/right-clicking on a `.tab-grp` pill.
+    fn tab_group_at(&self, pos: PhysicalPosition<f64>) -> Option<u64> {
+        let l: LogicalPosition<f32> = pos.to_logical(self.hidpi_scale as f64);
+        if l.y >= TITLEBAR_HEIGHT as f32 {
+            return None;
+        }
+        let mut node_id = self.chrome_doc.element_from_point(l.x, (TITLEBAR_HEIGHT as f32) * 0.55);
+        while let Some(id) = node_id {
+            let node = self.chrome_doc.get_node(id)?;
+            if let Some(el) = node.element_data()
+                && let Some(gid) = el.attr(LocalName::from("data-tab-group"))
+            {
+                return gid.parse().ok();
+            }
+            node_id = node.parent;
+        }
+        None
+    }
+
     /// Tab index at `pos` when pressing on a `.tab` (ignoring `.tab-close`).
     fn tab_index_at(&self, pos: PhysicalPosition<f64>) -> Option<usize> {
         let l: LogicalPosition<f32> = pos.to_logical(self.hidpi_scale as f64);
@@ -1362,8 +1398,29 @@ impl BrowserApp {
                 .find(|&&(i, x, sw)| i != cur_idx && center >= x && center < x + sw)
                 && over < self.tabs.len()
             {
-                let tab = self.tabs.remove(cur_idx);
+                let mut tab = self.tabs.remove(cur_idx);
+                // Chrome-style: dragging into a group adopts its color; dragging past its bounds ungroups.
+                let new_group = if tab.pinned {
+                    None
+                } else {
+                    let target_group = self
+                        .tabs
+                        .get(over.min(self.tabs.len().saturating_sub(1)))
+                        .and_then(|t| t.group_id);
+                    if tab.group_id == target_group {
+                        tab.group_id
+                    } else if target_group.is_some()
+                        && over > 0
+                        && self.tabs.get(over - 1).and_then(|t| t.group_id) == target_group
+                    {
+                        target_group
+                    } else {
+                        None
+                    }
+                };
+                tab.group_id = new_group;
                 self.tabs.insert(over, tab);
+                crate::tabs::prune_empty_groups(&mut self.tab_groups, &self.tabs);
                 self.active_tab = over;
                 self.rebuild_chrome();
             }

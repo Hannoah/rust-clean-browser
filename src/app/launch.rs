@@ -23,6 +23,8 @@ pub struct LaunchOptions {
     pub restore_window: Option<usize>,
     /// `--mcp`: run as a stdio MCP server forwarding safe browser tools to a running window.
     pub mcp: bool,
+    /// `--incognito`: isolated private window (no history/cookies/session/cache disk writes).
+    pub incognito: bool,
 }
 
 impl LaunchOptions {
@@ -59,6 +61,10 @@ impl LaunchOptions {
                     }
                     "--mcp" => {
                         opts.mcp = true;
+                        continue;
+                    }
+                    "--incognito" => {
+                        opts.incognito = true;
                         continue;
                     }
                     "--zoom" => {
@@ -129,6 +135,9 @@ impl LaunchOptions {
         if self.popup {
             out.push("--popup".to_string());
         }
+        if self.incognito {
+            out.push("--incognito".to_string());
+        }
         if let Some(z) = self.zoom {
             out.push("--zoom".to_string());
             out.push(format!("{z:.1}"));
@@ -172,6 +181,7 @@ mod tests {
             position: Some((-200, 140)),
             size: Some((1100, 760)),
             restore_window: Some(2),
+            incognito: true,
             ..Default::default()
         };
         assert_eq!(LaunchOptions::from_args(opts.to_args()), opts);

@@ -299,6 +299,7 @@ mod tests {
             custom: vec![BookmarkItem {
                 title: "GitLab".into(),
                 url: "https://gitlab.com/".into(),
+                note: String::new(),
             }],
             ..Default::default()
         };

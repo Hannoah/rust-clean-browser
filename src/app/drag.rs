@@ -528,7 +528,7 @@ impl BrowserApp {
     /// Dropped after following the pointer: over another window's tab strip, a one-tab window
     /// merges into it and closes.
     pub(super) fn on_window_follow_ended(&mut self, event_loop: &dyn ActiveEventLoop) {
-        if self.tabs.len() != 1 || self.popup_window {
+        if self.tabs.len() != 1 || self.popup_window || self.incognito {
             return;
         }
         let Some(win) = &self.window else { return };
@@ -542,10 +542,17 @@ impl BrowserApp {
 
     /// Inserts a tab handed over by another window where it was dropped on the strip.
     pub(super) fn adopt_tab(&mut self, url: &str, js_mode: bool, reader_mode: bool, zoom: f32, screen_x: i32) {
+        if self.incognito {
+            return;
+        }
         let Some(win) = self.window.clone() else { return };
         let origin_x = super::helpers::client_origin_on_screen(&*win).x;
         let lx = (screen_x - origin_x) as f32 / self.hidpi_scale.max(1.0);
-        let at = self.tab_slots().iter().filter(|(_, x, w)| x + w / 2.0 < lx).count();
+        let slots = self.tab_slots();
+        let at = slots
+            .iter()
+            .rfind(|(_, x, w)| x + w / 2.0 < lx)
+            .map_or(0, |(idx, _, _)| idx + 1);
         self.focus_region = super::UiRegion::Content;
         self.chrome_doc.clear_focus();
         self.unload_active();

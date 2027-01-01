@@ -60,6 +60,12 @@ define_class!(
           if handler(event.keyCode(), shift) {
             return Bool::YES;
           }
+        } else if cmd && ctrl && !alt && event.keyCode() == 3 {
+          // rust-browser patch: forward Cmd+Ctrl+F (fullscreen) using high bit 0x8000.
+          let shift = flags.contains(objc2_app_kit::NSEventModifierFlags::Shift);
+          if handler(0x8000 | event.keyCode(), shift) {
+            return Bool::YES;
+          }
         }
       }
       if self.ivars().is_child {

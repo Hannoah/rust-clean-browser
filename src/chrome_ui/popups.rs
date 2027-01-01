@@ -81,45 +81,147 @@ pub fn page_menu_height() -> u32 {
     4 * 30 + 9 + 12
 }
 
-pub fn tab_menu_height(pinned: bool, has_closed: bool) -> u32 {
-    let mut rows = 5u32; // reload, duplicate, pin, close-others, close-right
+pub const TAB_GROUP_MENU_WIDTH: u32 = 228;
+pub const CLEAR_DATA_WIDTH: u32 = 380;
+
+pub fn tab_menu_height(pinned: bool, has_closed: bool, has_group: bool, other_groups: usize) -> u32 {
+    let mut rows = 6u32; // reload, duplicate, pin, mute, close-others, close-right
+    if !pinned {
+        rows += 1; // new group
+        if has_group {
+            rows += 1; // ungroup
+        }
+        rows += other_groups.min(3) as u32;
+        rows += 1; // close
+    }
     if has_closed {
         rows += 1;
     }
-    if !pinned {
-        rows += 1;
-    }
-    // 2 dividers (or 1 when pinned and no closed? keep 2 dividers when close/reopen section exists).
-    let divs = if has_closed || !pinned { 2 } else { 1 };
+    let divs = 3u32;
     rows * 30 + divs * 9 + 12
 }
 
+pub fn tab_group_menu_height() -> u32 {
+    // colors row (34) + sep (9) + 4 rows (120) + pad (10) + border (2)
+    34 + 9 + 4 * 30 + 12
+}
+
+pub fn clear_data_height() -> u32 {
+    // header(42) + desc(28) + 4 rows(4*42=168) + gaps(20) + buttons(46) + pad(28) + border(2)
+    334
+}
+
 /// Tab right-click context menu. Rows post `tm:<action>`.
-pub fn render_tab_menu_html(pinned: bool, can_close_others: bool, can_close_right: bool, has_closed: bool) -> String {
-    let mut rows: Vec<MenuRow> = vec![
-        Some(("reload", "⟦새로고침⟧", Icon::Reload, true)),
-        Some(("duplicate", "⟦탭 복제⟧", Icon::Copy, true)),
-        Some((
-            "pin",
-            if pinned {
-                "⟦탭 고정 해제⟧"
-            } else {
-                "⟦탭 고정⟧"
-            },
-            Icon::Bookmark,
+pub fn render_tab_menu_html(
+    pinned: bool,
+    muted: bool,
+    has_group: bool,
+    other_groups: &[(u64, String)],
+    can_close_others: bool,
+    can_close_right: bool,
+    has_closed: bool,
+) -> String {
+    let mut owned: Vec<(String, String, Icon, bool)> = Vec::new();
+    let mut rows: Vec<Option<usize>> = Vec::new();
+    let push = |rows: &mut Vec<Option<usize>>,
+                owned: &mut Vec<(String, String, Icon, bool)>,
+                a: &str,
+                l: &str,
+                i: Icon,
+                on: bool| {
+        let idx = owned.len();
+        owned.push((a.to_string(), l.to_string(), i, on));
+        rows.push(Some(idx));
+    };
+    push(&mut rows, &mut owned, "reload", "⟦새로고침⟧", Icon::Reload, true);
+    push(&mut rows, &mut owned, "duplicate", "⟦탭 복제⟧", Icon::Copy, true);
+    push(
+        &mut rows,
+        &mut owned,
+        "pin",
+        if pinned {
+            "⟦탭 고정 해제⟧"
+        } else {
+            "⟦탭 고정⟧"
+        },
+        Icon::Bookmark,
+        true,
+    );
+    push(
+        &mut rows,
+        &mut owned,
+        "mute",
+        if muted {
+            "⟦사이트 소리 켜기⟧"
+        } else {
+            "⟦사이트 소리 끄기⟧"
+        },
+        if muted { Icon::VolumeOn } else { Icon::VolumeOff },
+        true,
+    );
+    if !pinned {
+        rows.push(None);
+        push(
+            &mut rows,
+            &mut owned,
+            "group-new",
+            "⟦새 그룹에 추가⟧",
+            Icon::Layers,
             true,
-        )),
-        None,
-        Some(("close-others", "⟦다른 탭 닫기⟧", Icon::Close, can_close_others)),
-        Some(("close-right", "⟦오른쪽 탭 닫기⟧", Icon::ArrowRight, can_close_right)),
-    ];
+        );
+        for (gid, name) in other_groups.iter().take(3) {
+            let label = tr!("그룹으로 이동: {name}", name = name);
+            push(
+                &mut rows,
+                &mut owned,
+                &format!("group-move:{gid}"),
+                &label,
+                Icon::Layers,
+                true,
+            );
+        }
+        if has_group {
+            push(
+                &mut rows,
+                &mut owned,
+                "group-remove",
+                "⟦그룹에서 제거⟧",
+                Icon::Close,
+                true,
+            );
+        }
+    }
+    rows.push(None);
+    push(
+        &mut rows,
+        &mut owned,
+        "close-others",
+        "⟦다른 탭 닫기⟧",
+        Icon::Close,
+        can_close_others,
+    );
+    push(
+        &mut rows,
+        &mut owned,
+        "close-right",
+        "⟦오른쪽 탭 닫기⟧",
+        Icon::ArrowRight,
+        can_close_right,
+    );
     if has_closed || !pinned {
         rows.push(None);
         if has_closed {
-            rows.push(Some(("reopen", "⟦닫은 탭 다시 열기⟧", Icon::History, true)));
+            push(
+                &mut rows,
+                &mut owned,
+                "reopen",
+                "⟦닫은 탭 다시 열기⟧",
+                Icon::History,
+                true,
+            );
         }
         if !pinned {
-            rows.push(Some(("close", "⟦탭 닫기⟧", Icon::Trash, true)));
+            push(&mut rows, &mut owned, "close", "⟦탭 닫기⟧", Icon::Trash, true);
         }
     }
     let mut h = String::with_capacity(4096);
@@ -143,23 +245,132 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
     for row in rows {
         match row {
             None => h.push_str(r#"<div class="sep"></div>"#),
-            Some((action, label, icon, true)) => {
-                let _ = write!(
-                    h,
-                    r#"<div class="mi" data-action="tm:{action}"><span class="ico">{}</span><span>{label}</span></div>"#,
-                    svg(icon, 14)
-                );
-            }
-            Some((_, label, icon, false)) => {
-                let _ = write!(
-                    h,
-                    r#"<div class="mi off"><span class="ico">{}</span><span>{label}</span></div>"#,
-                    svg(icon, 14)
-                );
+            Some(i) => {
+                let (action, label, icon, enabled) = &owned[i];
+                if *enabled {
+                    let _ = write!(
+                        h,
+                        r#"<div class="mi" data-action="tm:{action}"><span class="ico">{}</span><span>{label}</span></div>"#,
+                        svg(*icon, 14)
+                    );
+                } else {
+                    let _ = write!(
+                        h,
+                        r#"<div class="mi off"><span class="ico">{}</span><span>{label}</span></div>"#,
+                        svg(*icon, 14)
+                    );
+                }
             }
         }
     }
     h.push_str("</div></body></html>");
+    crate::i18n::localize(&h)
+}
+
+pub fn render_tab_group_menu_html(group_id: u64, color: crate::tabs::TabGroupColor, collapsed: bool) -> String {
+    let mut swatches = String::new();
+    for c in crate::tabs::TabGroupColor::ALL {
+        let on = if c == color { " sw-dot on" } else { " sw-dot" };
+        let key = c.css_key();
+        let _ = write!(
+            swatches,
+            r#"<div class="{on}" data-action="tgm:color:{key}" style="background:var(--grp-{key})"></div>"#
+        );
+    }
+    let toggle_lbl = if collapsed {
+        "⟦그룹 펼치기⟧"
+    } else {
+        "⟦그룹 접기⟧"
+    };
+    let mut h = String::with_capacity(3072);
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
+    h.push_str(THEME_CSS);
+    h.push_str(
+        r#"
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
+.menu { width: 100%; height: 100%; padding: 5px; border: 1px solid var(--border-strong); background: var(--surface); }
+.sw-row { display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 10px; }
+.sw-dot { width: 18px; height: 18px; border-radius: 999px; cursor: pointer; border: 2px solid transparent; transition: transform 70ms var(--ease-out); }
+.sw-dot:hover { transform: scale(1.15); }
+.sw-dot.on { border-color: var(--text); transform: scale(1.1); }
+.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; color: var(--text); transition: background 70ms ease, transform 70ms var(--ease-out); }
+.mi:hover { background: var(--hover); transform: translateX(1.5px); }
+.mi.danger { color: var(--danger); }
+.sep { height: 1px; margin: 4px 6px; background: var(--divider); }
+</style></head><body><div class="menu">"#,
+    );
+    let _ = write!(
+        h,
+        r#"<div class="sw-row">{swatches}</div><div class="sep"></div>
+<div class="mi" data-action="tgm:add:{group_id}"><span class="ico">{plus}</span><span>⟦그룹에 새 탭 추가⟧</span></div>
+<div class="mi" data-action="tgm:toggle:{group_id}"><span class="ico">{layers}</span><span>{toggle_lbl}</span></div>
+<div class="mi" data-action="tgm:ungroup:{group_id}"><span class="ico">{x}</span><span>⟦그룹 해제⟧</span></div>
+<div class="mi danger" data-action="tgm:close:{group_id}"><span class="ico">{trash}</span><span>⟦그룹 닫기⟧</span></div>
+</div></body></html>"#,
+        plus = svg(Icon::Plus, 14),
+        layers = svg(Icon::Layers, 14),
+        x = svg(Icon::Close, 14),
+        trash = svg(Icon::Trash, 14),
+    );
+    crate::i18n::localize(&h)
+}
+
+pub fn render_clear_data_html(history: bool, cache: bool, cookies: bool, downloads: bool) -> String {
+    let row = |id: &str, on: bool, title: &str, desc: &str| {
+        let chk = if on { "cd-chk on" } else { "cd-chk" };
+        let mark = if on { svg(Icon::Check, 11) } else { String::new() };
+        format!(
+            r#"<div class="cd-row" data-action="cd:toggle:{id}"><span class="{chk}">{mark}</span><span class="cd-txt"><span class="cd-t">{title}</span><span class="cd-d">{desc}</span></span></div>"#
+        )
+    };
+    let mut h = String::with_capacity(4096);
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
+    h.push_str(THEME_CSS);
+    h.push_str(
+        r#"
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
+.cd-shell { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-strong); background: var(--surface); padding: 14px 16px; gap: 10px; }
+.cd-hdr { display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 700; }
+.cd-sub { font-size: 11.5px; color: var(--text-2); }
+.cd-list { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.cd-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); transition: background 70ms ease, border-color 70ms ease; }
+.cd-row:hover { background: var(--hover); border-color: var(--border-strong); }
+.cd-chk { width: 16px; height: 16px; margin-top: 2px; border-radius: 5px; border: 1.5px solid var(--border-strong); background: var(--surface); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; }
+.cd-chk.on { background: var(--accent); border-color: var(--accent); }
+.cd-txt { display: flex; flex-direction: column; gap: 1px; }
+.cd-t { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.cd-d { font-size: 11px; color: var(--text-3); }
+.cd-btns { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.cd-btn { height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-size: 12px; font-weight: 600; color: var(--text); display: inline-flex; align-items: center; transition: background 70ms ease, transform 70ms var(--ease-out); }
+.cd-btn:hover { background: var(--hover); }
+.cd-btn:active { transform: scale(0.96); }
+.cd-btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.cd-btn.danger:hover { opacity: 0.9; }
+</style></head><body><div class="cd-shell">"#,
+    );
+    let _ = write!(
+        h,
+        r#"<div class="cd-hdr"><span>⟦인터넷 사용 기록 삭제⟧</span><div class="cd-btn" style="height:26px;padding:0 8px" data-action="cd:cancel">{close}</div></div>
+<div class="cd-sub">⟦삭제할 항목을 선택하세요. 다운로드한 실제 파일은 유지됩니다.⟧</div>
+<div class="cd-list">{r1}{r2}{r3}{r4}</div>
+<div class="cd-btns"><div class="cd-btn" data-action="cd:cancel">⟦취소⟧</div><div class="cd-btn danger" data-action="cd:confirm">⟦데이터 삭제⟧</div></div>
+</div></body></html>"#,
+        close = svg(Icon::Close, 12),
+        r1 = row("history", history, "⟦방문 기록⟧", "⟦로컬 방문 기록 전체 삭제⟧"),
+        r2 = row("cache", cache, "⟦캐시 및 파비콘⟧", "⟦저장된 페이지·아이콘 캐시 삭제⟧"),
+        r3 = row(
+            "cookies",
+            cookies,
+            "⟦쿠키 및 사이트 데이터⟧",
+            "⟦JS 웹뷰 캐시·로그인 정보 포함 전체 초기화⟧",
+        ),
+        r4 = row(
+            "downloads",
+            downloads,
+            "⟦다운로드 목록⟧",
+            "⟦목록만 비움 (실제 파일 유지)⟧"
+        ),
+    );
     crate::i18n::localize(&h)
 }
 
@@ -249,7 +460,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 pub const BOOKMARK_EDITOR_WIDTH: u32 = 360;
 
 pub fn bookmark_editor_height(has_url: bool, has_error: bool) -> u32 {
-    (if has_url { 236 } else { 172 }) + if has_error { 36 } else { 0 }
+    (if has_url { 300 } else { 172 }) + if has_error { 36 } else { 0 }
 }
 
 const BM_EDITOR_CSS: &str = r#"
@@ -288,10 +499,11 @@ pub fn render_bookmark_editor_html(
     heading: &str,
     title_val: &str,
     url_val: Option<&str>,
+    note_val: Option<&str>,
     submit_label: &str,
     error: Option<&str>,
 ) -> String {
-    let mut h = String::with_capacity(2800);
+    let mut h = String::with_capacity(3200);
     h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
     h.push_str(THEME_CSS);
     h.push_str(BM_EDITOR_CSS);
@@ -299,6 +511,13 @@ pub fn render_bookmark_editor_html(
         Some(u) => format!(
             r#"<div class="field"><span class="lbl">URL</span><input id="bm-url-input" class="ed-input" type="text" value="{}" placeholder="https://..." /></div>"#,
             html_escape(u),
+        ),
+        None => String::new(),
+    };
+    let note_field = match note_val {
+        Some(n) => format!(
+            r#"<div class="field"><span class="lbl">⟦설명 / 메모⟧</span><input id="bm-note-input" class="ed-input" type="text" value="{}" placeholder="⟦이 북마크에 대한 설명이나 메모⟧" /></div>"#,
+            html_escape(n),
         ),
         None => String::new(),
     };
@@ -313,6 +532,7 @@ pub fn render_bookmark_editor_html(
 <div class="ed-body">
   <div class="field"><span class="lbl">⟦이름⟧</span><input id="bm-title-input" class="ed-input" type="text" value="{title}" /></div>
   {url_field}
+  {note_field}
   {err_html}
 </div>
 <div class="ed-ftr">
@@ -1118,8 +1338,8 @@ pub struct SettingsPopupState<'a> {
 }
 
 pub fn settings_popup_height(sync_configured: bool, has_update: bool) -> u32 {
-    // header(40) + body_pad(16) + gaps(36) + quick(34) + appear(82) + search(48) + page(118) + privacy(150) + data(87) + footer(34) + border(2)
-    let base = 654;
+    // header(40) + body_pad(16) + gaps(36) + quick(34) + appear(82) + search(48) + page(118) + privacy(150) + data(124) + footer(34) + border(2)
+    let base = 690;
     base + if sync_configured { 60 } else { 0 } + if has_update { 36 } else { 0 }
 }
 
@@ -1407,9 +1627,9 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
 <div class="set-body">
   <div class="quick-bar">
     <div class="qbtn" data-action="set:nav:rust://history">{hist_ico}<span>⟦방문 기록⟧</span></div>
-    <div class="qbtn" data-action="set:nav:rust://bookmarks">{bm_ico}<span>⟦북마크⟧</span></div>
-    <div class="qbtn" data-action="set:open-find">{find_ico}<span>⟦찾기⟧</span></div>
-    <div class="qbtn" data-action="set:new-window">{plus_ico}<span>⟦새 창⟧</span></div>
+    <div class="qbtn" data-action="set:nav:rust://reading-list">{rl_ico}<span>⟦읽기 목록⟧</span></div>
+    <div class="qbtn" data-action="set:new-incognito">{incog_ico}<span>⟦시크릿⟧</span></div>
+    <div class="qbtn" data-action="set:toggle-fullscreen">{fs_ico}<span>⟦전체화면⟧</span></div>
   </div>
   <div class="set-sec">
     <span class="set-lbl">⟦테마⟧</span>
@@ -1436,7 +1656,7 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
   <div class="set-sec">
     <span class="set-lbl">⟦데이터 및 관리⟧</span>
     <div class="act-grid">
-      <div class="act-row" data-action="set:trim-memory"><span class="act-l">{cpu_ico}<span>⟦메모리 즉시 회수⟧</span></span><span class="act-badge num">{ram_badge}</span></div>
+      <div class="act-pair"><div class="act-row" data-action="set:trim-memory"><span class="act-l">{cpu_ico}<span>⟦메모리 회수⟧</span></span><span class="act-badge num">{ram_badge}</span></div><div class="act-row" data-action="set:open-clear-data"><span class="act-l">{trash_ico}<span>⟦기록 삭제⟧</span></span></div></div>
       {data_actions}
     </div>
   </div>
@@ -1451,9 +1671,10 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
         ver = env!("CARGO_PKG_VERSION"),
         close = svg(Icon::Close, 13),
         hist_ico = svg(Icon::History, 12),
-        bm_ico = svg(Icon::Bookmark, 12),
-        find_ico = svg(Icon::Search, 12),
-        plus_ico = svg(Icon::Plus, 12),
+        rl_ico = svg(Icon::ReadingList, 12),
+        incog_ico = svg(Icon::Incognito, 12),
+        fs_ico = svg(Icon::Fullscreen, 12),
+        trash_ico = svg(Icon::Trash, 12),
         t_sys = theme_btn(ThemePreference::System, "system", Icon::Monitor, tr!("시스템")),
         t_light = theme_btn(ThemePreference::Light, "light", Icon::Sun, tr!("라이트")),
         t_dark = theme_btn(ThemePreference::Dark, "dark", Icon::Moon, tr!("다크")),

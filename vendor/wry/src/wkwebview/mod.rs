@@ -242,6 +242,9 @@ impl InnerWebView {
   ) -> Result<Self> {
     let mtm = MainThreadMarker::new().ok_or(Error::NotMainThread)?;
 
+    #[cfg(target_os = "macos")]
+    ensure_edit_menu(mtm);
+
     let webview_id = attributes
       .id
       .map(|id| id.to_string())
@@ -1585,4 +1588,54 @@ unsafe fn wait_for_blocking_operation<T>(rx: std::sync::mpsc::Receiver<T>) -> Re
 
     rl.acceptInputForMode_beforeDate(mode, &limit_date);
   }
+}
+
+/// rust-browser patch: winit's default macOS menu bar has no Edit menu, so WKWebView
+/// never receives Cmd+C/V/X/A/Z (AppKit dispatches them through NSMenu to the responder chain).
+#[cfg(target_os = "macos")]
+fn ensure_edit_menu(mtm: MainThreadMarker) {
+  use objc2_app_kit::{NSEventModifierFlags, NSMenu, NSMenuItem};
+  let app = NSApplication::sharedApplication(mtm);
+  let Some(menubar) = app.mainMenu() else {
+    return;
+  };
+  let edit_title = ns_string!("Edit");
+  if menubar.itemWithTitle(edit_title).is_some() {
+    return;
+  }
+  let edit_item = NSMenuItem::new(mtm);
+  edit_item.setTitle(edit_title);
+  let edit_menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), edit_title);
+  let items = [
+    (ns_string!("Undo"), objc2::sel!(undo:), ns_string!("z"), None),
+    (
+      ns_string!("Redo"),
+      objc2::sel!(redo:),
+      ns_string!("z"),
+      Some(NSEventModifierFlags::Command | NSEventModifierFlags::Shift),
+    ),
+    (ns_string!("Cut"), objc2::sel!(cut:), ns_string!("x"), None),
+    (ns_string!("Copy"), objc2::sel!(copy:), ns_string!("c"), None),
+    (ns_string!("Paste"), objc2::sel!(paste:), ns_string!("v"), None),
+    (ns_string!("Select All"), objc2::sel!(selectAll:), ns_string!("a"), None),
+  ];
+  for (idx, (title, sel, key, mask)) in items.into_iter().enumerate() {
+    if idx == 2 {
+      edit_menu.addItem(&NSMenuItem::separatorItem(mtm));
+    }
+    let item = unsafe {
+      NSMenuItem::initWithTitle_action_keyEquivalent(
+        NSMenuItem::alloc(mtm),
+        title,
+        Some(sel),
+        key,
+      )
+    };
+    if let Some(mask) = mask {
+      item.setKeyEquivalentModifierMask(mask);
+    }
+    edit_menu.addItem(&item);
+  }
+  edit_item.setSubmenu(Some(&edit_menu));
+  menubar.addItem(&edit_item);
 }

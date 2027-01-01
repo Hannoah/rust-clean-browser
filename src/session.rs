@@ -13,6 +13,17 @@ fn default_zoom() -> f32 {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedTabGroup {
+    pub id: u64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub color: crate::tabs::TabGroupColor,
+    #[serde(default)]
+    pub collapsed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SavedTab {
     pub url: String,
     #[serde(default)]
@@ -25,6 +36,8 @@ pub struct SavedTab {
     pub zoom: f32,
     #[serde(default)]
     pub pinned: bool,
+    #[serde(default)]
+    pub group_id: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,6 +47,8 @@ pub struct SavedWindow {
     pub active_tab: usize,
     #[serde(default)]
     pub tabs: Vec<SavedTab>,
+    #[serde(default)]
+    pub tab_groups: Vec<SavedTabGroup>,
     #[serde(default)]
     pub position: Option<(i32, i32)>,
     #[serde(default)]
@@ -173,7 +188,9 @@ mod tests {
                 reader_mode: false,
                 zoom: 1.0,
                 pinned: false,
+                group_id: None,
             }],
+            tab_groups: Vec::new(),
             position: None,
             size: None,
             updated_at: 0,
@@ -229,6 +246,7 @@ mod tests {
             reader_mode: false,
             zoom: 1.0,
             pinned: false,
+            group_id: None,
         });
         update_window_in_memory(&mut s, multi, false, 101);
         let restored = select_restore_windows(&s);

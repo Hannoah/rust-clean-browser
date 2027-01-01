@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 pub struct BookmarkItem {
     pub title: String,
     pub url: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -262,12 +264,125 @@ impl BookmarkStore {
         }
     }
 
-    /// Updates a bookmark URL (title and optional URL) or renames a folder identified by `spec`.
-    pub fn update_spec(&mut self, spec: &str, new_title: &str, new_url: Option<&str>) -> Result<(), String> {
-        self.commit(|next| next.update_spec_in_memory(spec, new_title, new_url))
+    /// Returns the note/comment for a URL bookmark identified by `spec`.
+    pub fn peek_note_spec(&self, spec: &str) -> String {
+        let (kind, path) = parse_folder_spec(spec);
+        if path.is_empty() {
+            return String::new();
+        }
+        match kind {
+            BookmarkRootKind::Custom if path.len() == 1 => {
+                self.custom.get(path[0]).map(|b| b.note.clone()).unwrap_or_default()
+            }
+            BookmarkRootKind::Bar | BookmarkRootKind::Other => {
+                let (parent, idx) = (&path[..path.len() - 1], path[path.len() - 1]);
+                self.resolve_folder(kind, parent)
+                    .and_then(|(_, nodes)| match nodes.get(idx)? {
+                        BookmarkNode::Url(item) => Some(item.note.clone()),
+                        BookmarkNode::Folder(_) => None,
+                    })
+                    .unwrap_or_default()
+            }
+            _ => String::new(),
+        }
     }
 
+    /// Adds a bookmark (or updates title/note if the URL already exists). Returns `true` if newly added.
+    pub fn add_or_update(&mut self, title: &str, url: &str, note: &str) -> Result<bool, String> {
+        let trimmed = url.trim();
+        let normalized = if !trimmed.is_empty() && !trimmed.contains("://") {
+            format!("https://{trimmed}")
+        } else {
+            trimmed.to_string()
+        };
+        if !is_allowed_bookmark_url(&normalized) {
+            return Err(tr!("허용되지 않은 북마크 주소 형식입니다.").to_string());
+        }
+        let clean_title = if title.trim().is_empty() {
+            normalized.clone()
+        } else {
+            title.trim().to_string()
+        };
+        let clean_note = note.trim().to_string();
+        self.commit(|next| {
+            if let Some(item) = next.custom.iter_mut().find(|b| b.url == normalized) {
+                item.title = clean_title;
+                if !clean_note.is_empty() {
+                    item.note = clean_note;
+                }
+                return Ok(false);
+            }
+            if update_url_in_tree(&mut next.bar, &normalized, Some(&clean_title), Some(&clean_note))
+                || update_url_in_tree(&mut next.other, &normalized, Some(&clean_title), Some(&clean_note))
+            {
+                return Ok(false);
+            }
+            let item = BookmarkItem {
+                title: clean_title,
+                url: normalized,
+                note: clean_note,
+            };
+            if next.bar.is_empty() {
+                next.custom.push(item);
+            } else {
+                next.bar.push(BookmarkNode::Url(item));
+            }
+            Ok(true)
+        })
+    }
+
+    /// Updates a bookmark's title and/or note by URL. Returns `true` if found.
+    pub fn update_by_url(
+        &mut self,
+        url: &str,
+        new_title: Option<&str>,
+        new_note: Option<&str>,
+    ) -> Result<bool, String> {
+        let target = url.trim();
+        let title_opt = new_title.map(|t| t.trim()).filter(|t| !t.is_empty());
+        let note_opt = new_note.map(|n| n.trim());
+        self.commit(|next| {
+            if let Some(item) = next.custom.iter_mut().find(|b| b.url == target) {
+                if let Some(t) = title_opt {
+                    item.title = t.to_string();
+                }
+                if let Some(n) = note_opt {
+                    item.note = n.to_string();
+                }
+                return Ok(true);
+            }
+            Ok(update_url_in_tree(&mut next.bar, target, title_opt, note_opt)
+                || update_url_in_tree(&mut next.other, target, title_opt, note_opt))
+        })
+    }
+
+    /// Updates a bookmark URL (title, optional URL, and optional note) or renames a folder identified by `spec`.
+    pub fn update_spec(&mut self, spec: &str, new_title: &str, new_url: Option<&str>) -> Result<(), String> {
+        self.update_spec_with_note(spec, new_title, new_url, None)
+    }
+
+    pub fn update_spec_with_note(
+        &mut self,
+        spec: &str,
+        new_title: &str,
+        new_url: Option<&str>,
+        new_note: Option<&str>,
+    ) -> Result<(), String> {
+        self.commit(|next| next.update_spec_in_memory_with_note(spec, new_title, new_url, new_note))
+    }
+
+    #[cfg(test)]
     pub fn update_spec_in_memory(&mut self, spec: &str, new_title: &str, new_url: Option<&str>) -> Result<(), String> {
+        self.update_spec_in_memory_with_note(spec, new_title, new_url, None)
+    }
+
+    pub fn update_spec_in_memory_with_note(
+        &mut self,
+        spec: &str,
+        new_title: &str,
+        new_url: Option<&str>,
+        new_note: Option<&str>,
+    ) -> Result<(), String> {
         let (kind, path) = parse_folder_spec(spec);
         if path.is_empty() {
             return Err(tr!("북마크를 찾을 수 없습니다.").to_string());
@@ -278,7 +393,7 @@ impl BookmarkStore {
                     return Err(tr!("북마크를 찾을 수 없습니다.").to_string());
                 }
                 let item = &mut self.custom[path[0]];
-                apply_url_update(item, new_title, new_url)
+                apply_url_update(item, new_title, new_url, new_note)
             }
             BookmarkRootKind::Bar | BookmarkRootKind::Other => {
                 let (parent, idx) = (&path[..path.len() - 1], path[path.len() - 1]);
@@ -292,7 +407,7 @@ impl BookmarkStore {
                     return Err(tr!("북마크 인덱스가 범위를 벗어났습니다.").to_string());
                 };
                 match node {
-                    BookmarkNode::Url(item) => apply_url_update(item, new_title, new_url),
+                    BookmarkNode::Url(item) => apply_url_update(item, new_title, new_url, new_note),
                     BookmarkNode::Folder(folder) => {
                         let t = new_title.trim();
                         if t.is_empty() {
@@ -386,6 +501,7 @@ impl BookmarkStore {
             let item = BookmarkItem {
                 title: clean_title,
                 url: url.to_string(),
+                note: String::new(),
             };
             if self.bar.is_empty() {
                 self.custom.push(item);
@@ -435,6 +551,7 @@ impl BookmarkStore {
             let item = BookmarkItem {
                 title: clean_title.to_string(),
                 url: url.to_string(),
+                note: String::new(),
             };
             // If it was in `custom`, move it out of `custom` when placing into a folder.
             if dst_kind != BookmarkRootKind::Custom {
@@ -516,6 +633,7 @@ impl BookmarkStore {
                 let item = BookmarkItem {
                     title: title.to_string(),
                     url: url.to_string(),
+                    note: String::new(),
                 };
                 (BookmarkNode::Url(item), None)
             }
@@ -972,7 +1090,40 @@ fn parse_chrome_bookmarks(path: &Path) -> Result<(Vec<BookmarkNode>, Vec<Bookmar
     Ok((bar, other))
 }
 
-fn apply_url_update(item: &mut BookmarkItem, new_title: &str, new_url: Option<&str>) -> Result<(), String> {
+fn update_url_in_tree(
+    nodes: &mut [BookmarkNode],
+    target: &str,
+    new_title: Option<&str>,
+    new_note: Option<&str>,
+) -> bool {
+    for node in nodes {
+        match node {
+            BookmarkNode::Url(item) if item.url == target => {
+                if let Some(t) = new_title {
+                    item.title = t.to_string();
+                }
+                if let Some(n) = new_note {
+                    item.note = n.to_string();
+                }
+                return true;
+            }
+            BookmarkNode::Url(_) => {}
+            BookmarkNode::Folder(f) => {
+                if update_url_in_tree(&mut f.children, target, new_title, new_note) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn apply_url_update(
+    item: &mut BookmarkItem,
+    new_title: &str,
+    new_url: Option<&str>,
+    new_note: Option<&str>,
+) -> Result<(), String> {
     if let Some(raw) = new_url {
         let trimmed = raw.trim();
         let normalized = if !trimmed.is_empty() && !trimmed.contains("://") {
@@ -987,6 +1138,9 @@ fn apply_url_update(item: &mut BookmarkItem, new_title: &str, new_url: Option<&s
     }
     let t = new_title.trim();
     item.title = if t.is_empty() { item.url.clone() } else { t.to_string() };
+    if let Some(n) = new_note {
+        item.note = n.trim().to_string();
+    }
     Ok(())
 }
 
@@ -1012,6 +1166,7 @@ fn convert_chrome_children(nodes: &[ChromeNode]) -> Vec<BookmarkNode> {
                             node.name.clone()
                         },
                         url: url.clone(),
+                        note: String::new(),
                     }));
                 }
             }
@@ -1052,7 +1207,10 @@ fn tree_contains_url(nodes: &[BookmarkNode], target: &str) -> bool {
 }
 
 fn item_matches(item: &BookmarkItem, q_lower: &str) -> bool {
-    q_lower.is_empty() || item.title.to_lowercase().contains(q_lower) || item.url.to_lowercase().contains(q_lower)
+    q_lower.is_empty()
+        || item.title.to_lowercase().contains(q_lower)
+        || item.url.to_lowercase().contains(q_lower)
+        || item.note.to_lowercase().contains(q_lower)
 }
 
 fn collect_matching(nodes: &[BookmarkNode], q_lower: &str, out: &mut Vec<BookmarkItem>) {
@@ -1098,6 +1256,7 @@ mod tests {
         let it = |t: &str| BookmarkItem {
             title: t.into(),
             url: format!("https://{t}.test/"),
+            note: String::new(),
         };
         let mut s = BookmarkStore {
             custom: vec![it("c0"), it("c1")],
@@ -1180,6 +1339,7 @@ mod tests {
         store.custom.push(BookmarkItem {
             title: "Astryx".into(),
             url: "https://github.com/meta/astryx".into(),
+            note: String::new(),
         });
         let (bm_t, folder_t) = store.move_to_folder_in_memory("custom-0", "Astryx", "bar-1").unwrap();
         assert_eq!(bm_t, "Astryx");
@@ -1275,17 +1435,20 @@ mod tests {
             custom: vec![BookmarkItem {
                 title: "Custom".into(),
                 url: "https://custom.example/".into(),
+                note: String::new(),
             }],
             bar: vec![
                 BookmarkNode::Url(BookmarkItem {
                     title: "Top".into(),
                     url: "https://top.example/".into(),
+                    note: String::new(),
                 }),
                 BookmarkNode::Folder(BookmarkFolder {
                     title: "Folder".into(),
                     children: vec![BookmarkNode::Url(BookmarkItem {
                         title: "Nested".into(),
                         url: "https://nested.example/".into(),
+                        note: String::new(),
                     })],
                 }),
             ],
@@ -1321,17 +1484,20 @@ mod tests {
             custom: vec![BookmarkItem {
                 title: "Custom".into(),
                 url: "https://custom.example/".into(),
+                note: String::new(),
             }],
             bar: vec![
                 BookmarkNode::Url(BookmarkItem {
                     title: "Top".into(),
                     url: "https://top.example/".into(),
+                    note: String::new(),
                 }),
                 BookmarkNode::Folder(BookmarkFolder {
                     title: "Docs".into(),
                     children: vec![BookmarkNode::Url(BookmarkItem {
                         title: "Nested".into(),
                         url: "https://nested.example/".into(),
+                        note: String::new(),
                     })],
                 }),
             ],
@@ -1344,6 +1510,13 @@ mod tests {
             store.peek_spec("custom-0"),
             Some(("Custom".into(), Some("https://custom.example/".into())))
         );
+        // Updating with a note stores and matches the comment in search().
+        store
+            .update_spec_in_memory_with_note("custom-0", "Custom", None, Some("important project ref"))
+            .unwrap();
+        assert_eq!(store.peek_note_spec("custom-0"), "important project ref");
+        assert_eq!(store.search("project ref").len(), 1);
+        assert_eq!(store.search("project ref")[0].note, "important project ref");
         assert_eq!(
             store.peek_spec("bar-1-0"),
             Some(("Nested".into(), Some("https://nested.example/".into())))

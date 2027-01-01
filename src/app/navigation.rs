@@ -4,7 +4,7 @@ use super::helpers::{RESIZE_EDGE, normalize_url_input_with, persist_session_cook
 use super::{AppEvent, BrowserApp, ClosedTab};
 use crate::chrome_ui::{
     parse_query_param, render_bookmarks_page, render_error_page, render_history_page, render_home_page,
-    render_welcome_page,
+    render_reading_list_page, render_welcome_page,
 };
 use crate::cleaner::{ReaderFont, ReaderTheme, ReaderWidth, process_fetched_document};
 use crate::memory::trim_process_working_set;
@@ -28,16 +28,30 @@ const KEPT_CLEAN_DOCS: usize = 3;
 const MEDIA_SCRIPT: &str = r#"(function () {
   if (window.__rbMedia) return;
   window.__rbMedia = true;
-  var tracks = [], last = -1;
+  var tracks = [], last = -1, forcedMute = false;
+  function applyMute(el) {
+    if (forcedMute) {
+      if (!el.muted) { el.dataset.rbForcedMute = '1'; el.muted = true; }
+    } else if (el.dataset.rbForcedMute === '1') {
+      delete el.dataset.rbForcedMute;
+      el.muted = false;
+    }
+  }
+  window.__rbSetMuted = function (on) {
+    forcedMute = !!on;
+    document.querySelectorAll('video, audio').forEach(applyMute);
+    report();
+  };
   function audible() {
     var els = document.querySelectorAll('video, audio');
     for (var i = 0; i < els.length; i++) {
       var e = els[i];
-      if (!e.paused && !e.ended && !e.muted && e.volume > 0 && e.readyState > 2) return true;
+      if (!e.paused && !e.ended && e.volume > 0 && e.readyState > 2 && (!e.muted || e.dataset.rbForcedMute === '1')) return true;
     }
     return false;
   }
   function report() {
+    if (forcedMute) document.querySelectorAll('video, audio').forEach(applyMute);
     tracks = tracks.filter(function (t) { return t.readyState === 'live'; });
     var on = tracks.length > 0 || audible() ? 1 : 0;
     if (on !== last) {
@@ -66,7 +80,12 @@ const MEDIA_SCRIPT: &str = r#"(function () {
     wrap(navigator.mediaDevices, 'getDisplayMedia');
   }
   ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied'].forEach(function (ev) {
-    document.addEventListener(ev, report, true);
+    document.addEventListener(ev, function (evObj) {
+      if (forcedMute && evObj && evObj.target && (evObj.target.tagName === 'VIDEO' || evObj.target.tagName === 'AUDIO')) {
+        applyMute(evObj.target);
+      }
+      report();
+    }, true);
   });
   setInterval(report, 3000);
 })();"#;
@@ -247,9 +266,144 @@ impl BrowserApp {
         }
         self.page_fullscreen = on;
         if let Some(win) = &self.window {
-            win.set_fullscreen(on.then_some(winit::monitor::Fullscreen::Borderless(None)));
+            win.set_fullscreen((on || self.user_fullscreen).then_some(winit::monitor::Fullscreen::Borderless(None)));
         }
         self.sync_viewports();
+    }
+
+    /// Toggles user-initiated browser fullscreen (`Cmd+Ctrl+F` macOS / `F11` Windows/Linux).
+    pub(super) fn toggle_user_fullscreen(&mut self) {
+        self.user_fullscreen = !self.user_fullscreen;
+        if let Some(win) = &self.window {
+            win.set_fullscreen(
+                (self.user_fullscreen || self.page_fullscreen).then_some(winit::monitor::Fullscreen::Borderless(None)),
+            );
+        }
+        self.sync_viewports();
+        self.rebuild_chrome();
+    }
+
+    pub(super) fn apply_mute_to_tab(&self, tab_id: u64, muted: bool) {
+        let js = if muted {
+            "window.__rbSetMuted && window.__rbSetMuted(true)"
+        } else {
+            "window.__rbSetMuted && window.__rbSetMuted(false)"
+        };
+        if self.tabs.get(self.active_tab).is_some_and(|t| t.id == tab_id)
+            && let Some(wv) = &self.active_webview
+        {
+            let _ = wv.evaluate_script(js);
+        } else if let Some((_, wv)) = self.parked_webviews.iter().find(|(id, _)| *id == tab_id) {
+            let _ = wv.evaluate_script(js);
+        }
+    }
+
+    pub(super) fn toggle_tab_mute(&mut self, idx: usize) {
+        let Some(tab) = self.tabs.get_mut(idx) else {
+            return;
+        };
+        tab.muted = !tab.muted;
+        let (tab_id, muted) = (tab.id, tab.muted);
+        self.apply_mute_to_tab(tab_id, muted);
+        self.set_status_note(if muted {
+            tr!("탭 음소거됨")
+        } else {
+            tr!("탭 음소거 해제됨")
+        });
+        self.rebuild_chrome();
+    }
+
+    pub(super) fn create_tab_group_for(&mut self, tab_idx: usize) {
+        let Some(tab) = self.tabs.get(tab_idx) else {
+            return;
+        };
+        if tab.pinned {
+            self.tabs[tab_idx].pinned = false;
+        }
+        let color = crate::tabs::TabGroupColor::ALL[self.tab_groups.len() % crate::tabs::TabGroupColor::ALL.len()];
+        let gid = self.next_group_id;
+        self.next_group_id += 1;
+        let name = format!("{} {}", tr!("그룹"), gid);
+        self.tab_groups.push(crate::tabs::TabGroup {
+            id: gid,
+            name,
+            color,
+            collapsed: false,
+        });
+        let active_id = self.tabs[self.active_tab].id;
+        self.tabs[tab_idx].group_id = Some(gid);
+        crate::tabs::ensure_groups_contiguous(&mut self.tabs, &self.tab_groups);
+        if let Some(pos) = self.tabs.iter().position(|t| t.id == active_id) {
+            self.active_tab = pos;
+        }
+        self.rebuild_chrome();
+    }
+
+    pub(super) fn move_tab_to_group(&mut self, tab_idx: usize, group_id: Option<u64>) {
+        if tab_idx >= self.tabs.len() {
+            return;
+        }
+        let active_id = self.tabs[self.active_tab].id;
+        if group_id.is_some() {
+            self.tabs[tab_idx].pinned = false;
+        }
+        self.tabs[tab_idx].group_id = group_id;
+        if let Some(gid) = group_id
+            && let Some(g) = self.tab_groups.iter_mut().find(|g| g.id == gid)
+        {
+            g.collapsed = false;
+        }
+        crate::tabs::prune_empty_groups(&mut self.tab_groups, &self.tabs);
+        crate::tabs::ensure_groups_contiguous(&mut self.tabs, &self.tab_groups);
+        if let Some(pos) = self.tabs.iter().position(|t| t.id == active_id) {
+            self.active_tab = pos;
+        }
+        self.rebuild_chrome();
+    }
+
+    pub(super) fn toggle_tab_group_collapse(&mut self, group_id: u64) {
+        let active_in_group = self
+            .tabs
+            .get(self.active_tab)
+            .is_some_and(|t| t.group_id == Some(group_id));
+        if let Some(g) = self.tab_groups.iter_mut().find(|g| g.id == group_id) {
+            g.collapsed = !g.collapsed;
+            // Collapsing the group that holds the active tab switches to a visible tab if one exists.
+            if g.collapsed
+                && active_in_group
+                && let Some(fallback) = self.tabs.iter().position(|t| t.group_id != Some(group_id))
+            {
+                self.switch_tab(fallback);
+                return;
+            }
+        }
+        self.rebuild_chrome();
+    }
+
+    pub(super) fn ungroup_tab_group(&mut self, group_id: u64) {
+        for t in &mut self.tabs {
+            if t.group_id == Some(group_id) {
+                t.group_id = None;
+            }
+        }
+        self.tab_groups.retain(|g| g.id != group_id);
+        self.rebuild_chrome();
+    }
+
+    pub(super) fn close_tab_group(&mut self, group_id: u64, event_loop: &dyn ActiveEventLoop) {
+        for i in (0..self.tabs.len()).rev() {
+            if self.tabs[i].group_id == Some(group_id) {
+                self.close_tab(i, Some(event_loop));
+            }
+        }
+        crate::tabs::prune_empty_groups(&mut self.tab_groups, &self.tabs);
+        self.rebuild_chrome();
+    }
+
+    pub(super) fn add_tab_to_group(&mut self, group_id: u64) {
+        self.open_new_tab("rust://home");
+        let idx = self.active_tab;
+        self.move_tab_to_group(idx, Some(group_id));
     }
 
     /// The active WebView is going away (parked/destroyed): drop page fullscreen with it, and
@@ -291,7 +445,9 @@ impl BrowserApp {
     }
 
     fn discard_webview(&mut self, wv: WebView) {
-        persist_session_cookies(&wv);
+        if !self.incognito {
+            persist_session_cookies(&wv);
+        }
         drop(wv);
         // The WebView may have held keyboard focus; don't leave the window without it.
         if let Some(win) = &self.window {
@@ -387,7 +543,11 @@ impl BrowserApp {
         };
 
         if self.web_context.is_none() {
-            let data_dir = crate::bookmarks::app_data_dir().map(|p| p.join("webview2"));
+            let data_dir = if self.incognito {
+                None
+            } else {
+                crate::bookmarks::app_data_dir().map(|p| p.join("webview2"))
+            };
             self.web_context = Some(WebContext::new(data_dir));
         }
 
@@ -410,6 +570,7 @@ impl BrowserApp {
         } else {
             WebViewBuilder::new()
         }
+        .with_incognito(self.incognito)
         .with_general_autofill_enabled(false);
 
         struct WinHandle<'a>(&'a dyn Window);
@@ -665,6 +826,40 @@ impl BrowserApp {
                     self.tabs[idx].url = "rust://history".to_string();
                 }
                 render_history_page(&self.history, &self.tabs[idx].url)
+            } else if url.starts_with("rust://reading-list") {
+                if let Some(del_url) = parse_query_param(&url, "del") {
+                    if self.reading_list.remove(&del_url) {
+                        self.set_status_note(tr!("읽기 목록에서 삭제됨"));
+                    }
+                    self.tabs[idx].url = "rust://reading-list".to_string();
+                } else if let Some(toggle_url) = parse_query_param(&url, "toggle") {
+                    if let Some(read) = self.reading_list.toggle_read(&toggle_url) {
+                        self.set_status_note(if read {
+                            tr!("읽음으로 표시됨")
+                        } else {
+                            tr!("읽지 않음으로 표시됨")
+                        });
+                    }
+                    self.tabs[idx].url = "rust://reading-list".to_string();
+                } else if parse_query_param(&url, "add_current").is_some() {
+                    if let Some(src) = self
+                        .tabs
+                        .iter()
+                        .find(|t| t.url.starts_with("http://") || t.url.starts_with("https://"))
+                    {
+                        let (u, t) = (src.url.clone(), src.title.clone());
+                        if !self.incognito {
+                            self.reading_list.add(&u, &t);
+                            self.set_status_note(tr!("읽기 목록에 추가됨"));
+                        } else {
+                            self.set_status_note(tr!("시크릿 창에서는 저장할 수 없습니다"));
+                        }
+                    }
+                    self.tabs[idx].url = "rust://reading-list".to_string();
+                }
+                let filter = parse_query_param(&url, "filter").unwrap_or_else(|| "unread".to_string());
+                let query = parse_query_param(&url, "q").unwrap_or_default();
+                render_reading_list_page(&self.reading_list, &filter, &query, &self.tabs[idx].url)
             } else if url.starts_with("rust://welcome") {
                 if let Some(choice) = parse_query_param(&url, "import")
                     && let Ok(i) = choice.parse::<usize>()
@@ -710,6 +905,7 @@ impl BrowserApp {
                     self.net_provider.blocked_total(),
                     self.net_provider.masked_failure_total(),
                     dark,
+                    self.incognito,
                 )
             };
             let zoom = self.tabs[idx].zoom;
@@ -979,6 +1175,11 @@ impl BrowserApp {
         self.chrome_doc.clear_focus();
         self.unload_active();
         self.active_tab = target_idx;
+        if let Some(gid) = self.tabs[target_idx].group_id
+            && let Some(g) = self.tab_groups.iter_mut().find(|g| g.id == gid)
+        {
+            g.collapsed = false;
+        }
         // A kept Clean-mode page: show it exactly as it was left, no re-render.
         self.rebuild_sidebar(true);
         let tab = &self.tabs[target_idx];
@@ -1075,11 +1276,13 @@ impl BrowserApp {
         let js_mode = src.js_mode;
         let zoom = src.zoom;
         let reader_mode = src.reader_mode;
+        let group_id = if src.pinned { None } else { src.group_id };
         self.open_new_tab_with_js(&url, js_mode);
         let new_idx = self.active_tab;
         if let Some(tab) = self.tabs.get_mut(new_idx) {
             tab.zoom = zoom;
             tab.reader_mode = reader_mode;
+            tab.group_id = group_id;
         }
         // Move duplicated tab right after the source tab (or after pinned tabs if source is pinned).
         let target_idx = if self.tabs.get(idx).is_some_and(|t| t.pinned) {
@@ -1103,8 +1306,13 @@ impl BrowserApp {
         let target_pinned = !self.tabs[idx].pinned;
         let mut tab = self.tabs.remove(idx);
         tab.pinned = target_pinned;
+        if target_pinned {
+            tab.group_id = None;
+        }
         let pinned_count = self.tabs.iter().filter(|t| t.pinned).count();
         self.tabs.insert(pinned_count, tab);
+        crate::tabs::prune_empty_groups(&mut self.tab_groups, &self.tabs);
+        crate::tabs::ensure_groups_contiguous(&mut self.tabs, &self.tab_groups);
         if let Some(pos) = self.tabs.iter().position(|t| t.id == active_id) {
             self.active_tab = pos;
         }
@@ -1179,6 +1387,7 @@ impl BrowserApp {
         let had_doc = self.tabs[idx].unload();
         let closed_id = self.tabs[idx].id;
         self.tabs.remove(idx);
+        crate::tabs::prune_empty_groups(&mut self.tab_groups, &self.tabs);
         self.kept_docs.retain(|k| *k != closed_id);
         self.tab_chats.remove(&closed_id);
         self.sidebar_tabs.remove(&closed_id);
@@ -1218,15 +1427,17 @@ impl BrowserApp {
             return;
         };
         // Persist latest cookies & history before spawning so the new window inherits logins.
-        if idx == self.active_tab {
-            if let Some(wv) = &self.active_webview {
+        if !self.incognito {
+            if idx == self.active_tab {
+                if let Some(wv) = &self.active_webview {
+                    persist_session_cookies(wv);
+                }
+            } else if let Some((_, wv)) = self.parked_webviews.iter().find(|(id, _)| *id == tab_id) {
                 persist_session_cookies(wv);
             }
-        } else if let Some((_, wv)) = self.parked_webviews.iter().find(|(id, _)| *id == tab_id) {
-            persist_session_cookies(wv);
+            self.net_provider.cookies.save();
+            self.history.save();
         }
-        self.net_provider.cookies.save();
-        self.history.save();
 
         let scale = self.hidpi_scale.max(1.0) as f64;
         let position = self.window.as_ref().map(|win| {
@@ -1253,6 +1464,7 @@ impl BrowserApp {
             position,
             size,
             follow,
+            incognito: self.incognito,
             ..Default::default()
         };
         let spawned = std::env::current_exe()
@@ -1269,7 +1481,12 @@ impl BrowserApp {
 
     /// Spawns a fresh browser window (`Ctrl+N` / palette), keeping logins & size consistent.
     pub(super) fn open_new_window(&mut self, url: Option<&str>) {
-        self.spawn_window(url, None, false, false);
+        self.spawn_window(url, None, false, false, false);
+    }
+
+    /// Spawns an isolated incognito window (`Cmd+Shift+N` / `Ctrl+Shift+N`).
+    pub(super) fn open_new_incognito_window(&mut self, url: Option<&str>) {
+        self.spawn_window(url, None, false, false, true);
     }
 
     /// A page's `window.open` popup as its own JS-mode browser window, sized like the request
@@ -1279,15 +1496,24 @@ impl BrowserApp {
     pub(super) fn open_popup_window(&mut self, url: &str, size: Option<(u32, u32)>) {
         let chrome = crate::chrome_ui::POPUP_CHROME_HEIGHT;
         let size = size.map(|(w, h)| (w.clamp(360, 1600), (h + chrome).clamp(300, 1200)));
-        self.spawn_window(Some(url), size, true, true);
+        self.spawn_window(Some(url), size, true, true, self.incognito);
     }
 
-    fn spawn_window(&mut self, url: Option<&str>, size_override: Option<(u32, u32)>, js_mode: bool, popup: bool) {
-        if let Some(wv) = &self.active_webview {
-            persist_session_cookies(wv);
+    fn spawn_window(
+        &mut self,
+        url: Option<&str>,
+        size_override: Option<(u32, u32)>,
+        js_mode: bool,
+        popup: bool,
+        incognito: bool,
+    ) {
+        if !self.incognito && !incognito {
+            if let Some(wv) = &self.active_webview {
+                persist_session_cookies(wv);
+            }
+            self.net_provider.cookies.save();
+            self.history.save();
         }
-        self.net_provider.cookies.save();
-        self.history.save();
         let scale = self.hidpi_scale.max(1.0) as f64;
         let cur_w = (self.win_size.width as f64 / scale).round() as u32;
         let cur_h = (self.win_size.height as f64 / scale).round() as u32;
@@ -1301,6 +1527,7 @@ impl BrowserApp {
             new_window: true,
             js_mode,
             popup,
+            incognito,
             size: size_override.or(size),
             ..Default::default()
         };
@@ -1544,6 +1771,10 @@ impl BrowserApp {
 #[cfg(any(target_os = "macos", test))]
 fn macos_shortcut_key(key_code: u16, shift: bool) -> Option<winit::keyboard::KeyCode> {
     use winit::keyboard::KeyCode;
+    // High bit 0x8000 marks Cmd+Ctrl+F forwarded by `vendor/wry`.
+    if key_code == (0x8000 | 3) {
+        return Some(KeyCode::F11);
+    }
     match key_code {
         15 => Some(KeyCode::KeyR),
         17 => Some(KeyCode::KeyT),

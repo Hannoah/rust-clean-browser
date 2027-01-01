@@ -1,7 +1,103 @@
 use blitz_html::HtmlDocument;
 use blitz_traits::net::{AbortController, Request};
+use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Arc;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabGroupColor {
+    #[default]
+    Blue,
+    Green,
+    Amber,
+    Red,
+    Purple,
+    Slate,
+}
+
+impl TabGroupColor {
+    pub const ALL: [TabGroupColor; 6] = [
+        TabGroupColor::Blue,
+        TabGroupColor::Green,
+        TabGroupColor::Amber,
+        TabGroupColor::Red,
+        TabGroupColor::Purple,
+        TabGroupColor::Slate,
+    ];
+
+    pub fn css_key(self) -> &'static str {
+        match self {
+            TabGroupColor::Blue => "blue",
+            TabGroupColor::Green => "green",
+            TabGroupColor::Amber => "amber",
+            TabGroupColor::Red => "red",
+            TabGroupColor::Purple => "purple",
+            TabGroupColor::Slate => "slate",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "blue" => Some(TabGroupColor::Blue),
+            "green" => Some(TabGroupColor::Green),
+            "amber" => Some(TabGroupColor::Amber),
+            "red" => Some(TabGroupColor::Red),
+            "purple" => Some(TabGroupColor::Purple),
+            "slate" => Some(TabGroupColor::Slate),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabGroup {
+    pub id: u64,
+    pub name: String,
+    pub color: TabGroupColor,
+    pub collapsed: bool,
+}
+
+/// Drops any group that no longer owns a tab.
+pub fn prune_empty_groups(groups: &mut Vec<TabGroup>, tabs: &[Tab]) {
+    groups.retain(|g| tabs.iter().any(|t| !t.pinned && t.group_id == Some(g.id)));
+}
+
+/// Moves tabs of the same group together right after the pinned section while preserving
+/// relative order within each group and among ungrouped tabs.
+pub fn ensure_groups_contiguous(tabs: &mut [Tab], groups: &[TabGroup]) {
+    let pinned_end = tabs.iter().take_while(|t| t.pinned).count();
+    let tail = &mut tabs[pinned_end..];
+    if tail.len() <= 1 || groups.is_empty() {
+        return;
+    }
+    let mut order: Vec<usize> = Vec::with_capacity(tail.len());
+    let mut emitted_groups: Vec<u64> = Vec::new();
+    for i in 0..tail.len() {
+        match tail[i].group_id {
+            Some(gid) if groups.iter().any(|g| g.id == gid) => {
+                if !emitted_groups.contains(&gid) {
+                    emitted_groups.push(gid);
+                    for (j, t) in tail.iter().enumerate() {
+                        if t.group_id == Some(gid) {
+                            order.push(j);
+                        }
+                    }
+                }
+            }
+            _ => order.push(i),
+        }
+    }
+    // Stable permutation in place via a temporary index cycle.
+    let mut pos: Vec<usize> = (0..tail.len()).collect();
+    for (dest, &want) in order.iter().enumerate() {
+        let src = pos.iter().position(|&p| p == want).unwrap_or(dest);
+        if src != dest {
+            tail.swap(dest, src);
+            pos.swap(dest, src);
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct HistoryEntry {
@@ -51,6 +147,10 @@ pub struct Tab {
     pub web_translated: Arc<std::sync::atomic::AtomicBool>,
     /// Pinned tab: stays leftmost, compact icon-only width, protected from close-others/right.
     pub pinned: bool,
+    /// Tab-level mute toggle (JS-mode `<video>`/`<audio>`).
+    pub muted: bool,
+    /// Optional color tab group id (`None` for ungrouped or pinned tabs).
+    pub group_id: Option<u64>,
 }
 
 impl Tab {
@@ -80,6 +180,8 @@ impl Tab {
             media_active: false,
             web_translated: Arc::default(),
             pinned: false,
+            muted: false,
+            group_id: None,
         }
     }
 
@@ -195,6 +297,10 @@ impl HtmlCache {
         }
     }
 
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
     fn total_bytes(&self) -> usize {
         self.entries.iter().map(|e| e.raw_html.len() + e.url.len()).sum()
     }
@@ -215,5 +321,35 @@ mod tests {
         cache.insert("https://c.test".into(), Arc::from("9012"));
         assert!(cache.get("https://a.test").is_none());
         assert!(cache.get("https://c.test").is_some());
+    }
+
+    #[test]
+    fn groups_stay_contiguous_and_prune_when_empty() {
+        let mut t1 = Tab::new(1, "https://1.test".into());
+        let t2 = Tab::new(2, "https://2.test".into());
+        let mut t3 = Tab::new(3, "https://3.test".into());
+        t1.group_id = Some(10);
+        t3.group_id = Some(10);
+        let mut tabs = vec![t1, t2, t3];
+        let mut groups = vec![
+            TabGroup {
+                id: 10,
+                name: "Work".into(),
+                color: TabGroupColor::Blue,
+                collapsed: false,
+            },
+            TabGroup {
+                id: 20,
+                name: "Empty".into(),
+                color: TabGroupColor::Red,
+                collapsed: false,
+            },
+        ];
+        ensure_groups_contiguous(&mut tabs, &groups);
+        let ids: Vec<u64> = tabs.iter().map(|t| t.id).collect();
+        assert_eq!(ids, vec![1, 3, 2]);
+        prune_empty_groups(&mut groups, &tabs);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].id, 10);
     }
 }

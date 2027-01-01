@@ -59,6 +59,12 @@ impl BrowserApp {
     }
 
     pub(super) fn sync_bookmarks(&mut self, manual: bool, merge: bool) {
+        if self.incognito {
+            if manual {
+                self.set_status_note(tr!("시크릿 창에서는 동기화를 사용할 수 없습니다"));
+            }
+            return;
+        }
         self.bookmark_sync_due = None;
         let Some(lock) = crate::bookmark_sync::lock().filter(|_| self.bookmark_sync_lock.is_none()) else {
             if self.bookmark_sync_lock.is_none() {
@@ -341,12 +347,70 @@ impl BrowserApp {
                     .search(&query)
                     .into_iter()
                     .take(20)
-                    .map(|b| serde_json::json!({ "title": b.title, "url": b.url }))
+                    .map(|b| serde_json::json!({ "title": b.title, "url": b.url, "note": b.note }))
                     .collect();
                 send(
                     true,
                     serde_json::to_string_pretty(&hits).unwrap_or_else(|_| "[]".into()),
                 );
+            }
+            "add_bookmark" => {
+                let url = str_arg("url");
+                let title = str_arg("title");
+                let note = str_arg("note");
+                match self.bookmarks.add_or_update(&title, &url, &note) {
+                    Ok(added) => {
+                        self.rebuild_chrome();
+                        send(
+                            true,
+                            if added {
+                                "bookmark added".into()
+                            } else {
+                                "bookmark updated".into()
+                            },
+                        );
+                    }
+                    Err(e) => send(false, e),
+                }
+            }
+            "update_bookmark" => {
+                let url = str_arg("url");
+                let title = args.get("title").and_then(|v| v.as_str());
+                let note = args.get("note").and_then(|v| v.as_str());
+                match self.bookmarks.update_by_url(&url, title, note) {
+                    Ok(true) => {
+                        self.rebuild_chrome();
+                        send(true, "bookmark updated".into());
+                    }
+                    Ok(false) => send(false, "bookmark not found".into()),
+                    Err(e) => send(false, e),
+                }
+            }
+            "delete_bookmark" => {
+                let url = str_arg("url");
+                match self.bookmarks.remove_url(&url) {
+                    Ok(true) => {
+                        self.rebuild_chrome();
+                        send(true, "bookmark deleted".into());
+                    }
+                    Ok(false) => send(false, "bookmark not found".into()),
+                    Err(e) => send(false, e),
+                }
+            }
+            "get_settings" => {
+                let json = self.settings_snapshot_json();
+                send(
+                    true,
+                    serde_json::to_string_pretty(&json).unwrap_or_else(|_| "{}".into()),
+                );
+            }
+            "update_settings" => {
+                if let Some(map) = args.as_object() {
+                    let applied = self.apply_settings_patch(map);
+                    send(true, applied);
+                } else {
+                    send(false, "args must be a JSON object".into());
+                }
             }
             "search_history" => {
                 let query = str_arg("query");
@@ -362,6 +426,161 @@ impl BrowserApp {
                 );
             }
             other => send(false, format!("unknown tool: {other}")),
+        }
+    }
+
+    pub(in crate::app) fn settings_snapshot_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "theme": match self.prefs.theme {
+                crate::prefs::ThemePreference::System => "system",
+                crate::prefs::ThemePreference::Light => "light",
+                crate::prefs::ThemePreference::Dark => "dark",
+            },
+            "search_engine": self.prefs.search_engine.id(),
+            "language": crate::i18n::current().code(),
+            "show_bookmarks_bar": self.prefs.show_bookmarks_bar,
+            "tracker_filter": self.net_provider.is_filter_enabled(),
+            "https_only": self.prefs.https_only,
+            "zoom": self.tabs.get(self.active_tab).map_or(1.0, |t| t.zoom),
+            "reader": self.prefs.reader,
+            "js_hosts": self.prefs.js_hosts,
+            "popup_hosts": self.prefs.popup_hosts,
+            "mcp_enabled": self.prefs.mcp_enabled,
+        })
+    }
+
+    /// Applies a validated subset of non-secret browser settings from an agent (built-in or MCP).
+    pub(in crate::app) fn apply_settings_patch(&mut self, map: &serde_json::Map<String, serde_json::Value>) -> String {
+        use crate::cleaner::{ReaderFont, ReaderTheme, ReaderWidth};
+        let mut changed: Vec<String> = Vec::new();
+        let mut prefs_dirty = false;
+        let mut reload_reader = false;
+
+        if let Some(theme_s) = map.get("theme").and_then(|v| v.as_str()) {
+            let t = match theme_s.to_ascii_lowercase().as_str() {
+                "system" => Some(crate::prefs::ThemePreference::System),
+                "light" => Some(crate::prefs::ThemePreference::Light),
+                "dark" => Some(crate::prefs::ThemePreference::Dark),
+                _ => None,
+            };
+            if let Some(t) = t {
+                self.set_theme(t);
+                changed.push(format!("theme={theme_s}"));
+            }
+        }
+        if let Some(engine_s) = map.get("search_engine").and_then(|v| v.as_str())
+            && let Some(e) = crate::prefs::SearchEngine::from_id(&engine_s.to_ascii_lowercase())
+        {
+            self.prefs.search_engine = e;
+            prefs_dirty = true;
+            changed.push(format!("search_engine={}", e.id()));
+        }
+        if let Some(lang_s) = map.get("language").and_then(|v| v.as_str())
+            && let Some(l) = crate::i18n::Lang::from_code(lang_s)
+        {
+            self.set_language(l);
+            changed.push(format!("language={}", l.code()));
+        }
+        if let Some(on) = map.get("show_bookmarks_bar").and_then(|v| v.as_bool()) {
+            self.prefs.show_bookmarks_bar = on;
+            prefs_dirty = true;
+            self.sync_viewports();
+            changed.push(format!("show_bookmarks_bar={on}"));
+        }
+        if let Some(on) = map.get("tracker_filter").and_then(|v| v.as_bool()) {
+            if self.net_provider.is_filter_enabled() != on {
+                self.net_provider.toggle_filter();
+            }
+            changed.push(format!("tracker_filter={on}"));
+        }
+        if let Some(on) = map.get("https_only").and_then(|v| v.as_bool()) {
+            self.prefs.https_only = on;
+            prefs_dirty = true;
+            changed.push(format!("https_only={on}"));
+        }
+        if let Some(z) = map.get("zoom").and_then(|v| v.as_f64())
+            && z.is_finite()
+        {
+            self.set_zoom(z as f32);
+            changed.push(format!("zoom={:.1}", z.clamp(0.3, 3.0)));
+        }
+        if let Some(rt) = map.get("reader_theme").and_then(|v| v.as_str()) {
+            let v = match rt.to_ascii_lowercase().as_str() {
+                "auto" => Some(ReaderTheme::Auto),
+                "light" => Some(ReaderTheme::Light),
+                "sepia" => Some(ReaderTheme::Sepia),
+                "dark" => Some(ReaderTheme::Dark),
+                _ => None,
+            };
+            if let Some(v) = v {
+                self.prefs.reader.theme = v;
+                prefs_dirty = true;
+                reload_reader = true;
+                changed.push(format!("reader_theme={rt}"));
+            }
+        }
+        if let Some(rf) = map.get("reader_font").and_then(|v| v.as_str()) {
+            let v = match rf.to_ascii_lowercase().as_str() {
+                "sans" => Some(ReaderFont::Sans),
+                "serif" => Some(ReaderFont::Serif),
+                _ => None,
+            };
+            if let Some(v) = v {
+                self.prefs.reader.font = v;
+                prefs_dirty = true;
+                reload_reader = true;
+                changed.push(format!("reader_font={rf}"));
+            }
+        }
+        if let Some(rw) = map.get("reader_width").and_then(|v| v.as_str()) {
+            let v = match rw.to_ascii_lowercase().as_str() {
+                "narrow" => Some(ReaderWidth::Narrow),
+                "medium" => Some(ReaderWidth::Medium),
+                "wide" => Some(ReaderWidth::Wide),
+                _ => None,
+            };
+            if let Some(v) = v {
+                self.prefs.reader.width = v;
+                prefs_dirty = true;
+                reload_reader = true;
+                changed.push(format!("reader_width={rw}"));
+            }
+        }
+        if let Some(rs) = map.get("reader_size").and_then(|v| v.as_u64()) {
+            let sz = (rs as u32).clamp(13, 28);
+            self.prefs.reader.font_size = sz;
+            prefs_dirty = true;
+            reload_reader = true;
+            changed.push(format!("reader_size={sz}"));
+        }
+        if !self.incognito {
+            if let Some(h) = map.get("add_js_host").and_then(|v| v.as_str())
+                && let Some(key) = crate::prefs::UiPrefs::host_key(h)
+            {
+                self.prefs.js_hosts.insert(key.clone());
+                prefs_dirty = true;
+                changed.push(format!("add_js_host={key}"));
+            }
+            if let Some(h) = map.get("remove_js_host").and_then(|v| v.as_str())
+                && let Some(key) = crate::prefs::UiPrefs::host_key(h)
+            {
+                self.prefs.js_hosts.remove(&key);
+                prefs_dirty = true;
+                changed.push(format!("remove_js_host={key}"));
+            }
+        }
+        if prefs_dirty && !self.incognito {
+            self.prefs.save();
+        }
+        if reload_reader && self.tabs.get(self.active_tab).is_some_and(|t| t.reader_mode) {
+            self.load_active_tab(false, None);
+        } else {
+            self.rebuild_chrome();
+        }
+        if changed.is_empty() {
+            "no recognized settings changed".to_string()
+        } else {
+            format!("updated: {}", changed.join(", "))
         }
     }
 
@@ -630,6 +849,48 @@ impl BrowserApp {
             if let Ok(idx) = rest.parse() {
                 self.close_tab(idx, Some(event_loop));
             }
+        } else if let Some(rest) = action.strip_prefix("toggle-mute:") {
+            if let Ok(idx) = rest.parse() {
+                self.toggle_tab_mute(idx);
+            }
+        } else if let Some(rest) = action.strip_prefix("tab-group-toggle:") {
+            if let Ok(gid) = rest.parse() {
+                self.toggle_tab_group_collapse(gid);
+            }
+        } else if let Some(rest) = action.strip_prefix("tab-group-new:") {
+            if let Ok(idx) = rest.parse() {
+                self.create_tab_group_for(idx);
+            }
+        } else if let Some(rest) = action.strip_prefix("tab-group-ungroup:") {
+            if let Ok(idx) = rest.parse() {
+                self.move_tab_to_group(idx, None);
+            }
+        } else if let Some(rest) = action.strip_prefix("tab-group-move:") {
+            if let Some((i, g)) = rest.split_once(':')
+                && let (Ok(idx), Ok(gid)) = (i.parse(), g.parse())
+            {
+                self.move_tab_to_group(idx, Some(gid));
+            }
+        } else if let Some(rest) = action.strip_prefix("tab-group-add-tab:") {
+            if let Ok(gid) = rest.parse() {
+                self.add_tab_to_group(gid);
+            }
+        } else if let Some(rest) = action.strip_prefix("tab-group-delete:") {
+            if let Ok(gid) = rest.parse() {
+                self.ungroup_tab_group(gid);
+            }
+        } else if let Some(rest) = action.strip_prefix("tab-group-close:") {
+            if let Ok(gid) = rest.parse() {
+                self.close_tab_group(gid, event_loop);
+            }
+        } else if let Some(rest) = action.strip_prefix("tab-group-color:") {
+            if let Some((g, c)) = rest.split_once(':')
+                && let (Ok(gid), Some(color)) = (g.parse::<u64>(), crate::tabs::TabGroupColor::from_key(c))
+                && let Some(grp) = self.tab_groups.iter_mut().find(|x| x.id == gid)
+            {
+                grp.color = color;
+                self.rebuild_chrome();
+            }
         } else if let Some(style) = action.strip_prefix("cite:") {
             self.copy_citation(style);
         } else if let Some(code) = action.strip_prefix("lang:") {
@@ -675,6 +936,39 @@ impl BrowserApp {
                     self.focus_url_bar();
                 }
                 "new-window" => self.open_new_window(None),
+                "new-incognito" => self.open_new_incognito_window(None),
+                "toggle-fullscreen" => self.toggle_user_fullscreen(),
+                "open-clear-data" => self.open_clear_data_popup(event_loop),
+                "copy-url" => {
+                    let u = self.tabs[self.active_tab].url.clone();
+                    if arboard::Clipboard::new().and_then(|mut c| c.set_text(u)).is_ok() {
+                        self.url_copied_until =
+                            Some(std::time::Instant::now() + std::time::Duration::from_millis(1400));
+                        self.set_status_note(tr!("주소가 복사되었습니다"));
+                    } else {
+                        self.set_status_note(tr!("클립보드 복사 실패"));
+                    }
+                    self.rebuild_chrome();
+                }
+                "add-reading-list" => {
+                    self.ensure_active_valid();
+                    let (url, title) = (
+                        self.tabs[self.active_tab].url.clone(),
+                        self.tabs[self.active_tab].title.clone(),
+                    );
+                    if self.incognito {
+                        self.set_status_note(tr!("시크릿 창에서는 저장할 수 없습니다"));
+                    } else if !(url.starts_with("http://") || url.starts_with("https://")) {
+                        self.set_status_note(tr!("웹 페이지에서만 추가할 수 있습니다"));
+                    } else if self.reading_list.add(&url, &title) {
+                        self.set_status_note(tr!("읽기 목록에 추가됨"));
+                    } else {
+                        self.set_status_note(tr!("읽기 목록에 업데이트됨"));
+                    }
+                    self.rebuild_chrome();
+                }
+                "toggle-mute-active" => self.toggle_tab_mute(self.active_tab),
+                "tab-group-new-active" => self.create_tab_group_for(self.active_tab),
                 "back" => self.history_step(false),
                 "forward" => self.history_step(true),
                 "reload" => self.reload_active_tab(),
@@ -893,7 +1187,9 @@ impl BrowserApp {
                     }
                 }
                 AppEvent::WebViewFavicon { page_url, data_url } => {
-                    favicons_changed |= favicon::store_from_webview(&page_url, &data_url);
+                    if !self.incognito {
+                        favicons_changed |= favicon::store_from_webview(&page_url, &data_url);
+                    }
                 }
                 AppEvent::WebViewIcons { page_url, links } => {
                     self.request_favicon_known(&page_url, &links);
@@ -933,7 +1229,7 @@ impl BrowserApp {
                     is_spa_shell,
                     restore_scroll_y,
                 } => {
-                    if cacheable && !is_spa_shell && !requires_js_engine(&final_url) {
+                    if !self.incognito && cacheable && !is_spa_shell && !requires_js_engine(&final_url) {
                         let req_key = requested_url.split('#').next().unwrap_or(&requested_url);
                         let final_key = final_url.split('#').next().unwrap_or(&final_url);
                         self.page_cache.put(req_key, &final_url, &clean_html);
@@ -977,11 +1273,13 @@ impl BrowserApp {
                     } else {
                         self.apply_html_to_tab(idx, final_url, clean_html, restore_scroll_y);
                     }
-                    if !self.tabs[idx].js_mode {
+                    if !self.incognito && !self.tabs[idx].js_mode {
                         self.history.record(&self.tabs[idx].url, &self.tabs[idx].title);
                     }
                     // Persist any login cookies set during this navigation.
-                    self.net_provider.cookies.save();
+                    if !self.incognito {
+                        self.net_provider.cookies.save();
+                    }
                 }
                 AppEvent::PageLoadFailed {
                     retry_in_js,
@@ -1222,7 +1520,9 @@ impl BrowserApp {
                         && !title.trim().is_empty()
                         && self.tabs[idx].title != title
                     {
-                        self.history.set_title(&self.tabs[idx].url, &title);
+                        if !self.incognito {
+                            self.history.set_title(&self.tabs[idx].url, &title);
+                        }
                         self.tabs[idx].title = title;
                         if idx == self.active_tab {
                             self.query_webview_icons();
@@ -1252,7 +1552,12 @@ impl BrowserApp {
                             }
                         }
                         if finished {
-                            self.history.record(&self.tabs[idx].url, &self.tabs[idx].title);
+                            if !self.incognito {
+                                self.history.record(&self.tabs[idx].url, &self.tabs[idx].title);
+                            }
+                            if self.tabs[idx].muted {
+                                self.apply_mute_to_tab(tab_id, true);
+                            }
                             if idx == self.active_tab {
                                 self.query_webview_icons();
                                 self.rebuild_sidebar(false);

@@ -300,11 +300,73 @@ fn tool_defs() -> Value {
         },
         {
             "name": "search_bookmarks",
-            "description": "Search saved bookmarks by title or URL.",
+            "description": "Search saved bookmarks by title, URL, or note/comment.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "query": { "type": "string" } },
                 "required": ["query"]
+            }
+        },
+        {
+            "name": "add_bookmark",
+            "description": "Add a bookmark (or update title/note if URL already exists).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string" },
+                    "title": { "type": "string" },
+                    "note": { "type": "string", "description": "Optional description or comment." }
+                },
+                "required": ["url"]
+            }
+        },
+        {
+            "name": "update_bookmark",
+            "description": "Update an existing bookmark's title and/or note/comment by URL.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string" },
+                    "title": { "type": "string" },
+                    "note": { "type": "string" }
+                },
+                "required": ["url"]
+            }
+        },
+        {
+            "name": "delete_bookmark",
+            "description": "Delete a saved bookmark by URL.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "url": { "type": "string" } },
+                "required": ["url"]
+            }
+        },
+        {
+            "name": "get_settings",
+            "description": "Read current non-secret browser settings (theme, search_engine, language, bookmarks bar, tracker filter, https_only, js_hosts, reader options).",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "update_settings",
+            "description": "Update safe browser settings immediately (theme: system|light|dark, search_engine: google|naver|duckduckgo|bing, language: ko|en|zh|ja, show_bookmarks_bar, tracker_filter, https_only, zoom, reader_theme, reader_font, reader_width, reader_size, add_js_host, remove_js_host).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "theme": { "type": "string" },
+                    "search_engine": { "type": "string" },
+                    "language": { "type": "string" },
+                    "show_bookmarks_bar": { "type": "boolean" },
+                    "tracker_filter": { "type": "boolean" },
+                    "https_only": { "type": "boolean" },
+                    "zoom": { "type": "number" },
+                    "reader_theme": { "type": "string" },
+                    "reader_font": { "type": "string" },
+                    "reader_width": { "type": "string" },
+                    "reader_size": { "type": "integer" },
+                    "add_js_host": { "type": "string" },
+                    "remove_js_host": { "type": "string" }
+                }
             }
         },
         {

@@ -92,6 +92,23 @@ pub enum AgentAction {
     BookmarksSearch {
         query: String,
     },
+    BookmarkAdd {
+        url: String,
+        title: String,
+        note: String,
+    },
+    BookmarkUpdate {
+        url: String,
+        title: Option<String>,
+        note: Option<String>,
+    },
+    BookmarkDelete {
+        url: String,
+    },
+    GetSettings,
+    SetSettings {
+        patch: serde_json::Map<String, Value>,
+    },
     HistorySearch {
         query: String,
     },
@@ -224,6 +241,11 @@ impl AgentAction {
             Self::PdfSearch { .. } => "pdf_search",
             Self::FillForm { .. } => "fill_form",
             Self::BookmarksSearch { .. } => "bookmarks_search",
+            Self::BookmarkAdd { .. } => "add_bookmark",
+            Self::BookmarkUpdate { .. } => "update_bookmark",
+            Self::BookmarkDelete { .. } => "delete_bookmark",
+            Self::GetSettings => "get_settings",
+            Self::SetSettings { .. } => "update_settings",
             Self::HistorySearch { .. } => "history_search",
             Self::Cite { .. } => "cite",
             Self::WaitForNetworkIdle { .. } => "wait_for_network_idle",
@@ -302,6 +324,11 @@ impl AgentAction {
             ),
             Self::FillForm { fields } => tr!("입력란 {n}개 채우기", n = fields.len()),
             Self::BookmarksSearch { query } => tr!("북마크 검색: {q}", q = query.chars().take(24).collect::<String>()),
+            Self::BookmarkAdd { title, .. } => tr!("북마크 추가: {t}", t = title.chars().take(24).collect::<String>()),
+            Self::BookmarkUpdate { url, .. } => tr!("북마크 수정: {u}", u = url.chars().take(28).collect::<String>()),
+            Self::BookmarkDelete { url } => tr!("북마크 삭제: {u}", u = url.chars().take(28).collect::<String>()),
+            Self::GetSettings => tr!("브라우저 설정 조회").to_string(),
+            Self::SetSettings { .. } => tr!("브라우저 설정 변경").to_string(),
             Self::HistorySearch { query } => tr!("방문 기록 검색: {q}", q = query.chars().take(24).collect::<String>()),
             Self::Cite { style } => tr!("출처 인용문 ({style})", style = style),
             Self::WaitForNetworkIdle { .. } => tr!("로딩 완료 대기").to_string(),
@@ -986,6 +1013,39 @@ pub(super) fn parse_action_value(val: &Value) -> Option<AgentAction> {
         "bookmarks_search" | "bookmark_search" => Some(AgentAction::BookmarksSearch {
             query: val.get("query")?.as_str()?.trim().to_string(),
         }),
+        "add_bookmark" | "bookmark_add" => {
+            let url = val.get("url")?.as_str()?.trim().to_string();
+            let title = val
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let note = val
+                .get("note")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            (!url.is_empty()).then_some(AgentAction::BookmarkAdd { url, title, note })
+        }
+        "update_bookmark" | "bookmark_update" => {
+            let url = val.get("url")?.as_str()?.trim().to_string();
+            let title = val.get("title").and_then(|v| v.as_str()).map(str::to_string);
+            let note = val.get("note").and_then(|v| v.as_str()).map(str::to_string);
+            (!url.is_empty()).then_some(AgentAction::BookmarkUpdate { url, title, note })
+        }
+        "delete_bookmark" | "bookmark_delete" => {
+            let url = val.get("url")?.as_str()?.trim().to_string();
+            (!url.is_empty()).then_some(AgentAction::BookmarkDelete { url })
+        }
+        "get_settings" => Some(AgentAction::GetSettings),
+        "update_settings" | "set_settings" => {
+            let mut patch = val.as_object()?.clone();
+            patch.remove("action");
+            patch.remove("reason");
+            Some(AgentAction::SetSettings { patch })
+        }
         "history_search" => Some(AgentAction::HistorySearch {
             query: val.get("query")?.as_str()?.trim().to_string(),
         }),

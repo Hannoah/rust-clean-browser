@@ -120,8 +120,11 @@ body {
   width: 100%; max-width: 580px; height: 50px; margin: 0 auto 10px; padding: 0 14px 0 20px;
   border-radius: 999px; border: 1px solid var(--border);
   background: var(--surface); box-shadow: var(--shadow-sm);
+  transition: border-color 90ms ease, box-shadow 120ms ease, transform 120ms var(--ease-out);
+  animation: rb-rise 180ms var(--ease-out) 25ms both;
 }
-.search-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring), var(--shadow-md); }
+.hero { animation: rb-rise 160ms var(--ease-out) both; }
+.search-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring), var(--shadow-md); transform: translateY(-1px); }
 .search-ico { color: var(--text-3); display: inline-flex; flex-shrink: 0; }
 .search-wrap:focus-within .search-ico { color: var(--accent); }
 #home-search {
@@ -129,22 +132,43 @@ body {
   color: var(--text); font-size: 14.5px; outline: none;
 }
 .search-kbds { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
-.hint { text-align: center; font-size: 11.5px; color: var(--text-3); margin-bottom: 34px; }
+.hint { text-align: center; font-size: 11.5px; color: var(--text-3); margin-bottom: 34px; animation: rb-fade 200ms ease 40ms both; }
+.incog-banner {
+  max-width: 580px; margin: 0 auto 24px; padding: 14px 18px;
+  border-radius: 14px; border: 1px solid var(--border-strong);
+  background: var(--accent-bg); color: var(--accent-text);
+  font-size: 12.5px; line-height: 1.55; text-align: center;
+  animation: rb-rise 180ms var(--ease-out) 40ms both;
+}
+.incog-banner strong { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; margin-bottom: 2px; }
+.mgr-nav {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+  border-radius: 999px; background: var(--surface-3); border: 1px solid var(--divider);
+}
+.mgr-tab {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px;
+  border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--text-2);
+  text-decoration: none; white-space: nowrap;
+  transition: background 80ms ease, color 80ms ease, box-shadow 80ms ease;
+}
+.mgr-tab:hover { color: var(--text); }
+.mgr-tab.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-xs); }
 
 .section-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 0 4px; }
 .section-t { font-size: 11.5px; font-weight: 600; color: var(--text-2); letter-spacing: 0.02em; }
 .section-link { font-size: 12px; color: var(--text-2); text-decoration: none; font-weight: 500; }
 .section-link:hover { color: var(--text); text-decoration: underline; }
 
-.dial-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-bottom: 28px; }
+.dial-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-bottom: 28px; animation: rb-rise 200ms var(--ease-out) 50ms both; }
 .tile {
   display: flex; flex-direction: column; align-items: center; gap: 8px;
   padding: 12px 8px 10px; border-radius: 14px;
   background: transparent; border: 1px solid transparent;
   text-decoration: none; color: var(--text);
+  transition: background 80ms ease, border-color 80ms ease, box-shadow 90ms ease, transform 90ms var(--ease-out);
 }
-.tile:hover { background: var(--surface); border-color: var(--border); box-shadow: var(--shadow-xs); }
-.tile:active { background: var(--hover); }
+.tile:hover { background: var(--surface); border-color: var(--border); box-shadow: var(--shadow-sm); transform: translateY(-2px); }
+.tile:active { background: var(--hover); transform: scale(0.96); }
 .tile-ic {
   width: 46px; height: 46px; display: flex; align-items: center; justify-content: center;
   border-radius: 14px; color: #fff; font-size: 16px; font-weight: 700;
@@ -155,7 +179,7 @@ body {
 .tile-t { font-size: 12px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; max-width: 100%; }
 .tile-d { font-size: 10.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; max-width: 100%; }
 
-.bento { display: grid; grid-template-columns: 1.05fr 1fr; gap: 14px; margin-bottom: 28px; }
+.bento { display: grid; grid-template-columns: 1.05fr 1fr; gap: 14px; margin-bottom: 28px; animation: rb-rise 220ms var(--ease-out) 80ms both; }
 @media (max-width: 740px) {
   .bento { grid-template-columns: 1fr; }
 }
@@ -200,7 +224,7 @@ body {
 .key-item { display: inline-flex; align-items: center; gap: 5px; }
 "#;
 
-// ponytail: positional args are all plain stats; bundle into a struct if a 9th shows up.
+// ponytail: positional args are all plain stats; bundle into a struct if a 10th shows up.
 #[allow(clippy::too_many_arguments)]
 pub fn render_home_page(
     bookmarks: &BookmarkStore,
@@ -211,6 +235,7 @@ pub fn render_home_page(
     blocked_count: usize,
     degraded_count: usize,
     dark_mode: bool,
+    incognito: bool,
 ) -> String {
     let mut tiles = String::new();
     let urls = bookmarks
@@ -291,9 +316,26 @@ pub fn render_home_page(
     };
 
     let mut h = String::with_capacity(14 * 1024);
-    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>⟦새 탭⟧</title><style>");
+    let html_cls = if incognito { r#" class="incognito""# } else { "" };
+    let page_title = if incognito {
+        "⟦시크릿 탭⟧"
+    } else {
+        "⟦새 탭⟧"
+    };
+    let _ = write!(
+        h,
+        "<!DOCTYPE html><html{html_cls}><head><meta charset=\"utf-8\"><title>{page_title}</title><style>"
+    );
     h.push_str(THEME_CSS);
     h.push_str(HOME_CSS);
+    let incog_banner = if incognito {
+        format!(
+            r#"<div class="incog-banner"><strong>{}<span>⟦시크릿 모드로 탐색 중⟧</span></strong><br/>⟦이 창의 방문 기록, 쿠키, 세션, 캐시는 창을 닫으면 모두 사라집니다.⟧</div>"#,
+            svg(Icon::Incognito, 15)
+        )
+    } else {
+        String::new()
+    };
     let _ = write!(
         h,
         r#"</style></head><body><div class="wrap">
@@ -301,6 +343,7 @@ pub fn render_home_page(
   <div class="hero-brand">{emblem}<div class="brand-name">Rust <span>Clean</span></div></div>
   <div class="hero-sub"><span class="hero-dot"></span><span class="num">Zero-JS · {working_set_mb:.0} MB ⟦사용 중⟧</span></div>
 </div>
+{incog_banner}
 <div class="search-wrap">
   <span class="search-ico">{search_ico}</span>
   <input id="home-search" type="text" placeholder="⟦Google 검색 또는 웹 주소 입력⟧" />
@@ -310,7 +353,11 @@ pub fn render_home_page(
 
 <div class="section-hdr">
   <span class="section-t">⟦빠른 실행⟧</span>
-  <a class="section-link" href="rust://bookmarks">⟦북마크 관리 →⟧</a>
+  <div class="mgr-nav">
+    <a class="mgr-tab" href="rust://bookmarks">⟦북마크⟧</a>
+    <a class="mgr-tab" href="rust://history">⟦방문 기록⟧</a>
+    <a class="mgr-tab" href="rust://reading-list">⟦읽기 목록⟧</a>
+  </div>
 </div>
 <div class="dial-grid">{tiles}</div>
 
@@ -439,6 +486,7 @@ body { background: var(--surface-2); }
   padding: 11px 16px; text-decoration: none; color: var(--text); font-size: 13px;
 }
 .rtitle { font-weight: 500; white-space: nowrap; overflow: hidden; }
+.rnote { font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; padding: 1px 7px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--divider); flex-shrink: 1; }
 .rdom { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--surface-3); color: var(--text-2); flex-shrink: 0; }
 .rurl { color: var(--text-3); font-size: 11.5px; margin-left: auto; white-space: nowrap; overflow: hidden; max-width: 320px; }
 .ract-btn {
@@ -589,14 +637,22 @@ pub fn render_bookmarks_page(bookmarks: &BookmarkStore, current_url: &str, drop_
     h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>⟦북마크⟧</title><style>");
     h.push_str(THEME_CSS);
     h.push_str(BOOKMARKS_CSS);
+    h.push_str(
+        r#".mgr-nav { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: var(--surface-3); border: 1px solid var(--divider); }
+.mgr-tab { display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--text-2); text-decoration: none; white-space: nowrap; }
+.mgr-tab:hover { color: var(--text); }
+.mgr-tab.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-xs); }"#,
+    );
     let _ = write!(
         h,
         r#"</style></head><body>
 <div class="top"><div class="brand"><span class="brand-ico">{bm_ico}</span><span class="num">⟦북마크⟧ ({total})</span></div>
+{nav}
 <div class="search"><input id="bm-search" type="text" value="{search_val}" placeholder="⟦북마크 제목 또는 URL 검색 (Enter)⟧" /><a class="btn" href="rust://bookmarks">⟦전체⟧</a><a class="btn" href="rust://bookmarks?sync=1">{sync_ico}<span>⟦Chrome에서 가져오기⟧</span></a></div></div>
 <div class="layout"><div class="side">{side}</div><div class="main"><div class="ptitle-row"><h2 class="ptitle">{heading}</h2>{add_folder_btn}</div>{body}</div></div>
 </body></html>"#,
         bm_ico = svg(Icon::Bookmark, 18),
+        nav = manager_nav("bookmarks"),
         sync_ico = svg(Icon::Reload, 13),
         total = bookmarks.total_count(),
         search_val = html_escape(query.as_deref().unwrap_or("")),
@@ -657,9 +713,18 @@ pub(super) fn append_manager_url_row(out: &mut String, item: &BookmarkItem, src_
         let del_q: String = url::form_urlencoded::byte_serialize(item.url.as_bytes()).collect();
         (String::new(), format!("rust://bookmarks?del={del_q}"))
     };
+    let note_html = if item.note.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<span class="rnote" title="{full}">{short}</span>"#,
+            full = html_escape(&item.note),
+            short = html_escape(&truncate_chars(&item.note, 64)),
+        )
+    };
     let _ = write!(
         out,
-        r#"<div class="row-wrap"><a class="row" data-bm-src="{src}" data-bm-title="{title}" href="{url}">{fav}<span class="rtitle">{title}</span><span class="rdom">{domain}</span><span class="rurl">{url_short}</span></a>{edit_btn}<a class="rdel" href="{del_href}" title="⟦삭제⟧">{trash}</a></div>"#,
+        r#"<div class="row-wrap"><a class="row" data-bm-src="{src}" data-bm-title="{title}" href="{url}">{fav}<span class="rtitle">{title}</span>{note_html}<span class="rdom">{domain}</span><span class="rurl">{url_short}</span></a>{edit_btn}<a class="rdel" href="{del_href}" title="⟦삭제⟧">{trash}</a></div>"#,
         src = html_escape(src_spec),
         url = html_escape(&item.url),
         fav = favicon_html(&item.title, &item.url),
@@ -778,6 +843,7 @@ pub fn render_history_page(history: &History, current_url: &str) -> String {
         r#"</style></head><body>
 <div class="top">
   <div class="brand"><span class="brand-ico">{hist_ico}</span><span class="num">⟦방문 기록⟧ ({total})</span></div>
+  {nav}
   <div class="search">
     <input id="hist-search" type="text" value="{search_val}" placeholder="⟦방문 기록 제목 또는 URL 검색 (Enter)⟧" />
     <a class="btn" href="rust://history">⟦전체⟧</a>
@@ -787,9 +853,118 @@ pub fn render_history_page(history: &History, current_url: &str) -> String {
 <div class="wrap">{body}</div>
 </body></html>"#,
         hist_ico = svg(Icon::History, 18),
+        nav = manager_nav("history"),
         trash_all = svg(Icon::Trash, 13),
         total = history.len(),
         search_val = html_escape(query.as_deref().unwrap_or("")),
+    );
+    crate::i18n::localize(&h)
+}
+
+fn manager_nav(active: &str) -> String {
+    let tab = |id: &str, url: &str, label: &str| {
+        let cls = if active == id { "mgr-tab on" } else { "mgr-tab" };
+        format!(r#"<a class="{cls}" href="{url}">{label}</a>"#)
+    };
+    format!(
+        r#"<div class="mgr-nav">{}{}{}</div>"#,
+        tab("bookmarks", "rust://bookmarks", "⟦북마크⟧"),
+        tab("history", "rust://history", "⟦방문 기록⟧"),
+        tab("reading-list", "rust://reading-list", "⟦읽기 목록⟧"),
+    )
+}
+
+pub fn render_reading_list_page(
+    list: &crate::reading_list::ReadingList,
+    filter: &str,
+    query: &str,
+    _current_url: &str,
+) -> String {
+    let q = query.trim().to_lowercase();
+    let unread_n = list.unread_count();
+    let total_n = list.items().len();
+    let filtered: Vec<_> = list
+        .items()
+        .iter()
+        .filter(|i| match filter {
+            "read" => i.read,
+            "all" => true,
+            _ => !i.read,
+        })
+        .filter(|i| q.is_empty() || i.title.to_lowercase().contains(&q) || i.url.to_lowercase().contains(&q))
+        .collect();
+
+    let mut rows = String::new();
+    let trash_svg = svg(Icon::Trash, 13);
+    let check_svg = svg(Icon::Check, 13);
+    let book_svg = svg(Icon::BookOpen, 13);
+    for item in filtered {
+        let enc: String = url::form_urlencoded::byte_serialize(item.url.as_bytes()).collect();
+        let read_cls = if item.read { "row-wrap rl-read" } else { "row-wrap" };
+        let toggle_tip = if item.read {
+            "⟦읽지 않음으로 표시⟧"
+        } else {
+            "⟦읽음으로 표시⟧"
+        };
+        let _ = write!(
+            rows,
+            r#"<div class="{read_cls}"><a class="row" href="{url}">{fav}<span class="htitle">{title}</span><span class="hurl">{short}</span><span class="htime num">{ago}</span></a><a class="rdel" href="{url}" title="⟦열기⟧">{book_svg}</a><a class="rdel" href="rust://reading-list?toggle={enc}" title="{toggle_tip}">{check_svg}</a><a class="rdel" href="rust://reading-list?del={enc}" title="⟦삭제⟧">{trash_svg}</a></div>"#,
+            url = html_escape(&item.url),
+            fav = favicon_html(&item.title, &item.url),
+            title = html_escape(&truncate_chars(&item.title, 44)),
+            short = html_escape(&truncate_chars(strip_url_scheme(&item.url), 38)),
+            ago = format_relative_time(item.added_at),
+        );
+    }
+    let body = if rows.is_empty() {
+        r#"<div class="empty">⟦저장된 읽기 목록 항목이 없습니다.⟧</div>"#.to_string()
+    } else {
+        format!(r#"<div class="card">{rows}</div>"#)
+    };
+    let fchip = |id: &str, label: &str| {
+        let cls = if filter == id { "btn active" } else { "btn" };
+        format!(r#"<a class="{cls}" href="rust://reading-list?filter={id}">{label}</a>"#)
+    };
+
+    let mut h = String::with_capacity(6144 + body.len());
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>⟦읽기 목록⟧</title><style>");
+    h.push_str(THEME_CSS);
+    h.push_str(HISTORY_CSS);
+    h.push_str(
+        r#"
+.mgr-nav { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: var(--surface-3); border: 1px solid var(--divider); }
+.mgr-tab { display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--text-2); text-decoration: none; white-space: nowrap; }
+.mgr-tab:hover { color: var(--text); }
+.mgr-tab.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-xs); }
+.btn.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.rl-read .htitle { opacity: 0.6; text-decoration: line-through; }
+.rl-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.rl-filters { display: flex; gap: 6px; }
+"#,
+    );
+    let _ = write!(
+        h,
+        r#"</style></head><body>
+<div class="top">
+  <div class="brand"><span class="brand-ico">{rl_ico}</span><span class="num">⟦읽기 목록⟧ ({unread_n}/{total_n})</span></div>
+  {nav}
+  <div class="search">
+    <a class="btn" href="rust://reading-list?add_current=1">{plus_ico}<span>⟦현재 페이지 추가⟧</span></a>
+  </div>
+</div>
+<div class="wrap">
+  <div class="rl-bar">
+    <div class="rl-filters">{f_unread}{f_read}{f_all}</div>
+  </div>
+  {body}
+</div>
+</body></html>"#,
+        rl_ico = svg(Icon::ReadingList, 18),
+        plus_ico = svg(Icon::Plus, 13),
+        nav = manager_nav("reading-list"),
+        f_unread = fchip("unread", "⟦읽지 않음⟧"),
+        f_read = fchip("read", "⟦읽음⟧"),
+        f_all = fchip("all", "⟦전체⟧"),
     );
     crate::i18n::localize(&h)
 }

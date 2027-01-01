@@ -801,6 +801,106 @@ impl BrowserApp {
             page_only: false,
             priority: 24,
         });
+        specs.push(CmdSpec {
+            action: "new-incognito".into(),
+            category: cat_tools,
+            title: tr!("새 시크릿 창 열기"),
+            subtitle: tr!("방문 기록·쿠키·세션이 저장되지 않는 창").to_string(),
+            shortcut: if is_mac { "⌘⇧N" } else { "Ctrl+Shift+N" },
+            badge: String::new(),
+            icon_kind: PaletteIcon::Command,
+            keywords: "incognito private secret 시크릿 사생활 보호",
+            page_only: false,
+            priority: 25,
+        });
+        specs.push(CmdSpec {
+            action: "open-clear-data".into(),
+            category: cat_tools,
+            title: tr!("인터넷 사용 기록 삭제"),
+            subtitle: tr!("방문 기록·캐시·쿠키 선택 삭제").to_string(),
+            shortcut: if is_mac { "⌘⇧⌫" } else { "Ctrl+Shift+Del" },
+            badge: String::new(),
+            icon_kind: PaletteIcon::Command,
+            keywords: "clear browsing data history cookies cache 삭제 기록 쿠키 캐시",
+            page_only: false,
+            priority: 26,
+        });
+        specs.push(CmdSpec {
+            action: "toggle-fullscreen".into(),
+            category: cat_tools,
+            title: tr!("전체화면 전환"),
+            subtitle: tr!("테두리 없는 전체화면 켜기/끄기").to_string(),
+            shortcut: if is_mac { "⌘⌃F" } else { "F11" },
+            badge: if self.user_fullscreen { "ON" } else { "OFF" }.to_string(),
+            icon_kind: PaletteIcon::Command,
+            keywords: "fullscreen full screen 전체화면",
+            page_only: false,
+            priority: 27,
+        });
+        specs.push(CmdSpec {
+            action: "add-reading-list".into(),
+            category: cat_core,
+            title: tr!("읽기 목록에 추가"),
+            subtitle: tr!("나중에 읽을 웹페이지 저장").to_string(),
+            shortcut: "",
+            badge: String::new(),
+            icon_kind: PaletteIcon::Book,
+            keywords: "reading list save later 읽기 목록 저장",
+            page_only: true,
+            priority: 9,
+        });
+        specs.push(CmdSpec {
+            action: "nav:rust://reading-list".into(),
+            category: cat_tools,
+            title: tr!("읽기 목록 열기"),
+            subtitle: tr!("저장된 나중에 읽기 항목 관리").to_string(),
+            shortcut: "",
+            badge: String::new(),
+            icon_kind: PaletteIcon::Book,
+            keywords: "reading list 읽기 목록",
+            page_only: false,
+            priority: 28,
+        });
+        specs.push(CmdSpec {
+            action: "copy-url".into(),
+            category: cat_core,
+            title: tr!("현재 주소 복사"),
+            subtitle: tr!("현재 탭의 URL을 클립보드에 복사").to_string(),
+            shortcut: "",
+            badge: String::new(),
+            icon_kind: PaletteIcon::Command,
+            keywords: "copy url link 주소 복사 링크",
+            page_only: true,
+            priority: 10,
+        });
+        specs.push(CmdSpec {
+            action: "toggle-mute-active".into(),
+            category: cat_tools,
+            title: if active.muted {
+                tr!("현재 탭 소리 켜기")
+            } else {
+                tr!("현재 탭 음소거")
+            },
+            subtitle: tr!("현재 탭의 오디오/비디오 소리 전환").to_string(),
+            shortcut: "",
+            badge: if active.muted { "MUTED" } else { "" }.to_string(),
+            icon_kind: PaletteIcon::Command,
+            keywords: "mute audio sound unmute 음소거 소리",
+            page_only: true,
+            priority: 29,
+        });
+        specs.push(CmdSpec {
+            action: "tab-group-new-active".into(),
+            category: cat_tools,
+            title: tr!("새 탭 그룹 만들기"),
+            subtitle: tr!("현재 탭을 새 컬러 그룹으로 묶기").to_string(),
+            shortcut: "",
+            badge: String::new(),
+            icon_kind: PaletteIcon::Tab,
+            keywords: "tab group color 탭 그룹 묶기",
+            page_only: false,
+            priority: 30,
+        });
         let filter_on = self.net_provider.is_filter_enabled();
         specs.push(CmdSpec {
             action: "toggle-filter".into(),

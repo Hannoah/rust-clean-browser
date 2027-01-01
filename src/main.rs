@@ -21,6 +21,7 @@ mod net;
 mod page_cache;
 mod pdfjs;
 mod prefs;
+mod reading_list;
 mod screenshot;
 mod session;
 mod single;

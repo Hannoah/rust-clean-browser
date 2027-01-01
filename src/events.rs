@@ -47,9 +47,28 @@ pub fn winit_ime_to_blitz(event: Ime) -> BlitzImeEvent {
     }
 }
 
+fn edit_shortcut_key(physical_key: &WinitPhysicalKey, mods: WinitModifiers) -> Option<Key> {
+    let primary = if cfg!(target_os = "macos") {
+        mods.meta_key() && !mods.control_key()
+    } else {
+        mods.control_key() && !mods.meta_key()
+    };
+    if !primary || mods.alt_key() {
+        return None;
+    }
+    let ch = match physical_key {
+        WinitPhysicalKey::Code(Code::KeyC) if !mods.shift_key() => "c",
+        WinitPhysicalKey::Code(Code::KeyX) if !mods.shift_key() => "x",
+        WinitPhysicalKey::Code(Code::KeyV) if !mods.shift_key() => "v",
+        WinitPhysicalKey::Code(Code::KeyA) => "a",
+        _ => return None,
+    };
+    Some(Key::Character(ch.to_string()))
+}
+
 pub fn winit_key_event_to_blitz(event: &WinitKeyEvent, mods: WinitModifiers) -> BlitzKeyEvent {
     BlitzKeyEvent {
-        key: winit_key_to_kbt_key(&event.logical_key),
+        key: edit_shortcut_key(&event.physical_key, mods).unwrap_or_else(|| winit_key_to_kbt_key(&event.logical_key)),
         code: winit_physical_key_to_kbt_code(&event.physical_key),
         modifiers: winit_modifiers_to_kbt_modifiers(mods),
         location: event.location,
@@ -215,5 +234,48 @@ mod tests {
             .unwrap();
         assert_eq!(ti.editor.raw_text(), "안ㄴ");
         assert_eq!(ti.editor.raw_selection().focus().index(), "안ㄴ".len());
+    }
+
+    #[test]
+    fn edit_shortcut_key_normalizes_ime_and_case() {
+        let primary = if cfg!(target_os = "macos") {
+            WinitModifiers::META
+        } else {
+            WinitModifiers::CONTROL
+        };
+        let other = if cfg!(target_os = "macos") {
+            WinitModifiers::CONTROL
+        } else {
+            WinitModifiers::META
+        };
+        assert_eq!(
+            edit_shortcut_key(&WinitPhysicalKey::Code(Code::KeyC), primary),
+            Some(Key::Character("c".into()))
+        );
+        assert_eq!(
+            edit_shortcut_key(&WinitPhysicalKey::Code(Code::KeyV), primary),
+            Some(Key::Character("v".into()))
+        );
+        assert_eq!(
+            edit_shortcut_key(&WinitPhysicalKey::Code(Code::KeyX), primary),
+            Some(Key::Character("x".into()))
+        );
+        assert_eq!(
+            edit_shortcut_key(&WinitPhysicalKey::Code(Code::KeyA), primary | WinitModifiers::SHIFT),
+            Some(Key::Character("a".into()))
+        );
+        assert_eq!(
+            edit_shortcut_key(&WinitPhysicalKey::Code(Code::KeyV), primary | WinitModifiers::SHIFT),
+            None
+        );
+        assert_eq!(
+            edit_shortcut_key(&WinitPhysicalKey::Code(Code::KeyC), primary | WinitModifiers::ALT),
+            None
+        );
+        assert_eq!(edit_shortcut_key(&WinitPhysicalKey::Code(Code::KeyC), other), None);
+        assert_eq!(
+            edit_shortcut_key(&WinitPhysicalKey::Code(Code::KeyC), WinitModifiers::empty()),
+            None
+        );
     }
 }

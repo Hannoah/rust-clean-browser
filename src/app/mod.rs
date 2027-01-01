@@ -419,9 +419,12 @@ pub struct BrowserApp {
 
     chrome_doc: HtmlDocument,
     tabs: Vec<Tab>,
+    tab_groups: Vec<crate::tabs::TabGroup>,
+    next_group_id: u64,
     active_tab: usize,
     next_tab_id: u64,
     bookmarks: BookmarkStore,
+    reading_list: crate::reading_list::ReadingList,
     bookmark_sync_lock: Option<std::fs::File>,
     bookmark_sync_due: Option<Instant>,
     history: History,
@@ -473,6 +476,14 @@ pub struct BrowserApp {
     /// A page element (e.g. a YouTube player) is fullscreen: the window is borderless
     /// fullscreen and the active WebView covers all of it.
     page_fullscreen: bool,
+    /// User-toggled browser fullscreen (`Cmd+Ctrl+F` / `F11`), distinct from video fullscreen.
+    user_fullscreen: bool,
+    /// Isolated private window (`--incognito`): no history/cookies/session/cache/chat persistence.
+    incognito: bool,
+    /// Brief check-icon feedback in the omnibox after clicking copy-URL.
+    url_copied_until: Option<Instant>,
+    /// Last time `status_note` changed (one-shot slide-in animation).
+    toast_at: Option<Instant>,
     /// Target timestamp for the next animation frame (~60 FPS cap when chrome/content animates).
     next_anim_frame: Option<Instant>,
     /// Active mouse drag of a bookmark or tab onto a bookmark folder.
@@ -618,11 +629,12 @@ impl BrowserApp {
         let (tx, rx) = channel();
         let bus = AppBus { tx, winit_proxy };
         // Secondary windows launched via `--new-window` keep the primary instance as the single-instance target.
-        if !launch.new_window {
+        // Incognito windows never join single-instance, window-adopt, or MCP bridges.
+        if !launch.new_window && !launch.incognito {
             let forwarded = bus.clone();
             crate::single::listen(move |u| forwarded.send(AppEvent::OpenUrl(u)));
         }
-        if !launch.popup {
+        if !launch.popup && !launch.incognito {
             let adopt = bus.clone();
             crate::single::listen_window(move |msg| {
                 if let Some(ev) = drag::parse_adopt_msg(&msg) {
@@ -631,25 +643,32 @@ impl BrowserApp {
             });
         }
         let initial_prefs = crate::prefs::UiPrefs::load();
-        if !launch.new_window && !launch.popup && initial_prefs.mcp_enabled {
+        if !launch.new_window && !launch.popup && !launch.incognito && initial_prefs.mcp_enabled {
             let mcp_bus = bus.clone();
             crate::mcp::start(move |tool, args, reply| {
                 mcp_bus.send(AppEvent::McpCall { tool, args, reply });
             });
         }
         let shared_font_ctx = FontContext::default();
-        let cookie_jar = Arc::new(PersistentCookieJar::load(
-            crate::bookmarks::app_data_dir().map(|p| p.join("cookies.json")),
-        ));
+        let cookie_jar = Arc::new(PersistentCookieJar::load(if launch.incognito {
+            None
+        } else {
+            crate::bookmarks::app_data_dir().map(|p| p.join("cookies.json"))
+        }));
         let net_provider = Arc::new(CleanNetProvider::new(Some(Arc::new(bus.clone())), cookie_jar));
         let nav_provider = Arc::new(BrowserNavProvider { bus: bus.clone() });
         let bookmarks = bookmarks.join().unwrap_or_default();
+        let reading_list = if launch.incognito {
+            crate::reading_list::ReadingList::load(None)
+        } else {
+            crate::reading_list::ReadingList::load_default()
+        };
 
         let prefs = UiPrefs::load();
         let mut init_pos = launch.position;
         let mut init_size = launch.size;
         let mut restored_win: Option<crate::session::SavedWindow> = None;
-        if !launch.popup && (!launch.new_window || launch.restore_window.is_some()) {
+        if !launch.popup && !launch.incognito && (!launch.new_window || launch.restore_window.is_some()) {
             match crate::session::restore_window(launch.restore_window) {
                 Ok((saved, count)) => {
                     restored_win = saved;
@@ -667,7 +686,8 @@ impl BrowserApp {
             }
         }
 
-        let (initial_tabs, initial_active_tab, next_tab_id) = if let Some(saved) = restored_win
+        let (initial_tabs, initial_active_tab, next_tab_id, initial_groups, next_group_id) = if let Some(saved) =
+            restored_win
             && !saved.tabs.is_empty()
         {
             if init_pos.is_none() {
@@ -676,6 +696,17 @@ impl BrowserApp {
             if init_size.is_none() {
                 init_size = saved.size;
             }
+            let groups: Vec<crate::tabs::TabGroup> = saved
+                .tab_groups
+                .into_iter()
+                .map(|g| crate::tabs::TabGroup {
+                    id: g.id,
+                    name: g.name,
+                    color: g.color,
+                    collapsed: g.collapsed,
+                })
+                .collect();
+            let next_gid = groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
             let mut next_id = 1u64;
             let mut built_tabs = Vec::with_capacity(saved.tabs.len() + 1);
             for t in saved.tabs {
@@ -694,6 +725,9 @@ impl BrowserApp {
                     1.0
                 };
                 tab.pinned = t.pinned;
+                if !tab.pinned && t.group_id.is_some_and(|gid| groups.iter().any(|g| g.id == gid)) {
+                    tab.group_id = t.group_id;
+                }
                 built_tabs.push(tab);
             }
             let mut active = saved.active_tab.min(built_tabs.len() - 1);
@@ -710,7 +744,7 @@ impl BrowserApp {
                 built_tabs.push(extra);
                 active = built_tabs.len() - 1;
             }
-            (built_tabs, active, next_id)
+            (built_tabs, active, next_id, groups, next_gid)
         } else {
             let start_url = launch
                 .initial_url
@@ -719,7 +753,11 @@ impl BrowserApp {
                 .unwrap_or_else(|| {
                     // First run with importable browsers around: ask on a welcome page
                     // instead of silently copying anything.
-                    if ask_first_run && !prefs.onboarded && !crate::bookmarks::available_browser_sources().is_empty() {
+                    if !launch.incognito
+                        && ask_first_run
+                        && !prefs.onboarded
+                        && !crate::bookmarks::available_browser_sources().is_empty()
+                    {
                         "rust://welcome".to_string()
                     } else {
                         "rust://home".to_string()
@@ -733,7 +771,7 @@ impl BrowserApp {
             if let Some(z) = launch.zoom {
                 first_tab.zoom = ((z * 10.0).round() / 10.0).clamp(0.3, 3.0);
             }
-            (vec![first_tab], 0, 2)
+            (vec![first_tab], 0, 2, Vec::new(), 1)
         };
 
         let chrome_doc = HtmlDocument::from_html(
@@ -763,17 +801,32 @@ impl BrowserApp {
             shell_provider: None,
             chrome_doc,
             tabs: initial_tabs,
+            tab_groups: initial_groups,
+            next_group_id,
             active_tab: initial_active_tab,
             next_tab_id,
             bookmarks,
+            reading_list,
             bookmark_sync_lock: None,
-            bookmark_sync_due: crate::bookmark_sync::load()
-                .filter(|s| !s.token.is_empty())
-                .map(|_| Instant::now()),
-            history: History::load(crate::bookmarks::app_data_dir().map(|p| p.join("history.json"))),
+            bookmark_sync_due: if launch.incognito {
+                None
+            } else {
+                crate::bookmark_sync::load()
+                    .filter(|s| !s.token.is_empty())
+                    .map(|_| Instant::now())
+            },
+            history: History::load(if launch.incognito {
+                None
+            } else {
+                crate::bookmarks::app_data_dir().map(|p| p.join("history.json"))
+            }),
             suggest_query: String::new(),
             html_cache: HtmlCache::new(8, 2 * 1024 * 1024),
-            page_cache: DiskPageCache::new(crate::bookmarks::app_data_dir().map(|p| p.join("pages"))),
+            page_cache: DiskPageCache::new(if launch.incognito {
+                None
+            } else {
+                crate::bookmarks::app_data_dir().map(|p| p.join("pages"))
+            }),
             favicon_queue: VecDeque::new(),
             favicon_inflight: std::collections::HashMap::new(),
             next_favicon_id: 1,
@@ -808,6 +861,10 @@ impl BrowserApp {
             resize_hover: None,
             maximized: false,
             page_fullscreen: false,
+            user_fullscreen: false,
+            incognito: launch.incognito,
+            url_copied_until: None,
+            toast_at: None,
             next_anim_frame: None,
             bm_drag: None,
             tab_drag: None,
@@ -985,8 +1042,10 @@ impl BrowserApp {
     }
 
     pub(super) fn set_status_note(&mut self, msg: &str) {
+        let now = Instant::now();
         self.status_note = Some(msg.to_string());
-        self.status_note_until = Some(Instant::now() + Duration::from_millis(2800));
+        self.status_note_until = Some(now + Duration::from_millis(2800));
+        self.toast_at = Some(now);
     }
 
     pub(super) fn set_hover_link(&mut self, next: Option<String>) {
@@ -1037,7 +1096,24 @@ impl BrowserApp {
         if progress_done_ms.is_none() {
             self.progress_done_at = None;
         }
+        let toast_ms = self.toast_at.map(age).filter(|ms| *ms < 140);
+        if toast_ms.is_none() {
+            self.toast_at = None;
+        }
+        if let Some(until) = self.url_copied_until
+            && now >= until
+        {
+            self.url_copied_until = None;
+        }
         let mut next_refresh_ms: Option<u64> = progress_done_ms.map(|ms| (PROGRESS_DONE_MS + 20).saturating_sub(ms));
+        if let Some(ms) = toast_ms {
+            let wait = (140u64 + 20).saturating_sub(ms);
+            next_refresh_ms = Some(next_refresh_ms.map_or(wait, |cur| cur.min(wait)));
+        }
+        if let Some(until) = self.url_copied_until {
+            let wait = until.saturating_duration_since(now).as_millis() as u64 + 20;
+            next_refresh_ms = Some(next_refresh_ms.map_or(wait, |cur| cur.min(wait)));
+        }
         for &(_, t) in &self.fresh_tabs {
             let wait = (FRESH_TAB_MS + 20).saturating_sub(age(t));
             next_refresh_ms = Some(next_refresh_ms.map_or(wait, |cur| cur.min(wait)));
@@ -1055,6 +1131,7 @@ impl BrowserApp {
         crate::chrome_ui::ChromeMotion {
             fresh_tabs: self.fresh_tabs.iter().map(|(id, t)| (*id, age(*t))).collect(),
             progress_done_ms,
+            toast_ms,
         }
     }
 
@@ -1422,12 +1499,15 @@ impl BrowserApp {
         let can_forward = !active.history_forward.is_empty() || wv_fwd;
         let html = render_chrome_html(&ChromeRenderState {
             tabs: &self.tabs,
+            tab_groups: &self.tab_groups,
             active_idx: self.active_tab,
             bookmarks: &self.bookmarks,
             can_back,
             can_forward,
             maximized: self.maximized,
             dark_mode: self.color_scheme == ColorScheme::Dark,
+            incognito: self.incognito,
+            url_copied: self.url_copied_until.is_some_and(|t| Instant::now() < t),
             show_bookmarks_bar: self.prefs.show_bookmarks_bar,
             status_note,
             url_override: typing.as_deref(),
@@ -1569,12 +1649,28 @@ impl BrowserApp {
     }
 
     pub(super) fn save_session(&mut self, closing: bool) {
-        if self.popup_window || (!closing && self.window.is_none()) {
+        if self.popup_window || self.incognito || (!closing && self.window.is_none()) {
             return;
         }
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.active_tab.hash(&mut hasher);
+        let tab_groups: Vec<crate::session::SavedTabGroup> = self
+            .tab_groups
+            .iter()
+            .map(|g| {
+                g.id.hash(&mut hasher);
+                g.name.hash(&mut hasher);
+                g.color.css_key().hash(&mut hasher);
+                g.collapsed.hash(&mut hasher);
+                crate::session::SavedTabGroup {
+                    id: g.id,
+                    name: g.name.clone(),
+                    color: g.color,
+                    collapsed: g.collapsed,
+                }
+            })
+            .collect();
         let tabs: Vec<crate::session::SavedTab> = self
             .tabs
             .iter()
@@ -1584,6 +1680,7 @@ impl BrowserApp {
                 t.js_mode.hash(&mut hasher);
                 t.reader_mode.hash(&mut hasher);
                 t.pinned.hash(&mut hasher);
+                t.group_id.hash(&mut hasher);
                 ((t.zoom * 10.0).round() as i32).hash(&mut hasher);
                 crate::session::SavedTab {
                     url: t.url.clone(),
@@ -1592,6 +1689,7 @@ impl BrowserApp {
                     reader_mode: t.reader_mode,
                     zoom: t.zoom,
                     pinned: t.pinned,
+                    group_id: t.group_id,
                 }
             })
             .collect();
@@ -1619,6 +1717,7 @@ impl BrowserApp {
                 pid: std::process::id(),
                 active_tab: self.active_tab,
                 tabs,
+                tab_groups,
                 position,
                 size,
                 updated_at: 0,
@@ -1640,15 +1739,17 @@ impl BrowserApp {
         }
         self.close_popup();
         // All WebViews share one `WebContext` / `CookieManager`, so persisting once is enough.
-        if let Some(wv) = self
-            .active_webview
-            .as_ref()
-            .or_else(|| self.parked_webviews.front().map(|(_, wv)| wv))
-        {
-            helpers::persist_session_cookies(wv);
+        if !self.incognito {
+            if let Some(wv) = self
+                .active_webview
+                .as_ref()
+                .or_else(|| self.parked_webviews.front().map(|(_, wv)| wv))
+            {
+                helpers::persist_session_cookies(wv);
+            }
+            self.net_provider.cookies.save();
+            self.history.save();
         }
-        self.net_provider.cookies.save();
-        self.history.save();
         // Stop any in-flight turn first so the worker lock frees, then kill the CLI processes.
         if let Some((_, cancel, abort)) = self.chat_inflight.take() {
             cancel.store(true, std::sync::atomic::Ordering::Release);

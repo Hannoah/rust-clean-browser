@@ -803,7 +803,7 @@ impl BrowserApp {
 
     /// Saves the current conversation into `chat_history.json` (new session id on first save).
     fn persist_chat(&mut self) {
-        if self.chat_messages.is_empty() {
+        if self.incognito || self.chat_messages.is_empty() {
             return;
         }
         let id = *self.chat_session_id.get_or_insert_with(|| {

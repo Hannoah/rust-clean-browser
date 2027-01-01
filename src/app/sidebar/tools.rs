@@ -58,7 +58,13 @@ impl BrowserApp {
                 } else {
                     hits.iter()
                         .take(15)
-                        .map(|b| format!("- {} — {}", b.title, b.url))
+                        .map(|b| {
+                            if b.note.trim().is_empty() {
+                                format!("- {} — {}", b.title, b.url)
+                            } else {
+                                format!("- {} — {} ({})", b.title, b.url, b.note.trim())
+                            }
+                        })
                         .collect::<Vec<_>>()
                         .join("\n")
                 };
@@ -68,6 +74,44 @@ impl BrowserApp {
                     tr!("{desc}: {n}건", desc = desc, n = hits.len().min(15)),
                     data,
                 );
+            }
+            AgentAction::BookmarkAdd { url, title, note } => match self.bookmarks.add_or_update(title, url, note) {
+                Ok(added) => {
+                    self.rebuild_chrome();
+                    let msg = if added {
+                        tr!("북마크 추가됨")
+                    } else {
+                        tr!("북마크 수정됨")
+                    };
+                    self.agent_data(req_id, true, desc, msg.to_string());
+                }
+                Err(e) => self.agent_data(req_id, false, desc, e),
+            },
+            AgentAction::BookmarkUpdate { url, title, note } => {
+                match self.bookmarks.update_by_url(url, title.as_deref(), note.as_deref()) {
+                    Ok(true) => {
+                        self.rebuild_chrome();
+                        self.agent_data(req_id, true, desc, tr!("북마크 수정됨").to_string());
+                    }
+                    Ok(false) => self.agent_data(req_id, false, desc, tr!("북마크를 찾을 수 없습니다.").to_string()),
+                    Err(e) => self.agent_data(req_id, false, desc, e),
+                }
+            }
+            AgentAction::BookmarkDelete { url } => match self.bookmarks.remove_url(url) {
+                Ok(true) => {
+                    self.rebuild_chrome();
+                    self.agent_data(req_id, true, desc, tr!("북마크 해제됨").to_string());
+                }
+                Ok(false) => self.agent_data(req_id, false, desc, tr!("북마크를 찾을 수 없습니다.").to_string()),
+                Err(e) => self.agent_data(req_id, false, desc, e),
+            },
+            AgentAction::GetSettings => {
+                let json = serde_json::to_string_pretty(&self.settings_snapshot_json()).unwrap_or_else(|_| "{}".into());
+                self.agent_data(req_id, true, desc, json);
+            }
+            AgentAction::SetSettings { patch } => {
+                let summary = self.apply_settings_patch(patch);
+                self.agent_data(req_id, true, desc, summary);
             }
             AgentAction::HistorySearch { query } => {
                 let hits = self.history.search_history(query, 15);

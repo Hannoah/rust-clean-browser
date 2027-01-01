@@ -7,16 +7,17 @@ mod skeleton;
 pub(crate) use pages::is_suspicious_host;
 pub use pages::{
     parse_query_param, render_bookmarks_page, render_error_page, render_history_page, render_home_page,
-    render_welcome_page,
+    render_reading_list_page, render_welcome_page,
 };
 pub use popups::{
-    BOOKMARK_EDITOR_WIDTH, BOOKMARK_MENU_WIDTH, BookmarkMenuKind, PAGE_MENU_WIDTH, PaletteEntry, PaletteFilter,
-    PaletteIcon, SETTINGS_POPUP_WIDTH, SettingsPopupState, bookmark_editor_height, bookmark_menu_height,
-    downloads_popup_height, estimate_popup_height, page_menu_height, palette_popup_height, render_bookmark_editor_html,
-    render_bookmark_menu_html, render_bookmark_popup_html, render_command_palette_filters_html,
-    render_command_palette_list_html, render_command_palette_shell_html, render_downloads_popup_html,
-    render_find_bar_html, render_page_menu_html, render_settings_popup_html, render_suggest_popup_html,
-    render_tab_menu_html, settings_popup_height, suggest_popup_height, tab_menu_height,
+    BOOKMARK_EDITOR_WIDTH, BOOKMARK_MENU_WIDTH, BookmarkMenuKind, CLEAR_DATA_WIDTH, PAGE_MENU_WIDTH, PaletteEntry,
+    PaletteFilter, PaletteIcon, SETTINGS_POPUP_WIDTH, SettingsPopupState, TAB_GROUP_MENU_WIDTH, bookmark_editor_height,
+    bookmark_menu_height, clear_data_height, downloads_popup_height, estimate_popup_height, page_menu_height,
+    palette_popup_height, render_bookmark_editor_html, render_bookmark_menu_html, render_bookmark_popup_html,
+    render_clear_data_html, render_command_palette_filters_html, render_command_palette_list_html,
+    render_command_palette_shell_html, render_downloads_popup_html, render_find_bar_html, render_page_menu_html,
+    render_settings_popup_html, render_suggest_popup_html, render_tab_group_menu_html, render_tab_menu_html,
+    settings_popup_height, suggest_popup_height, tab_group_menu_height, tab_menu_height,
 };
 pub use sidebar::{SidebarMotion, SidebarPicker, SidebarRenderState, chat_input_height, render_sidebar_html};
 pub use skeleton::{page_skeleton_key, render_page_skeleton_html};
@@ -107,6 +108,22 @@ pub(super) const THEME_CSS: &str = r#"
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
   --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03);
   --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.03);
+  --surface-elevated: #ffffff;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --grp-blue: #2563eb;
+  --grp-blue-bg: rgba(37, 99, 235, 0.12);
+  --grp-green: #0d9468;
+  --grp-green-bg: rgba(13, 148, 104, 0.12);
+  --grp-amber: #d97706;
+  --grp-amber-bg: rgba(217, 119, 6, 0.14);
+  --grp-red: #dc2626;
+  --grp-red-bg: rgba(220, 38, 38, 0.12);
+  --grp-purple: #7c3aed;
+  --grp-purple-bg: rgba(124, 58, 237, 0.12);
+  --grp-slate: #475569;
+  --grp-slate-bg: rgba(71, 85, 105, 0.13);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -145,7 +162,43 @@ pub(super) const THEME_CSS: &str = r#"
     --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.30);
     --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.04);
     --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.52), 0 2px 6px rgba(0, 0, 0, 0.32);
+    --surface-elevated: #1e2026;
+    --grp-blue: #60a5fa;
+    --grp-blue-bg: rgba(96, 165, 250, 0.16);
+    --grp-green: #34d399;
+    --grp-green-bg: rgba(52, 211, 153, 0.15);
+    --grp-amber: #fbbf24;
+    --grp-amber-bg: rgba(251, 191, 36, 0.16);
+    --grp-red: #f87171;
+    --grp-red-bg: rgba(248, 113, 113, 0.16);
+    --grp-purple: #a78bfa;
+    --grp-purple-bg: rgba(167, 139, 250, 0.17);
+    --grp-slate: #94a3b8;
+    --grp-slate-bg: rgba(148, 163, 184, 0.16);
   }
+}
+html.incognito, html.incognito body {
+  --frame: #161420;
+  --frame-hover: rgba(196, 181, 253, 0.10);
+  --surface: #201d2e;
+  --surface-2: #191626;
+  --surface-3: #2c2740;
+  --omni: #151220;
+  --omni-hover: #252136;
+  --border: rgba(196, 181, 253, 0.12);
+  --border-strong: rgba(196, 181, 253, 0.22);
+  --divider: rgba(196, 181, 253, 0.09);
+  --tab-specular: rgba(196, 181, 253, 0.11);
+  --text: #f3f0ff;
+  --text-2: #b8aed6;
+  --text-3: #7f759e;
+  --accent: #a78bfa;
+  --accent-hover: #c4b5fd;
+  --accent-bg: rgba(167, 139, 250, 0.16);
+  --accent-text: #ddd6fe;
+  --accent-ring: rgba(167, 139, 250, 0.28);
+  --hover: rgba(196, 181, 253, 0.08);
+  --press: rgba(196, 181, 253, 0.14);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
 body {
@@ -266,6 +319,52 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 }
 .tab-badge.reader { background: var(--green-bg); color: var(--green-text); }
 .tab-badge.live { background: var(--danger-bg); color: var(--danger); }
+.tab-mute {
+  display: flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 999px; flex-shrink: 0;
+  color: var(--text-2); transition: background 60ms ease, color 60ms ease, transform 70ms var(--ease-out);
+}
+.tab-mute:hover { background: var(--hover); color: var(--text); }
+.tab-mute:active { transform: scale(0.88); }
+.tab-mute.muted { color: var(--danger); background: var(--danger-bg); }
+.tab-mute.live { color: var(--accent); background: var(--accent-bg); }
+.tab-grp {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 24px; margin: 0 3px 8px 4px; padding: 0 9px; border-radius: 8px;
+  font-size: 11px; font-weight: 700; flex-shrink: 0; white-space: nowrap;
+  border: 1px solid transparent; cursor: pointer;
+  transition: opacity 70ms ease, transform 80ms var(--ease-out), background 70ms ease;
+}
+.tab-grp:hover { opacity: 0.9; transform: translateY(-0.5px); }
+.tab-grp:active { transform: scale(0.95); }
+.tab-grp-dot { width: 7px; height: 7px; border-radius: 999px; flex-shrink: 0; }
+.tab-grp-n { font-size: 10px; opacity: 0.78; }
+.tab-grp.blue { background: var(--grp-blue-bg); color: var(--grp-blue); border-color: var(--grp-blue-bg); }
+.tab-grp.blue .tab-grp-dot { background: var(--grp-blue); }
+.tab-grp.green { background: var(--grp-green-bg); color: var(--grp-green); border-color: var(--grp-green-bg); }
+.tab-grp.green .tab-grp-dot { background: var(--grp-green); }
+.tab-grp.amber { background: var(--grp-amber-bg); color: var(--grp-amber); border-color: var(--grp-amber-bg); }
+.tab-grp.amber .tab-grp-dot { background: var(--grp-amber); }
+.tab-grp.red { background: var(--grp-red-bg); color: var(--grp-red); border-color: var(--grp-red-bg); }
+.tab-grp.red .tab-grp-dot { background: var(--grp-red); }
+.tab-grp.purple { background: var(--grp-purple-bg); color: var(--grp-purple); border-color: var(--grp-purple-bg); }
+.tab-grp.purple .tab-grp-dot { background: var(--grp-purple); }
+.tab-grp.slate { background: var(--grp-slate-bg); color: var(--grp-slate); border-color: var(--grp-slate-bg); }
+.tab-grp.slate .tab-grp-dot { background: var(--grp-slate); }
+.tab.g-blue { border-bottom: 2px solid var(--grp-blue); }
+.tab.g-green { border-bottom: 2px solid var(--grp-green); }
+.tab.g-amber { border-bottom: 2px solid var(--grp-amber); }
+.tab.g-red { border-bottom: 2px solid var(--grp-red); }
+.tab.g-purple { border-bottom: 2px solid var(--grp-purple); }
+.tab.g-slate { border-bottom: 2px solid var(--grp-slate); }
+.incognito-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 24px; margin-right: 8px; padding: 0 9px; border-radius: 999px;
+  background: var(--accent-bg); color: var(--accent-text);
+  font-size: 11px; font-weight: 700; flex-shrink: 0; white-space: nowrap;
+}
+.omni-btn.copied { color: var(--green); background: var(--green-bg); }
+.pill.toast.rb-slide { animation: rb-slide-l 140ms var(--ease-out) both; }
 .tab-close {
   display: flex; align-items: center; justify-content: center;
   width: 24px; height: 24px; margin-left: 2px; border-radius: 999px;
@@ -486,12 +585,15 @@ const TRAFFIC_LIGHT_INSET: u32 = if cfg!(target_os = "macos") { 78 } else { 8 };
 
 pub struct ChromeRenderState<'a> {
     pub tabs: &'a [Tab],
+    pub tab_groups: &'a [crate::tabs::TabGroup],
     pub active_idx: usize,
     pub bookmarks: &'a BookmarkStore,
     pub can_back: bool,
     pub can_forward: bool,
     pub maximized: bool,
     pub dark_mode: bool,
+    pub incognito: bool,
+    pub url_copied: bool,
     pub show_bookmarks_bar: bool,
     pub status_note: Option<&'a str>,
     /// Text the user is typing in the URL bar, kept across chrome rebuilds.
@@ -528,6 +630,8 @@ pub struct ChromeMotion {
     pub fresh_tabs: Vec<(u64, u64)>,
     /// Ms since the active tab finished loading, while the progress bar's finish sweep plays.
     pub progress_done_ms: Option<u64>,
+    /// Ms since `status_note` appeared (one-shot toast slide-in).
+    pub toast_ms: Option<u64>,
 }
 
 fn spinner_html(dark_mode: bool) -> String {
@@ -562,7 +666,11 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     };
 
     let mut h = String::with_capacity(24 * 1024);
-    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
+    let html_cls = if state.incognito { r#" class="incognito""# } else { "" };
+    let _ = write!(
+        h,
+        "<!DOCTYPE html><html{html_cls}><head><meta charset=\"utf-8\"><style>"
+    );
     h.push_str(THEME_CSS);
     h.push_str(CHROME_CSS);
     h.push_str("</style></head><body><div class=\"chrome\">");
@@ -578,8 +686,34 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         r#"<div class="titlebar" data-drag="1" style="padding-left:{TRAFFIC_LIGHT_INSET}px"><div class="tabs" data-drag="1">"#
     );
     let close_svg = svg(Icon::Close, 11);
+    let mut seen_groups: Vec<u64> = Vec::new();
     for (idx, tab) in state.tabs.iter().enumerate() {
         let is_active = idx == state.active_idx;
+        let grp = tab
+            .group_id
+            .and_then(|gid| state.tab_groups.iter().find(|g| g.id == gid));
+        if let Some(g) = grp {
+            if !seen_groups.contains(&g.id) {
+                seen_groups.push(g.id);
+                let count = state.tabs.iter().filter(|t| t.group_id == Some(g.id)).count();
+                let count_html = if g.collapsed {
+                    format!(r#"<span class="tab-grp-n num">{count}</span>"#)
+                } else {
+                    String::new()
+                };
+                let _ = write!(
+                    h,
+                    r#"<div class="tab-grp {c}" data-action="tab-group-toggle:{gid}" data-tab-group="{gid}" title="{tip}"><span class="tab-grp-dot"></span><span>{name}</span>{count_html}</div>"#,
+                    c = g.color.css_key(),
+                    gid = g.id,
+                    name = html_escape(&truncate_chars(&g.name, 14)),
+                    tip = html_escape(tr!("그룹 접기/펼치기 (우클릭: 그룹 메뉴)")),
+                );
+            }
+            if g.collapsed && !is_active {
+                continue;
+            }
+        }
         let next_active = idx + 1 == state.active_idx;
         let is_sleeping = !is_active && !tab.is_loaded() && !tab.js_mode;
         let is_detaching = state.detaching_tab_id == Some(tab.id);
@@ -598,17 +732,21 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
             (false, false, true) => "tab detaching",
             (false, false, false) => "tab",
         };
+        let grp_cls = grp.map_or(String::new(), |g| format!(" g-{}", g.color.css_key()));
         let fav = if tab.is_loading {
             spinner_html(state.dark_mode)
         } else {
             favicon_html(&tab.title, &tab.url)
         };
         let live_badge;
-        let mode_badge = if tab.media_active {
-            live_badge = format!(
-                r#"<span class="tab-badge live" title="{}">LIVE</span>"#,
-                tr!("카메라·마이크 또는 소리 사용 중 (탭을 옮겨도 계속 실행)")
-            );
+        let mode_badge = if tab.muted || tab.media_active {
+            let (m_cls, m_ico, m_tip) = if tab.muted {
+                ("tab-mute muted", svg(Icon::VolumeOff, 12), tr!("음소거 해제"))
+            } else {
+                ("tab-mute live", svg(Icon::VolumeOn, 12), tr!("탭 음소거"))
+            };
+            live_badge =
+                format!(r#"<span class="{m_cls}" data-action="toggle-mute:{idx}" title="{m_tip}">{m_ico}</span>"#);
             live_badge.as_str()
         } else if tab.reader_mode {
             r#"<span class="tab-badge reader">R</span>"#
@@ -639,7 +777,7 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         };
         let _ = write!(
             h,
-            r#"<div class="{cls}{pin_cls}{drag_cls}{enter_cls}"{enter_style} data-action="tab:{idx}"{bm_attr}{tab_tip}>{fav}<span class="tab-title">{title}</span>{mode_badge}<span class="tab-close" data-action="close-tab:{idx}" title="{t_close}">{close_svg}</span></div>"#,
+            r#"<div class="{cls}{grp_cls}{pin_cls}{drag_cls}{enter_cls}"{enter_style} data-action="tab:{idx}"{bm_attr}{tab_tip}>{fav}<span class="tab-title">{title}</span>{mode_badge}<span class="tab-close" data-action="close-tab:{idx}" title="{t_close}">{close_svg}</span></div>"#,
             title = html_escape(&truncate_chars(&tab.title, 26)),
             t_close = tr!("탭 닫기"),
         );
@@ -649,9 +787,19 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     }
     let plus_svg = svg(Icon::Plus, 14);
     let palette_label = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" };
+    let incognito_pill = if state.incognito {
+        format!(
+            r#"<div class="incognito-pill" title="{}">{}<span>{}</span></div>"#,
+            html_escape(tr!("방문 기록·쿠키·세션이 저장되지 않습니다")),
+            svg(Icon::Incognito, 13),
+            tr!("시크릿"),
+        )
+    } else {
+        String::new()
+    };
     let _ = write!(
         h,
-        r#"</div><div class="newtab" data-action="new-tab" title="{t_newtab}">{plus_svg}</div><div class="drag" data-drag="1"></div>"#,
+        r#"</div><div class="newtab" data-action="new-tab" title="{t_newtab}">{plus_svg}</div><div class="drag" data-drag="1"></div>{incognito_pill}"#,
         t_newtab = tr!("새 탭 (Ctrl+T)"),
     );
     if CUSTOM_WINDOW_CONTROLS {
@@ -757,6 +905,15 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         );
     }
     if !active.url.starts_with("rust://") {
+        let (copy_cls, copy_svg, copy_tip) = if state.url_copied {
+            ("omni-btn copied", svg(Icon::Check, 13), tr!("주소가 복사되었습니다"))
+        } else {
+            ("omni-btn", svg(Icon::Copy, 13), tr!("주소 복사"))
+        };
+        let _ = write!(
+            h,
+            r#"<div class="{copy_cls}" data-action="copy-url" title="{copy_tip}">{copy_svg}</div>"#
+        );
         let tr_on = active.translated.is_some()
             || (active.js_mode && active.web_translated.load(std::sync::atomic::Ordering::Relaxed));
         let tr_cls = if tr_on { "omni-btn on" } else { "omni-btn" };
@@ -798,9 +955,13 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     );
 
     if let Some(note) = state.status_note {
+        let (t_cls, t_style) = match state.motion.toast_ms {
+            Some(ms) if ms < 140 => (" rb-slide", format!(r#" style="animation-delay:-{ms}ms""#)),
+            _ => ("", String::new()),
+        };
         let _ = write!(
             h,
-            r#"<div class="pill toast hide-narrow" data-action="dismiss-toast" title="{}">{}<span>{}</span></div>"#,
+            r#"<div class="pill toast hide-narrow{t_cls}"{t_style} data-action="dismiss-toast" title="{}">{}<span>{}</span></div>"#,
             tr!("닫기"),
             svg(Icon::Check, 12),
             html_escape(&truncate_chars(note, 26)),
@@ -1171,12 +1332,15 @@ mod tests {
         let bm = BookmarkStore::default();
         let html = render_chrome_html(&ChromeRenderState {
             tabs: &tabs,
+            tab_groups: &[],
             active_idx: 0,
             bookmarks: &bm,
             can_back: false,
             can_forward: false,
             maximized: true,
             dark_mode: false,
+            incognito: false,
+            url_copied: false,
             show_bookmarks_bar: true,
             status_note: Some("메모리 정리됨"),
             url_override: Some("typed"),
@@ -1214,12 +1378,15 @@ mod tests {
         let bm = BookmarkStore::default();
         let base = ChromeRenderState {
             tabs: &tabs,
+            tab_groups: &[],
             active_idx: 0,
             bookmarks: &bm,
             can_back: false,
             can_forward: false,
             maximized: false,
             dark_mode: false,
+            incognito: false,
+            url_copied: false,
             show_bookmarks_bar: false,
             status_note: None,
             url_override: None,
@@ -1250,12 +1417,15 @@ mod tests {
         let bm = BookmarkStore::default();
         let html = render_chrome_html(&ChromeRenderState {
             tabs: &tabs,
+            tab_groups: &[],
             active_idx: 0,
             bookmarks: &bm,
             can_back: false,
             can_forward: false,
             maximized: false,
             dark_mode: false,
+            incognito: false,
+            url_copied: false,
             show_bookmarks_bar: true,
             status_note: None,
             url_override: None,
@@ -1311,9 +1481,13 @@ mod tests {
         let bm = BookmarkStore::default();
         let mut hist = History::load(None);
         hist.record("https://doc.rust-lang.org/book/", "The Rust Programming Language");
-        let home = render_home_page(&bm, &hist, 38.0, 3, 2, 14, 1, true);
+        let home = render_home_page(&bm, &hist, 38.0, 3, 2, 14, 1, true, false);
         assert!(home.contains("The Rust Programming Language"));
         assert!(home.contains("38 MB"));
+        let incog_home = render_home_page(&bm, &hist, 38.0, 1, 0, 0, 0, true, true);
+        assert!(incog_home.contains("class=\"incognito\""));
+        let rl = crate::reading_list::ReadingList::load(None);
+        assert!(render_reading_list_page(&rl, "unread", "", "rust://reading-list").contains("reading-list"));
 
         // First-run welcome lists each detected browser with an import link.
         let welcome = render_welcome_page(&["Chrome (Default)".to_string(), "Edge (Profile 1)".to_string()], true);
@@ -1404,12 +1578,15 @@ mod tests {
         // Verify actual Taffy layout geometry of chrome elements (#omni-box and #url-bar).
         let chrome_html = render_chrome_html(&ChromeRenderState {
             tabs: &[Tab::new(1, "https://rust-lang.org/".into())],
+            tab_groups: &[],
             active_idx: 0,
             bookmarks: &BookmarkStore::default(),
             can_back: false,
             can_forward: false,
             maximized: false,
             dark_mode: true,
+            incognito: false,
+            url_copied: false,
             show_bookmarks_bar: true,
             status_note: None,
             url_override: None,
@@ -1945,12 +2122,15 @@ mod motion_tests {
         let bm = BookmarkStore::default();
         let html = render_chrome_html(&ChromeRenderState {
             tabs: &tabs,
+            tab_groups: &[],
             active_idx: 0,
             bookmarks: &bm,
             can_back: false,
             can_forward: false,
             maximized: false,
             dark_mode: false,
+            incognito: false,
+            url_copied: false,
             show_bookmarks_bar: false,
             status_note: None,
             url_override: None,
@@ -1968,6 +2148,7 @@ mod motion_tests {
             motion: ChromeMotion {
                 fresh_tabs: vec![(2, 40)],
                 progress_done_ms: Some(100),
+                toast_ms: None,
             },
         });
         assert_eq!(html.matches(" rb-in\"").count(), 1, "only the new tab animates in");
@@ -2117,10 +2298,20 @@ mod motion_tests {
     #[test]
     fn tab_menu_and_search_engine_urls_work() {
         use crate::prefs::SearchEngine;
-        let menu = render_tab_menu_html(false, true, false, true);
-        assert!(menu.contains("tm:duplicate") && menu.contains("tm:pin") && menu.contains("tm:reopen"));
-        let pinned = render_tab_menu_html(true, false, false, false);
+        let menu = render_tab_menu_html(false, false, false, &[(1, "Work".into())], true, false, true);
+        assert!(
+            menu.contains("tm:duplicate")
+                && menu.contains("tm:pin")
+                && menu.contains("tm:mute")
+                && menu.contains("tm:group-new")
+                && menu.contains("tm:group-move:1")
+                && menu.contains("tm:reopen")
+        );
+        let pinned = render_tab_menu_html(true, false, false, &[], false, false, false);
         assert!(!pinned.contains("tm:close\""));
+        assert!(!pinned.contains("tm:group-new"));
+        assert!(render_tab_group_menu_html(1, crate::tabs::TabGroupColor::Purple, false).contains("tgm:color:purple"));
+        assert!(render_clear_data_html(true, true, false, false).contains("cd:confirm"));
         for e in SearchEngine::ALL {
             let u = e.search_url("rust+browser");
             assert!(SearchEngine::is_search_url(&u), "{u}");

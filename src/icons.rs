@@ -52,6 +52,12 @@ pub enum Icon {
     MoveHorizontal,
     Translate,
     Settings,
+    VolumeOn,
+    VolumeOff,
+    Incognito,
+    Fullscreen,
+    ReadingList,
+    Layers,
 }
 
 impl Icon {
@@ -152,6 +158,24 @@ impl Icon {
             }
             Icon::Settings => {
                 r#"<circle cx="8" cy="8" r="2.1"/><path d="M6.8 2h2.4l.35 1.55c.4.15.77.36 1.1.62l1.5-.5 1.2 2.08-1.15 1.05a4.5 4.5 0 0 1 0 1.24l1.15 1.05-1.2 2.08-1.5-.5c-.33.26-.7.47-1.1.62L9.2 14H6.8l-.35-1.55a4.6 4.6 0 0 1-1.1-.62l-1.5.5-1.2-2.08L3.8 9.2a4.5 4.5 0 0 1 0-1.24L2.65 6.91l1.2-2.08 1.5.5c.33-.26.7-.47 1.1-.62L6.8 2z"/>"#
+            }
+            Icon::VolumeOn => {
+                r#"<path d="M2.5 6.2h2.4L8.2 3.4v9.2L4.9 9.8H2.5z"/><path d="M10.8 5.6a3.4 3.4 0 0 1 0 4.8M12.6 3.8a6 6 0 0 1 0 8.4"/>"#
+            }
+            Icon::VolumeOff => {
+                r#"<path d="M2.5 6.2h2.4L8.2 3.4v9.2L4.9 9.8H2.5z"/><path d="M10.8 6l3.4 4M14.2 6l-3.4 4"/>"#
+            }
+            Icon::Incognito => {
+                r#"<path d="M2 8.2h12M4 8.2l1-4.2a1 1 0 0 1 1-.8h4a1 1 0 0 1 1 .8l1 4.2"/><circle cx="5.4" cy="11.4" r="2.1"/><circle cx="10.6" cy="11.4" r="2.1"/><path d="M7.5 11.4h1"/>"#
+            }
+            Icon::Fullscreen => {
+                r#"<path d="M2.5 6V3a.5.5 0 0 1 .5-.5h3M10 2.5h3a.5.5 0 0 1 .5.5v3M13.5 10v3a.5.5 0 0 1-.5.5h-3M6 13.5H3a.5.5 0 0 1-.5-.5v-3"/>"#
+            }
+            Icon::ReadingList => {
+                r#"<path d="M3 3h10a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M5 6.5h6M5 9.5h4"/>"#
+            }
+            Icon::Layers => {
+                r#"<path d="M8 2.5l5.5 3-5.5 3-5.5-3z"/><path d="M2.5 8.5L8 11.5l5.5-3"/><path d="M2.5 11.2L8 14l5.5-2.8"/>"#
             }
         }
     }

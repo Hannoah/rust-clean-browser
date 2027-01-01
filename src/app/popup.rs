@@ -90,13 +90,29 @@ pub(super) enum PopupKind {
         can_back: bool,
         can_forward: bool,
     },
-    /// Right-click menu on a tab (reload/duplicate/pin/close others/close right).
+    /// Right-click menu on a tab (reload/duplicate/pin/mute/group/close others/close right).
     TabMenu {
         tab_id: u64,
         pinned: bool,
+        muted: bool,
+        has_group: bool,
+        other_groups: Vec<(u64, String)>,
         can_close_others: bool,
         can_close_right: bool,
         has_closed: bool,
+    },
+    /// Right-click menu on a tab group pill chip.
+    TabGroupMenu {
+        group_id: u64,
+        color: crate::tabs::TabGroupColor,
+        collapsed: bool,
+    },
+    /// Selective browsing-data clearing dialog (`Cmd+Shift+Delete` / Settings / Palette).
+    ClearData {
+        history: bool,
+        cache: bool,
+        cookies: bool,
+        downloads: bool,
     },
     /// Right-click menu on a bookmark chip, folder row, or empty bookmark bar.
     BookmarkMenu {
@@ -110,6 +126,7 @@ pub(super) enum PopupKind {
         mode: BookmarkEditorMode,
         title: String,
         url: Option<String>,
+        note: Option<String>,
         error: Option<String>,
         focused_url: bool,
         return_folder: Option<BookmarkFolderReturn>,
@@ -337,13 +354,41 @@ impl BrowserApp {
             )),
             PopupKind::TabMenu {
                 pinned,
+                muted,
+                has_group,
+                other_groups,
                 can_close_others,
                 can_close_right,
                 has_closed,
                 ..
             } => Some((
-                crate::chrome_ui::render_tab_menu_html(*pinned, *can_close_others, *can_close_right, *has_closed),
-                crate::chrome_ui::tab_menu_height(*pinned, *has_closed),
+                crate::chrome_ui::render_tab_menu_html(
+                    *pinned,
+                    *muted,
+                    *has_group,
+                    other_groups,
+                    *can_close_others,
+                    *can_close_right,
+                    *has_closed,
+                ),
+                crate::chrome_ui::tab_menu_height(*pinned, *has_closed, *has_group, other_groups.len()),
+            )),
+            PopupKind::TabGroupMenu {
+                group_id,
+                color,
+                collapsed,
+            } => Some((
+                crate::chrome_ui::render_tab_group_menu_html(*group_id, *color, *collapsed),
+                crate::chrome_ui::tab_group_menu_height(),
+            )),
+            PopupKind::ClearData {
+                history,
+                cache,
+                cookies,
+                downloads,
+            } => Some((
+                crate::chrome_ui::render_clear_data_html(*history, *cache, *cookies, *downloads),
+                crate::chrome_ui::clear_data_height(),
             )),
             PopupKind::BookmarkMenu { menu_kind, .. } => Some((
                 crate::chrome_ui::render_bookmark_menu_html(*menu_kind),
@@ -353,6 +398,7 @@ impl BrowserApp {
                 mode,
                 title,
                 url,
+                note,
                 error,
                 ..
             } => {
@@ -362,7 +408,14 @@ impl BrowserApp {
                     BookmarkEditorMode::AddFolder { .. } => (tr!("새 폴더 추가"), tr!("추가")),
                 };
                 Some((
-                    render_bookmark_editor_html(heading, title, url.as_deref(), submit_label, error.as_deref()),
+                    render_bookmark_editor_html(
+                        heading,
+                        title,
+                        url.as_deref(),
+                        note.as_deref(),
+                        submit_label,
+                        error.as_deref(),
+                    ),
                     bookmark_editor_height(url.is_some(), error.is_some()),
                 ))
             }
@@ -468,10 +521,15 @@ impl BrowserApp {
             PopupKind::Bookmarks { .. }
             | PopupKind::PageMenu { .. }
             | PopupKind::TabMenu { .. }
+            | PopupKind::TabGroupMenu { .. }
             | PopupKind::BookmarkMenu { .. } => {
                 self.close_popup();
                 return;
             }
+            PopupKind::ClearData { .. } => (
+                ((win_w.max(400.0) - popup.width as f64) * 0.5).max(8.0),
+                chrome_h + 24.0,
+            ),
             PopupKind::Downloads => (
                 (win_w.max(DOWNLOADS_POPUP_WIDTH as f64 + 16.0) - DOWNLOADS_POPUP_WIDTH as f64 - 14.0).max(8.0),
                 chrome_h + 2.0,
@@ -713,12 +771,24 @@ impl BrowserApp {
         };
         let tab_id = tab.id;
         let pinned = tab.pinned;
+        let muted = tab.muted;
+        let has_group = tab.group_id.is_some();
+        let other_groups: Vec<(u64, String)> = self
+            .tab_groups
+            .iter()
+            .filter(|g| Some(g.id) != tab.group_id)
+            .take(3)
+            .map(|g| (g.id, g.name.clone()))
+            .collect();
         let can_close_others = self.tabs.iter().any(|t| t.id != tab_id && !t.pinned);
         let can_close_right = self.tabs[idx + 1..].iter().any(|t| !t.pinned);
         let has_closed = !self.closed_tabs.is_empty();
         let kind = PopupKind::TabMenu {
             tab_id,
             pinned,
+            muted,
+            has_group,
+            other_groups,
             can_close_others,
             can_close_right,
             has_closed,
@@ -737,6 +807,55 @@ impl BrowserApp {
             crate::chrome_ui::PAGE_MENU_WIDTH,
             true,
         );
+    }
+
+    /// Opens the tab group right-click menu at main-window physical `pos`.
+    pub(super) fn open_tab_group_menu(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        pos: PhysicalPosition<f64>,
+        group_id: u64,
+    ) {
+        let Some(grp) = self.tab_groups.iter().find(|g| g.id == group_id) else {
+            return;
+        };
+        let kind = PopupKind::TabGroupMenu {
+            group_id,
+            color: grp.color,
+            collapsed: grp.collapsed,
+        };
+        let scale = self.hidpi_scale.max(1.0) as f64;
+        let win_w = self.win_size.width as f64 / scale;
+        let w = crate::chrome_ui::TAB_GROUP_MENU_WIDTH as f64;
+        let x = (pos.x / scale + 2.0).min(win_w - w - 4.0).max(0.0);
+        let y = (pos.y / scale + 2.0).max(crate::chrome_ui::TITLEBAR_HEIGHT as f64 - 2.0);
+        self.show_popup(
+            event_loop,
+            "tab-group-menu".to_string(),
+            kind,
+            x,
+            y,
+            crate::chrome_ui::TAB_GROUP_MENU_WIDTH,
+            true,
+        );
+    }
+
+    /// Opens the selective browsing-data clearing dialog (`Cmd+Shift+Delete`).
+    pub(super) fn open_clear_data_popup(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let kind = PopupKind::ClearData {
+            history: true,
+            cache: true,
+            cookies: false,
+            downloads: false,
+        };
+        let scale = self.hidpi_scale.max(1.0) as f64;
+        let win_w = self.win_size.width as f64 / scale;
+        let w = crate::chrome_ui::CLEAR_DATA_WIDTH
+            .min((win_w - 16.0).round() as u32)
+            .max(300);
+        let x = ((win_w - w as f64) * 0.5).max(8.0);
+        let y = crate::chrome_ui::chrome_height(self.prefs.show_bookmarks_bar) as f64 + 24.0;
+        self.show_popup(event_loop, "clear-data".to_string(), kind, x, y, w, true);
     }
 
     /// Opens the page right-click menu at main-window physical `pos` (kept inside the window).
@@ -832,20 +951,21 @@ impl BrowserApp {
         mode: BookmarkEditorMode,
         return_folder: Option<BookmarkFolderReturn>,
     ) {
-        let (title, url) = match &mode {
+        let (title, url, note) = match &mode {
             BookmarkEditorMode::EditUrl { spec } => {
                 let Some((t, Some(u))) = self.bookmarks.peek_spec(spec) else {
                     return;
                 };
-                (t, Some(u))
+                let n = self.bookmarks.peek_note_spec(spec);
+                (t, Some(u), Some(n))
             }
             BookmarkEditorMode::EditFolder { spec } => {
                 let Some((t, None)) = self.bookmarks.peek_spec(spec) else {
                     return;
                 };
-                (t, None)
+                (t, None, None)
             }
-            BookmarkEditorMode::AddFolder { .. } => (String::new(), None),
+            BookmarkEditorMode::AddFolder { .. } => (String::new(), None, None),
         };
         let scale = self.hidpi_scale.max(1.0) as f64;
         let win_w = (self.win_size.width as f64 / scale).max(380.0);
@@ -855,6 +975,7 @@ impl BrowserApp {
             mode,
             title,
             url,
+            note,
             error: None,
             focused_url: false,
             return_folder,
@@ -921,10 +1042,15 @@ impl BrowserApp {
         } else {
             None
         };
+        let note_val = if has_url {
+            Some(self.read_popup_input("bm-note-input").unwrap_or_default())
+        } else {
+            None
+        };
         let res = match &mode {
             BookmarkEditorMode::EditUrl { spec } => self
                 .bookmarks
-                .update_spec(spec, &title_val, url_val.as_deref())
+                .update_spec_with_note(spec, &title_val, url_val.as_deref(), note_val.as_deref())
                 .map(|()| tr!("북마크 수정됨")),
             BookmarkEditorMode::EditFolder { spec } => self
                 .bookmarks
@@ -948,10 +1074,17 @@ impl BrowserApp {
                 let focus_url =
                     has_url && matches!(mode, BookmarkEditorMode::EditUrl { .. }) && !title_val.trim().is_empty();
                 if let Some(popup) = &mut self.popup
-                    && let PopupKind::BookmarkEditor { title, url, error, .. } = &mut popup.kind
+                    && let PopupKind::BookmarkEditor {
+                        title,
+                        url,
+                        note,
+                        error,
+                        ..
+                    } = &mut popup.kind
                 {
                     *title = title_val;
                     *url = url_val;
+                    *note = note_val;
                     *error = Some(err);
                 }
                 self.refresh_popup();
@@ -1217,11 +1350,134 @@ impl BrowserApp {
                 }
                 "duplicate" => self.duplicate_tab(idx),
                 "pin" => self.toggle_pin_tab(idx),
+                "mute" => self.toggle_tab_mute(idx),
+                "group-new" => self.create_tab_group_for(idx),
+                "group-remove" => self.move_tab_to_group(idx, None),
+                other if other.starts_with("group-move:") => {
+                    if let Ok(gid) = other.trim_start_matches("group-move:").parse() {
+                        self.move_tab_to_group(idx, Some(gid));
+                    }
+                }
                 "close-others" => self.close_other_tabs(idx, event_loop),
                 "close-right" => self.close_tabs_to_right(idx, event_loop),
                 "reopen" => self.reopen_closed_tab(),
                 "close" => self.close_tab(idx, Some(event_loop)),
                 _ => {}
+            }
+            return;
+        }
+        if let Some(cmd) = action.strip_prefix("tgm:") {
+            let group_id = match self.popup.as_ref().map(|p| &p.kind) {
+                Some(PopupKind::TabGroupMenu { group_id, .. }) => Some(*group_id),
+                _ => None,
+            };
+            self.close_popup();
+            let Some(gid) = group_id else {
+                return;
+            };
+            if let Some(color_key) = cmd.strip_prefix("color:") {
+                if let Some(color) = crate::tabs::TabGroupColor::from_key(color_key)
+                    && let Some(g) = self.tab_groups.iter_mut().find(|g| g.id == gid)
+                {
+                    g.color = color;
+                    self.rebuild_chrome();
+                }
+            } else if cmd.starts_with("add:") {
+                self.add_tab_to_group(gid);
+            } else if cmd.starts_with("toggle:") {
+                self.toggle_tab_group_collapse(gid);
+            } else if cmd.starts_with("ungroup:") {
+                self.ungroup_tab_group(gid);
+            } else if cmd.starts_with("close:") {
+                self.close_tab_group(gid, event_loop);
+            }
+            return;
+        }
+        if let Some(cmd) = action.strip_prefix("cd:") {
+            if cmd == "cancel" {
+                self.close_popup();
+                return;
+            }
+            if let Some(item) = cmd.strip_prefix("toggle:") {
+                if let Some(PopupKind::ClearData {
+                    history,
+                    cache,
+                    cookies,
+                    downloads,
+                }) = self.popup.as_mut().map(|p| &mut p.kind)
+                {
+                    match item {
+                        "history" => *history = !*history,
+                        "cache" => *cache = !*cache,
+                        "cookies" => *cookies = !*cookies,
+                        "downloads" => *downloads = !*downloads,
+                        _ => {}
+                    }
+                    self.refresh_popup();
+                }
+                return;
+            }
+            if cmd == "confirm" {
+                let choices = match self.popup.as_ref().map(|p| &p.kind) {
+                    Some(PopupKind::ClearData {
+                        history,
+                        cache,
+                        cookies,
+                        downloads,
+                    }) => Some((*history, *cache, *cookies, *downloads)),
+                    _ => None,
+                };
+                self.close_popup();
+                let Some((del_hist, del_cache, del_cookies, del_dl)) = choices else {
+                    return;
+                };
+                let mut parts: Vec<&str> = Vec::new();
+                if del_hist {
+                    self.history.clear();
+                    parts.push(tr!("방문 기록"));
+                }
+                if del_cache {
+                    self.html_cache.clear();
+                    self.page_cache.clear();
+                    crate::favicon::clear_cache();
+                    parts.push(tr!("캐시"));
+                }
+                let mut need_js_note = false;
+                if del_cookies {
+                    self.net_provider.cookies.clear();
+                    if let Some(wv) = &self.active_webview {
+                        let _ = wv.clear_all_browsing_data();
+                    } else if let Some((_, wv)) = self.parked_webviews.front() {
+                        let _ = wv.clear_all_browsing_data();
+                    } else {
+                        need_js_note = true;
+                    }
+                    parts.push(tr!("쿠키"));
+                }
+                if del_dl {
+                    self.downloads
+                        .retain(|d| d.status == crate::chrome_ui::DownloadStatus::InProgress);
+                    self.unseen_downloads = 0;
+                    parts.push(tr!("다운로드 목록"));
+                }
+                if !parts.is_empty() {
+                    let msg = if need_js_note {
+                        tr!(
+                            "{items} 삭제됨 (JS 사이트 데이터는 JS 탭에서 삭제 가능)",
+                            items = parts.join(" · ")
+                        )
+                    } else {
+                        tr!("{items} 삭제됨", items = parts.join(" · "))
+                    };
+                    self.set_status_note(&msg);
+                }
+                if self.tabs[self.active_tab].url.starts_with("rust://history")
+                    || self.tabs[self.active_tab].url == "rust://home"
+                {
+                    self.load_active_tab(false, None);
+                } else {
+                    self.rebuild_chrome();
+                }
             }
             return;
         }

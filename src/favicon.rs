@@ -707,6 +707,22 @@ fn store(key: &str, bytes: &[u8]) -> Option<bool> {
     Some(true)
 }
 
+/// Clears all cached favicons in memory and on disk.
+pub fn clear_cache() {
+    let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
+    st.ready.clear();
+    st.failed.clear();
+    st.attempted.clear();
+    st.bytes.clear();
+    if let Some(dir) = &st.dir
+        && let Ok(entries) = std::fs::read_dir(dir)
+    {
+        for e in entries.flatten() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
