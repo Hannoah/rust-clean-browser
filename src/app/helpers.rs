@@ -877,6 +877,10 @@ pub(super) fn arg_to_url(arg: &str) -> String {
 }
 
 pub(super) fn normalize_url_input(raw: &str) -> String {
+    normalize_url_input_with(raw, crate::prefs::SearchEngine::Google)
+}
+
+pub(super) fn normalize_url_input_with(raw: &str, engine: crate::prefs::SearchEngine) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return "rust://home".to_string();
@@ -898,7 +902,7 @@ pub(super) fn normalize_url_input(raw: &str) -> String {
     for scheme in ["about:", "mailto:", "javascript:", "data:", "tel:", "sms:"] {
         if lower.starts_with(scheme) {
             let encoded: String = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect();
-            return format!("https://www.google.com/search?q={encoded}");
+            return engine.search_url(&encoded);
         }
     }
     if !trimmed.contains(char::is_whitespace) {
@@ -912,7 +916,7 @@ pub(super) fn normalize_url_input(raw: &str) -> String {
         }
     }
     let encoded: String = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect();
-    format!("https://www.google.com/search?q={encoded}")
+    engine.search_url(&encoded)
 }
 
 /// Window title suffix of a normal browser window; `--popup` windows use a different one so a

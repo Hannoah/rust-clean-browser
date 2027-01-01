@@ -34,10 +34,69 @@ impl ThemePreference {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchEngine {
+    #[default]
+    Google,
+    Naver,
+    DuckDuckGo,
+    Bing,
+}
+
+impl SearchEngine {
+    pub const ALL: [Self; 4] = [Self::Google, Self::Naver, Self::DuckDuckGo, Self::Bing];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Google => "google",
+            Self::Naver => "naver",
+            Self::DuckDuckGo => "duckduckgo",
+            Self::Bing => "bing",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "google" => Some(Self::Google),
+            "naver" => Some(Self::Naver),
+            "duckduckgo" => Some(Self::DuckDuckGo),
+            "bing" => Some(Self::Bing),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Google => "Google",
+            Self::Naver => "Naver",
+            Self::DuckDuckGo => "DuckDuckGo",
+            Self::Bing => "Bing",
+        }
+    }
+
+    pub fn search_url(self, encoded_query: &str) -> String {
+        match self {
+            Self::Google => format!("https://www.google.com/search?q={encoded_query}"),
+            Self::Naver => format!("https://search.naver.com/search.naver?query={encoded_query}"),
+            Self::DuckDuckGo => format!("https://duckduckgo.com/?q={encoded_query}"),
+            Self::Bing => format!("https://www.bing.com/search?q={encoded_query}"),
+        }
+    }
+
+    pub fn is_search_url(url: &str) -> bool {
+        url.starts_with("https://www.google.com/search?")
+            || url.starts_with("https://search.naver.com/search.naver?")
+            || url.starts_with("https://duckduckgo.com/?q=")
+            || url.starts_with("https://www.bing.com/search?")
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiPrefs {
     pub theme: ThemePreference,
+    pub search_engine: SearchEngine,
     pub show_bookmarks_bar: bool,
     pub reader: ReaderOptions,
     /// Upgrade `http://` navigations to `https://` automatically.
@@ -68,6 +127,7 @@ impl Default for UiPrefs {
     fn default() -> Self {
         Self {
             theme: ThemePreference::System,
+            search_engine: SearchEngine::Google,
             show_bookmarks_bar: true,
             reader: ReaderOptions::default(),
             https_only: false,

@@ -3,7 +3,7 @@
 //! interactive category filters (`Tab`), and recent-command promotion.
 
 use super::BrowserApp;
-use super::helpers::normalize_url_input;
+use super::helpers::normalize_url_input_with;
 use super::popup::PopupKind;
 use crate::chrome_ui::{
     PALETTE_WIDTH, PaletteEntry, PaletteFilter, PaletteIcon, TITLEBAR_HEIGHT, palette_popup_height,
@@ -364,12 +364,17 @@ impl BrowserApp {
         }
 
         if !q.is_empty() && filter == PaletteFilter::All {
-            let target = normalize_url_input(raw_query);
+            let engine = self.prefs.search_engine;
+            let target = normalize_url_input_with(raw_query, engine);
             out.push(PaletteEntry {
                 action: format!("nav:{target}"),
                 category: tr!("웹 이동"),
-                title: if target.starts_with("https://www.google.com/search?") {
-                    tr!("Google에서 \"{q}\" 검색", q = raw_query.trim())
+                title: if crate::prefs::SearchEngine::is_search_url(&target) {
+                    tr!(
+                        "{engine}에서 \"{q}\" 검색",
+                        engine = engine.label(),
+                        q = raw_query.trim()
+                    )
                 } else {
                     tr!("{target} 열기", target = target)
                 },
@@ -683,6 +688,46 @@ impl BrowserApp {
             keywords: "close tab 탭 닫기",
             page_only: false,
             priority: 14,
+        });
+        specs.push(CmdSpec {
+            action: "duplicate-tab".into(),
+            category: cat_core,
+            title: tr!("탭 복제"),
+            subtitle: tr!("현재 탭과 같은 페이지 열기").to_string(),
+            shortcut: "",
+            badge: String::new(),
+            icon_kind: PaletteIcon::Tab,
+            keywords: "duplicate clone tab 탭 복제",
+            page_only: false,
+            priority: 15,
+        });
+        specs.push(CmdSpec {
+            action: "toggle-pin-tab".into(),
+            category: cat_core,
+            title: if active.pinned {
+                tr!("탭 고정 해제")
+            } else {
+                tr!("탭 고정")
+            },
+            subtitle: tr!("탭을 왼쪽에 작게 고정").to_string(),
+            shortcut: "",
+            badge: String::new(),
+            icon_kind: PaletteIcon::Tab,
+            keywords: "pin unpin tab 탭 고정 해제",
+            page_only: false,
+            priority: 16,
+        });
+        specs.push(CmdSpec {
+            action: "print-page".into(),
+            category: cat_core,
+            title: tr!("인쇄"),
+            subtitle: tr!("현재 페이지 인쇄").to_string(),
+            shortcut: if is_mac { "⌘P" } else { "Ctrl+P" },
+            badge: String::new(),
+            icon_kind: PaletteIcon::Command,
+            keywords: "print pdf 인쇄 프린트",
+            page_only: true,
+            priority: 17,
         });
 
         // Secondary display & tool commands.

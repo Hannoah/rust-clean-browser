@@ -1,7 +1,14 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.57)
+## 이번 버전 (v0.5.58)
+
+- **주소창 원클릭 번역 버튼**: `★` 북마크·리더 모드 버튼 옆에 `번역` 아이콘(`Alt+T` / `Option+T`)을 추가했습니다. 번역 중에는 강조 표시되며 클릭 한 번으로 원문 복원이 가능합니다.
+- **탭 우클릭 메뉴 및 탭 고정**: 탭을 우클릭해 `새로고침`, `탭 복제`, `탭 고정`/`고정 해제`, `다른 탭 닫기`, `오른쪽 탭 닫기`, `닫은 탭 다시 열기`, `탭 닫기`를 실행할 수 있습니다. 고정된 탭은 왼쪽에 아이콘 크기로 정렬되고 세션에 저장되며 일괄 닫기에서 보호됩니다. 명령 팔레트(`Cmd+K`)에도 `탭 복제`·`탭 고정`·`인쇄`를 추가했습니다.
+- **인쇄(`Cmd+P` / `Ctrl+P`)**: JS 모드 페이지에서 네이티브 인쇄 대화상자를 엽니다.
+- **기본 검색 엔진 선택**: `설정` 팝업에서 `Google` · `Naver` · `DuckDuckGo` · `Bing` 중 기본 검색 엔진을 전환할 수 있습니다.
+
+## v0.5.57
 
 - **Windows CI `cargo clippy --all-targets -- -D warnings` 실패 수정**:
   - `src/app/mod.rs`의 `AppEvent::WebViewShortcut`에 `#[cfg_attr(not(target_os = "macos"), allow(dead_code))]`를 추가했습니다.

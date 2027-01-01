@@ -3,7 +3,7 @@
 
 use super::helpers::{
     RESIZE_EDGE, focus_main_window, is_primary_mouse_button_down, main_window_has_keyboard_focus, mouse_button,
-    normalize_url_input, pointer_event, primary_modifier, resize_cursor, wheel_delta,
+    normalize_url_input_with, pointer_event, primary_modifier, resize_cursor, wheel_delta,
 };
 use super::{BookmarkDrag, BrowserApp, TabDrag, UiRegion};
 use crate::chrome_ui::{BMBAR_HEIGHT, BookmarkMenuKind, TITLEBAR_HEIGHT, TOOLBAR_HEIGHT};
@@ -329,8 +329,12 @@ impl BrowserApp {
                 }
 
                 let region = self.region_at(position);
-                // Right-click on a bookmark bar chip or empty bar space: context menu.
+                // Right-click on a tab or bookmark bar chip/background: context menu.
                 if state == ElementState::Released && btn == MouseEventButton::Secondary && region == UiRegion::Chrome {
+                    if let Some(idx) = self.tab_index_at(position) {
+                        self.open_tab_menu(event_loop, position, idx);
+                        return;
+                    }
                     if let Some((spec, url)) = self.bm_bar_chip_at(position) {
                         let kind = if url.is_some() {
                             BookmarkMenuKind::Url
@@ -646,6 +650,7 @@ impl BrowserApp {
             KeyCode::KeyD => self.handle_chrome_action("toggle-bookmark", event_loop),
             KeyCode::KeyK => self.open_command_palette(event_loop),
             KeyCode::KeyP if shift => self.open_command_palette(event_loop),
+            KeyCode::KeyP => self.print_active_tab(),
             KeyCode::KeyF => self.open_find_bar(event_loop),
             KeyCode::KeyJ => self.toggle_downloads_popup(event_loop),
             KeyCode::KeyH => self.navigate_current("rust://history"),
@@ -727,7 +732,7 @@ impl BrowserApp {
                 if !self.suggest_open_new_tab()
                     && let Some(text) = self.read_url_bar_text()
                 {
-                    let target = normalize_url_input(&text);
+                    let target = normalize_url_input_with(&text, self.prefs.search_engine);
                     self.close_popup();
                     self.open_new_tab(&target);
                 }

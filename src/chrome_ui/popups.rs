@@ -81,6 +81,88 @@ pub fn page_menu_height() -> u32 {
     4 * 30 + 9 + 12
 }
 
+pub fn tab_menu_height(pinned: bool, has_closed: bool) -> u32 {
+    let mut rows = 5u32; // reload, duplicate, pin, close-others, close-right
+    if has_closed {
+        rows += 1;
+    }
+    if !pinned {
+        rows += 1;
+    }
+    // 2 dividers (or 1 when pinned and no closed? keep 2 dividers when close/reopen section exists).
+    let divs = if has_closed || !pinned { 2 } else { 1 };
+    rows * 30 + divs * 9 + 12
+}
+
+/// Tab right-click context menu. Rows post `tm:<action>`.
+pub fn render_tab_menu_html(pinned: bool, can_close_others: bool, can_close_right: bool, has_closed: bool) -> String {
+    let mut rows: Vec<MenuRow> = vec![
+        Some(("reload", "⟦새로고침⟧", Icon::Reload, true)),
+        Some(("duplicate", "⟦탭 복제⟧", Icon::Copy, true)),
+        Some((
+            "pin",
+            if pinned {
+                "⟦탭 고정 해제⟧"
+            } else {
+                "⟦탭 고정⟧"
+            },
+            Icon::Bookmark,
+            true,
+        )),
+        None,
+        Some(("close-others", "⟦다른 탭 닫기⟧", Icon::Close, can_close_others)),
+        Some(("close-right", "⟦오른쪽 탭 닫기⟧", Icon::ArrowRight, can_close_right)),
+    ];
+    if has_closed || !pinned {
+        rows.push(None);
+        if has_closed {
+            rows.push(Some(("reopen", "⟦닫은 탭 다시 열기⟧", Icon::History, true)));
+        }
+        if !pinned {
+            rows.push(Some(("close", "⟦탭 닫기⟧", Icon::Trash, true)));
+        }
+    }
+    let mut h = String::with_capacity(4096);
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
+    h.push_str(THEME_CSS);
+    h.push_str(
+        r#"
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
+.menu { width: 100%; height: 100%; padding: 5px; border: 1px solid var(--border-strong); border-radius: 0; background: var(--surface); box-shadow: inset 0 1px 0 var(--tab-specular); }
+.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; color: var(--text); transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
+.mi:hover { background: var(--hover); transform: translateX(1.5px); }
+.mi:active { background: var(--press); transform: translateX(1.5px) scale(0.98); }
+.mi .ico { color: var(--text-2); display: inline-flex; transition: color 70ms ease; }
+.mi:hover .ico { color: var(--text); }
+.mi.off { color: var(--text-3); }
+.mi.off .ico { color: var(--text-3); }
+.mi.off:hover { background: transparent; transform: none; }
+.sep { height: 1px; margin: 4px 6px; background: var(--divider); }
+</style></head><body><div class="menu">"#,
+    );
+    for row in rows {
+        match row {
+            None => h.push_str(r#"<div class="sep"></div>"#),
+            Some((action, label, icon, true)) => {
+                let _ = write!(
+                    h,
+                    r#"<div class="mi" data-action="tm:{action}"><span class="ico">{}</span><span>{label}</span></div>"#,
+                    svg(icon, 14)
+                );
+            }
+            Some((_, label, icon, false)) => {
+                let _ = write!(
+                    h,
+                    r#"<div class="mi off"><span class="ico">{}</span><span>{label}</span></div>"#,
+                    svg(icon, 14)
+                );
+            }
+        }
+    }
+    h.push_str("</div></body></html>");
+    crate::i18n::localize(&h)
+}
+
 /// Kind of bookmark right-click context menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BookmarkMenuKind {
@@ -419,10 +501,21 @@ pub fn render_suggest_popup_html(rows: &[Suggestion], selected: usize, query: &s
     for (i, row) in rows.iter().enumerate() {
         let sel = if i == selected { " sel" } else { "" };
         let (icon, title_html, detail_html, badge_cls, badge_lbl) = match row.kind {
-            SuggestKind::Typed if row.url.starts_with("https://www.google.com/search?") => (
+            SuggestKind::Typed if crate::prefs::SearchEngine::is_search_url(&row.url) => (
                 format!(r#"<span class="sico">{}</span>"#, svg(Icon::Search, 14)),
                 html_escape(&truncate_chars(&row.title, 56)),
-                tr!("Google에서 검색").to_string(),
+                tr!(
+                    "{engine}에서 검색",
+                    engine = if row.url.contains("search.naver.com") {
+                        "Naver"
+                    } else if row.url.contains("duckduckgo.com") {
+                        "DuckDuckGo"
+                    } else if row.url.contains("bing.com/search") {
+                        "Bing"
+                    } else {
+                        "Google"
+                    }
+                ),
                 "badge",
                 tr!("검색"),
             ),
@@ -1004,6 +1097,7 @@ pub const SETTINGS_POPUP_WIDTH: u32 = 344;
 
 pub struct SettingsPopupState<'a> {
     pub theme: crate::prefs::ThemePreference,
+    pub search_engine: crate::prefs::SearchEngine,
     pub lang: crate::i18n::Lang,
     pub show_bookmarks_bar: bool,
     pub filter_enabled: bool,
@@ -1023,8 +1117,8 @@ pub struct SettingsPopupState<'a> {
 }
 
 pub fn settings_popup_height(sync_configured: bool, has_update: bool) -> u32 {
-    // header(40) + body_pad(16) + gaps(36) + quick(34) + appear(82) + page(118) + privacy(118) + data(87) + footer(34) + border(2)
-    let base = 576;
+    // header(40) + body_pad(16) + gaps(36) + quick(34) + appear(82) + search(48) + page(118) + privacy(118) + data(87) + footer(34) + border(2)
+    let base = 622;
     base + if sync_configured { 60 } else { 0 } + if has_update { 36 } else { 0 }
 }
 
@@ -1202,6 +1296,20 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
             l.native_name(),
         );
     }
+    let mut engines_html = String::new();
+    for e in crate::prefs::SearchEngine::ALL {
+        let cls = if s.search_engine == e {
+            "lang-chip on"
+        } else {
+            "lang-chip"
+        };
+        let _ = write!(
+            engines_html,
+            r#"<div class="{cls}" data-action="set:search-engine:{}">{}</div>"#,
+            e.id(),
+            e.label(),
+        );
+    }
 
     let tr_label = if s.translated {
         tr!("원문 보기")
@@ -1306,6 +1414,10 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
     <span class="set-lbl">⟦테마⟧</span>
     <div class="seg-bar">{t_sys}{t_light}{t_dark}</div>
     <div class="lang-row">{langs_html}</div>
+  </div>
+  <div class="set-sec">
+    <span class="set-lbl">⟦검색 엔진⟧</span>
+    <div class="lang-row">{engines_html}</div>
   </div>
   <div class="set-sec">
     <span class="set-lbl">⟦현재 페이지⟧</span>

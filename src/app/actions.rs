@@ -167,6 +167,16 @@ impl BrowserApp {
     }
 
     /// Translate the page (Korean <-> English, direction auto-detected) or restore the original.
+    pub(super) fn print_active_tab(&mut self) {
+        if let Some(wv) = &self.active_webview {
+            if let Err(err) = wv.print() {
+                self.set_status_note(&format!("{} ({err})", tr!("인쇄할 수 없습니다")));
+            }
+        } else {
+            self.set_status_note(tr!("인쇄는 JS 모드 페이지에서 사용할 수 있습니다"));
+        }
+    }
+
     pub(super) fn toggle_translate(&mut self) {
         self.ensure_active_valid();
         let idx = self.active_tab;
@@ -456,6 +466,10 @@ impl BrowserApp {
                     self.rebuild_chrome();
                 }
                 "translate" => self.toggle_translate(),
+                "print-page" => self.print_active_tab(),
+                "duplicate-tab" => self.duplicate_tab(self.active_tab),
+                "toggle-pin-tab" => self.toggle_pin_tab(self.active_tab),
+                "tab-reopen" => self.reopen_closed_tab(),
                 "apply-update" => self.apply_update(),
                 "toggle-popups" => {
                     let url = self.tabs[self.active_tab].url.clone();
@@ -528,6 +542,16 @@ impl BrowserApp {
                     let msg = tr!("메모리 측정됨 · {mb} MB (Linux 자동 회수)", mb = format!("{mb:.0}"));
                     self.set_status_note(&msg);
                     self.rebuild_chrome();
+                }
+                other if other.starts_with("search-engine:") => {
+                    if let Some(id) = other.strip_prefix("search-engine:")
+                        && let Some(engine) = crate::prefs::SearchEngine::from_id(id)
+                    {
+                        self.prefs.search_engine = engine;
+                        self.prefs.save();
+                        self.set_status_note(&tr!("검색 엔진: {engine}", engine = engine.label()));
+                        self.rebuild_chrome();
+                    }
                 }
                 "dismiss-toast" => {
                     self.status_note = None;

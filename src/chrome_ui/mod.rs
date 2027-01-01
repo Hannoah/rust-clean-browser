@@ -16,7 +16,7 @@ pub use popups::{
     render_bookmark_menu_html, render_bookmark_popup_html, render_command_palette_filters_html,
     render_command_palette_list_html, render_command_palette_shell_html, render_downloads_popup_html,
     render_find_bar_html, render_page_menu_html, render_settings_popup_html, render_suggest_popup_html,
-    settings_popup_height, suggest_popup_height,
+    render_tab_menu_html, settings_popup_height, suggest_popup_height, tab_menu_height,
 };
 pub use sidebar::{SidebarMotion, SidebarPicker, SidebarRenderState, chat_input_height, render_sidebar_html};
 pub use skeleton::{page_skeleton_key, render_page_skeleton_html};
@@ -229,6 +229,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
   color: var(--text); font-weight: 600;
   box-shadow: inset 0 1px 0 var(--tab-specular);
 }
+.tab.pinned { width: 38px; min-width: 38px; padding: 0; justify-content: center; gap: 0; }
+.tab.pinned .tab-title, .tab.pinned .tab-close, .tab.pinned .tab-badge, .tab.pinned .tab-dot { display: none; }
 .tab.sleeping { color: var(--text-3); }
 .tab.sleeping .fav { opacity: 0.52; }
 .tab.sleeping:hover { color: var(--text-2); }
@@ -629,9 +631,15 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         } else {
             ""
         };
+        let pin_cls = if tab.pinned { " pinned" } else { "" };
+        let tab_tip = if tab.pinned {
+            format!(r#" title="{}""#, html_escape(&truncate_chars(&tab.title, 48)))
+        } else {
+            String::new()
+        };
         let _ = write!(
             h,
-            r#"<div class="{cls}{drag_cls}{enter_cls}"{enter_style} data-action="tab:{idx}"{bm_attr}>{fav}<span class="tab-title">{title}</span>{mode_badge}<span class="tab-close" data-action="close-tab:{idx}" title="{t_close}">{close_svg}</span></div>"#,
+            r#"<div class="{cls}{pin_cls}{drag_cls}{enter_cls}"{enter_style} data-action="tab:{idx}"{bm_attr}{tab_tip}>{fav}<span class="tab-title">{title}</span>{mode_badge}<span class="tab-close" data-action="close-tab:{idx}" title="{t_close}">{close_svg}</span></div>"#,
             title = html_escape(&truncate_chars(&tab.title, 26)),
             t_close = tr!("탭 닫기"),
         );
@@ -749,6 +757,19 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         );
     }
     if !active.url.starts_with("rust://") {
+        let tr_on = active.translated.is_some()
+            || (active.js_mode && active.web_translated.load(std::sync::atomic::Ordering::Relaxed));
+        let tr_cls = if tr_on { "omni-btn on" } else { "omni-btn" };
+        let tr_tip = if tr_on {
+            tr!("원문 보기 (Alt+T)")
+        } else {
+            tr!("이 페이지 번역 (Alt+T)")
+        };
+        let _ = write!(
+            h,
+            r#"<div class="{tr_cls}" data-action="translate" title="{tr_tip}">{}</div>"#,
+            svg(Icon::Translate, 14)
+        );
         let r_cls = if active.reader_mode { "omni-btn on" } else { "omni-btn" };
         let _ = write!(
             h,
@@ -1409,6 +1430,7 @@ mod tests {
         assert!(chrome_html.contains("open-settings"));
         let settings_html = render_settings_popup_html(&SettingsPopupState {
             theme: ThemePreference::Dark,
+            search_engine: crate::prefs::SearchEngine::Google,
             lang: crate::i18n::Lang::Ko,
             show_bookmarks_bar: true,
             filter_enabled: true,
@@ -1427,6 +1449,7 @@ mod tests {
         });
         assert!(settings_html.contains("sw on anim"));
         assert!(settings_html.contains("set:theme:dark"));
+        assert!(settings_html.contains("set:search-engine:naver"));
         assert!(settings_html.contains("set:toggle-bm-bar"));
         assert!(settings_html.contains("set:toggle-js"));
         assert!(settings_html.contains("set:nav:rust://history"));
@@ -2086,5 +2109,20 @@ mod motion_tests {
         let a = monogram_badge("Copilot", "https://m365.cloud.microsoft/chat");
         let b = monogram_badge("코파일럿", "https://m365.cloud.microsoft/chat?fromCode=cmcv2&auth=2");
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn tab_menu_and_search_engine_urls_work() {
+        use crate::prefs::SearchEngine;
+        let menu = render_tab_menu_html(false, true, false, true);
+        assert!(menu.contains("tm:duplicate") && menu.contains("tm:pin") && menu.contains("tm:reopen"));
+        let pinned = render_tab_menu_html(true, false, false, false);
+        assert!(!pinned.contains("tm:close\""));
+        for e in SearchEngine::ALL {
+            let u = e.search_url("rust+browser");
+            assert!(SearchEngine::is_search_url(&u), "{u}");
+            assert_eq!(SearchEngine::from_id(e.id()), Some(e));
+        }
+        assert!(!SearchEngine::is_search_url("https://example.com"));
     }
 }

@@ -3,7 +3,7 @@
 //! with what was typed it is preselected, like inline autocomplete in other browsers.
 
 use super::BrowserApp;
-use super::helpers::normalize_url_input;
+use super::helpers::normalize_url_input_with;
 use super::popup::PopupKind;
 use crate::history::{SuggestKind, Suggestion, inline_match};
 use winit::event_loop::ActiveEventLoop;
@@ -60,7 +60,7 @@ impl BrowserApp {
         }
         matches.truncate(MAX_MATCHES.saturating_sub(1));
         let typed = Suggestion {
-            url: normalize_url_input(&query),
+            url: normalize_url_input_with(&query, self.prefs.search_engine),
             title: query.clone(),
             kind: SuggestKind::Typed,
         };

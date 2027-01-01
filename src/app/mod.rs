@@ -680,6 +680,7 @@ impl BrowserApp {
                 } else {
                     1.0
                 };
+                tab.pinned = t.pinned;
                 built_tabs.push(tab);
             }
             let mut active = saved.active_tab.min(built_tabs.len() - 1);
@@ -1569,6 +1570,7 @@ impl BrowserApp {
                 t.title.hash(&mut hasher);
                 t.js_mode.hash(&mut hasher);
                 t.reader_mode.hash(&mut hasher);
+                t.pinned.hash(&mut hasher);
                 ((t.zoom * 10.0).round() as i32).hash(&mut hasher);
                 crate::session::SavedTab {
                     url: t.url.clone(),
@@ -1576,6 +1578,7 @@ impl BrowserApp {
                     js_mode: t.js_mode,
                     reader_mode: t.reader_mode,
                     zoom: t.zoom,
+                    pinned: t.pinned,
                 }
             })
             .collect();

@@ -90,6 +90,14 @@ pub(super) enum PopupKind {
         can_back: bool,
         can_forward: bool,
     },
+    /// Right-click menu on a tab (reload/duplicate/pin/close others/close right).
+    TabMenu {
+        tab_id: u64,
+        pinned: bool,
+        can_close_others: bool,
+        can_close_right: bool,
+        has_closed: bool,
+    },
     /// Right-click menu on a bookmark chip, folder row, or empty bookmark bar.
     BookmarkMenu {
         spec: String,
@@ -299,6 +307,7 @@ impl BrowserApp {
                 let update_version = self.update_info.as_ref().map(|u| u.version.as_str());
                 let html = render_settings_popup_html(&SettingsPopupState {
                     theme: self.prefs.theme,
+                    search_engine: self.prefs.search_engine,
                     lang: crate::i18n::current(),
                     show_bookmarks_bar: self.prefs.show_bookmarks_bar,
                     filter_enabled: self.net_provider.is_filter_enabled(),
@@ -324,6 +333,16 @@ impl BrowserApp {
             } => Some((
                 crate::chrome_ui::render_page_menu_html(*translated, *can_back, *can_forward),
                 crate::chrome_ui::page_menu_height(),
+            )),
+            PopupKind::TabMenu {
+                pinned,
+                can_close_others,
+                can_close_right,
+                has_closed,
+                ..
+            } => Some((
+                crate::chrome_ui::render_tab_menu_html(*pinned, *can_close_others, *can_close_right, *has_closed),
+                crate::chrome_ui::tab_menu_height(*pinned, *has_closed),
             )),
             PopupKind::BookmarkMenu { menu_kind, .. } => Some((
                 crate::chrome_ui::render_bookmark_menu_html(*menu_kind),
@@ -445,7 +464,10 @@ impl BrowserApp {
             return;
         };
         let (x, y) = match &popup.kind {
-            PopupKind::Bookmarks { .. } | PopupKind::PageMenu { .. } | PopupKind::BookmarkMenu { .. } => {
+            PopupKind::Bookmarks { .. }
+            | PopupKind::PageMenu { .. }
+            | PopupKind::TabMenu { .. }
+            | PopupKind::BookmarkMenu { .. } => {
                 self.close_popup();
                 return;
             }
@@ -679,6 +701,39 @@ impl BrowserApp {
             x,
             y,
             SETTINGS_POPUP_WIDTH,
+            true,
+        );
+    }
+
+    /// Opens the tab right-click menu at main-window physical `pos`.
+    pub(super) fn open_tab_menu(&mut self, event_loop: &dyn ActiveEventLoop, pos: PhysicalPosition<f64>, idx: usize) {
+        let Some(tab) = self.tabs.get(idx) else {
+            return;
+        };
+        let tab_id = tab.id;
+        let pinned = tab.pinned;
+        let can_close_others = self.tabs.iter().any(|t| t.id != tab_id && !t.pinned);
+        let can_close_right = self.tabs[idx + 1..].iter().any(|t| !t.pinned);
+        let has_closed = !self.closed_tabs.is_empty();
+        let kind = PopupKind::TabMenu {
+            tab_id,
+            pinned,
+            can_close_others,
+            can_close_right,
+            has_closed,
+        };
+        let scale = self.hidpi_scale.max(1.0) as f64;
+        let win_w = self.win_size.width as f64 / scale;
+        let w = crate::chrome_ui::PAGE_MENU_WIDTH as f64;
+        let x = (pos.x / scale + 2.0).min(win_w - w - 4.0).max(0.0);
+        let y = (pos.y / scale + 2.0).max(crate::chrome_ui::TITLEBAR_HEIGHT as f64 - 2.0);
+        self.show_popup(
+            event_loop,
+            "tab-menu".to_string(),
+            kind,
+            x,
+            y,
+            crate::chrome_ui::PAGE_MENU_WIDTH,
             true,
         );
     }
@@ -1136,6 +1191,36 @@ impl BrowserApp {
                 }
                 self.refresh_popup();
                 self.reload_bookmark_views();
+            }
+            return;
+        }
+        if let Some(cmd) = action.strip_prefix("tm:") {
+            let tab_id = match self.popup.as_ref().map(|p| &p.kind) {
+                Some(PopupKind::TabMenu { tab_id, .. }) => Some(*tab_id),
+                _ => None,
+            };
+            self.close_popup();
+            let Some(tab_id) = tab_id else {
+                return;
+            };
+            let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
+                if cmd == "reopen" {
+                    self.reopen_closed_tab();
+                }
+                return;
+            };
+            match cmd {
+                "reload" => {
+                    self.switch_tab(idx);
+                    self.reload_active_tab();
+                }
+                "duplicate" => self.duplicate_tab(idx),
+                "pin" => self.toggle_pin_tab(idx),
+                "close-others" => self.close_other_tabs(idx, event_loop),
+                "close-right" => self.close_tabs_to_right(idx, event_loop),
+                "reopen" => self.reopen_closed_tab(),
+                "close" => self.close_tab(idx, Some(event_loop)),
+                _ => {}
             }
             return;
         }

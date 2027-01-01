@@ -23,6 +23,8 @@ pub struct SavedTab {
     pub reader_mode: bool,
     #[serde(default = "default_zoom")]
     pub zoom: f32,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -170,6 +172,7 @@ mod tests {
                 js_mode: false,
                 reader_mode: false,
                 zoom: 1.0,
+                pinned: false,
             }],
             position: None,
             size: None,
@@ -225,6 +228,7 @@ mod tests {
             js_mode: false,
             reader_mode: false,
             zoom: 1.0,
+            pinned: false,
         });
         update_window_in_memory(&mut s, multi, false, 101);
         let restored = select_restore_windows(&s);

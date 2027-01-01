@@ -1,6 +1,6 @@
 //! Page loading, tab lifecycle, history and the JS-mode WebView.
 
-use super::helpers::{RESIZE_EDGE, normalize_url_input, persist_session_cookies, requires_js_engine};
+use super::helpers::{RESIZE_EDGE, normalize_url_input_with, persist_session_cookies, requires_js_engine};
 use super::{AppEvent, BrowserApp, ClosedTab};
 use crate::chrome_ui::{
     parse_query_param, render_bookmarks_page, render_error_page, render_history_page, render_home_page,
@@ -839,7 +839,7 @@ impl BrowserApp {
 
     pub(super) fn navigate_with_request(&mut self, raw_input: &str, request: Option<Request>) {
         self.close_popup();
-        let target = normalize_url_input(raw_input);
+        let target = normalize_url_input_with(raw_input, self.prefs.search_engine);
         if crate::chrome_ui::is_suspicious_host(&target) {
             self.set_status_note(tr!("주의: 도메인 문자 체계가 수상합니다. 피싱 확인 후 진행하세요"));
         }
@@ -1044,6 +1044,73 @@ impl BrowserApp {
     pub(super) fn reopen_closed_tab(&mut self) {
         if let Some(closed) = self.closed_tabs.pop() {
             self.open_new_tab_with_js(&closed.url, closed.js_mode);
+        }
+    }
+
+    pub(super) fn duplicate_tab(&mut self, idx: usize) {
+        let Some(src) = self.tabs.get(idx) else {
+            return;
+        };
+        let url = src.url.clone();
+        let js_mode = src.js_mode;
+        let zoom = src.zoom;
+        let reader_mode = src.reader_mode;
+        self.open_new_tab_with_js(&url, js_mode);
+        let new_idx = self.active_tab;
+        if let Some(tab) = self.tabs.get_mut(new_idx) {
+            tab.zoom = zoom;
+            tab.reader_mode = reader_mode;
+        }
+        // Move duplicated tab right after the source tab (or after pinned tabs if source is pinned).
+        let target_idx = if self.tabs.get(idx).is_some_and(|t| t.pinned) {
+            self.tabs.iter().filter(|t| t.pinned).count().min(self.tabs.len() - 1)
+        } else {
+            (idx + 1).min(self.tabs.len() - 1)
+        };
+        if new_idx != target_idx {
+            let tab = self.tabs.remove(new_idx);
+            self.tabs.insert(target_idx, tab);
+            self.active_tab = target_idx;
+            self.rebuild_chrome();
+        }
+    }
+
+    pub(super) fn toggle_pin_tab(&mut self, idx: usize) {
+        if idx >= self.tabs.len() {
+            return;
+        }
+        let active_id = self.tabs[self.active_tab].id;
+        let target_pinned = !self.tabs[idx].pinned;
+        let mut tab = self.tabs.remove(idx);
+        tab.pinned = target_pinned;
+        let pinned_count = self.tabs.iter().filter(|t| t.pinned).count();
+        self.tabs.insert(pinned_count, tab);
+        if let Some(pos) = self.tabs.iter().position(|t| t.id == active_id) {
+            self.active_tab = pos;
+        }
+        self.rebuild_chrome();
+    }
+
+    pub(super) fn close_other_tabs(&mut self, keep_idx: usize, event_loop: &dyn ActiveEventLoop) {
+        if keep_idx >= self.tabs.len() {
+            return;
+        }
+        let keep_id = self.tabs[keep_idx].id;
+        for i in (0..self.tabs.len()).rev() {
+            if self.tabs[i].id != keep_id && !self.tabs[i].pinned {
+                self.close_tab(i, Some(event_loop));
+            }
+        }
+    }
+
+    pub(super) fn close_tabs_to_right(&mut self, idx: usize, event_loop: &dyn ActiveEventLoop) {
+        if idx + 1 >= self.tabs.len() {
+            return;
+        }
+        for i in (idx + 1..self.tabs.len()).rev() {
+            if !self.tabs[i].pinned {
+                self.close_tab(i, Some(event_loop));
+            }
         }
     }
 
@@ -1464,7 +1531,7 @@ fn macos_shortcut_key(key_code: u16, shift: bool) -> Option<winit::keyboard::Key
         45 => Some(KeyCode::KeyN),
         37 => Some(KeyCode::KeyL),
         40 => Some(KeyCode::KeyK),
-        35 if shift => Some(KeyCode::KeyP),
+        35 => Some(KeyCode::KeyP),
         3 => Some(KeyCode::KeyF),
         38 => Some(KeyCode::KeyJ),
         4 => Some(KeyCode::KeyH),
@@ -1555,7 +1622,7 @@ mod tests {
         assert_eq!(macos_shortcut_key(15, true), Some(KeyCode::KeyR));
         assert_eq!(macos_shortcut_key(40, false), Some(KeyCode::KeyK));
         assert_eq!(macos_shortcut_key(17, true), Some(KeyCode::KeyT));
-        assert_eq!(macos_shortcut_key(35, false), None); // Cmd+P only with Shift
+        assert_eq!(macos_shortcut_key(35, false), Some(KeyCode::KeyP)); // Cmd+P print
         assert_eq!(macos_shortcut_key(35, true), Some(KeyCode::KeyP));
         // Native editing keys must pass through to WebView.
         assert_eq!(macos_shortcut_key(8, false), None); // Cmd+C

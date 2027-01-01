@@ -49,6 +49,8 @@ pub struct Tab {
     /// The JS-mode page's text is translated (`translate::WEB_TOGGLE_JS`). Shared with the
     /// WebView's right-click menu, which labels its item "translate" / "show original".
     pub web_translated: Arc<std::sync::atomic::AtomicBool>,
+    /// Pinned tab: stays leftmost, compact icon-only width, protected from close-others/right.
+    pub pinned: bool,
 }
 
 impl Tab {
@@ -77,6 +79,7 @@ impl Tab {
             is_error_page: false,
             media_active: false,
             web_translated: Arc::default(),
+            pinned: false,
         }
     }
 
