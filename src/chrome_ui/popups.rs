@@ -989,10 +989,11 @@ pub fn render_downloads_popup_html(items: &[DownloadItem]) -> String {
         r#"</div>
 <div class="dl-ftr">
   <div class="dl-flink" data-action="dl-folder">{folder}<span>⟦다운로드 폴더 열기⟧</span></div>
-  <span><kbd>Ctrl+J</kbd></span>
+  <span><kbd>{dl_kbd}</kbd></span>
 </div>
 </div></body></html>"#,
         folder = svg(Icon::Folder, 13),
+        dl_kbd = if cfg!(target_os = "macos") { "⌘J" } else { "Ctrl+J" },
     );
     crate::i18n::localize(&h)
 }

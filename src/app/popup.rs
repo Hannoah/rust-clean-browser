@@ -415,6 +415,7 @@ impl BrowserApp {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn show_popup(
         &mut self,
         event_loop: &dyn ActiveEventLoop,

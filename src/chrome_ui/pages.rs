@@ -283,7 +283,7 @@ pub fn render_home_page(
 
     // Memory bar relative to a 450 MB conventional browser baseline.
     let mem_pct = ((working_set_mb / 450.0) * 100.0).clamp(4.0, 100.0);
-    let cmd_k = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" };
+    let mod_k = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
     let health_tag = if degraded_count > 0 {
         format!(r#"<span class="status-tag warn num">⟦불완전 로드⟧ {degraded_count}</span>"#)
     } else {
@@ -306,7 +306,7 @@ pub fn render_home_page(
   <input id="home-search" type="text" placeholder="⟦Google 검색 또는 웹 주소 입력⟧" />
   <div class="search-kbds"><kbd>Enter</kbd></div>
 </div>
-<div class="hint">⟦주소창⟧ <kbd>Ctrl+L</kbd> ⟦· 명령 팔레트⟧ <kbd>{cmd_k}</kbd> ⟦· 페이지 내 찾기⟧ <kbd>Ctrl+F</kbd></div>
+<div class="hint">⟦주소창⟧ <kbd>{mod_k}L</kbd> ⟦· 명령 팔레트⟧ <kbd>{mod_k}K</kbd> ⟦· 페이지 내 찾기⟧ <kbd>{mod_k}F</kbd></div>
 
 <div class="section-hdr">
   <span class="section-t">⟦빠른 실행⟧</span>
@@ -348,7 +348,7 @@ pub fn render_home_page(
   <span class="key-item"><kbd>{mod_k}Shift+I</kbd> AI</span>
 </div>
 </div></body></html>"#,
-        mod_k = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" },
+        mod_k = mod_k,
         alt_k = if cfg!(target_os = "macos") { "⌥" } else { "Alt+" },
         emblem = brand_emblem_svg(dark_mode),
         search_ico = svg(Icon::Search, 18),
@@ -685,27 +685,30 @@ body { background: var(--surface-2); }
   flex: 1; height: 36px; padding: 0 14px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--omni);
   color: var(--text); font-size: 13px; outline: none;
+  transition: background 80ms ease, border-color 80ms ease, box-shadow 100ms ease;
 }
 #hist-search:focus { background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
 .btn {
   display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px;
   border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
   color: var(--text-2); font-size: 12.5px; font-weight: 500; text-decoration: none; white-space: nowrap;
+  transition: background 70ms ease, color 70ms ease, border-color 70ms ease, transform 70ms var(--ease-out);
 }
-.btn:hover { background: var(--hover); color: var(--text); border-color: var(--border-strong); }
+.btn:hover { background: var(--hover); color: var(--text); border-color: var(--border-strong); transform: translateY(-1px); }
 .btn.danger:hover { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
 .wrap { max-width: 920px; margin: 0 auto; padding: 24px 24px 64px; }
 .group-t { font-size: 12.5px; font-weight: 700; color: var(--text-2); margin: 18px 0 8px 4px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 13px; overflow: hidden; box-shadow: var(--shadow-xs); margin-bottom: 12px; }
-.row-wrap { display: flex; align-items: center; border-bottom: 1px solid var(--divider); }
+.row-wrap { display: flex; align-items: center; border-bottom: 1px solid var(--divider); transition: background 70ms ease; }
 .row-wrap:last-child { border-bottom: none; }
 .row-wrap:hover { background: var(--hover); }
-.row { display: flex; align-items: center; gap: 11px; flex: 1; min-width: 0; padding: 10px 16px; text-decoration: none; color: var(--text); font-size: 13px; }
+.row { display: flex; align-items: center; gap: 11px; flex: 1; min-width: 0; padding: 10px 16px; text-decoration: none; color: var(--text); font-size: 13px; transition: transform 70ms var(--ease-out); }
+.row-wrap:hover .row { transform: translateX(2px); }
 .htitle { font-weight: 500; white-space: nowrap; overflow: hidden; max-width: 360px; }
 .hurl { flex: 1; min-width: 0; font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; }
 .hcnt { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: var(--surface-3); color: var(--text-2); flex-shrink: 0; }
 .htime { font-size: 11.5px; color: var(--text-3); flex-shrink: 0; }
-.rdel { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin-right: 10px; border-radius: 7px; color: var(--text-3); text-decoration: none; flex-shrink: 0; }
+.rdel { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin-right: 10px; border-radius: 7px; color: var(--text-3); text-decoration: none; flex-shrink: 0; transition: background 70ms ease, color 70ms ease; }
 .rdel:hover { background: var(--danger-bg); color: var(--danger); }
 .empty { padding: 48px; text-align: center; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; color: var(--text-3); font-size: 13px; }
 "#;

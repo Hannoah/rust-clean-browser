@@ -1,7 +1,15 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.55)
+## 이번 버전 (v0.5.56)
+
+- **CI `cargo clippy --all-targets -- -D warnings` 실패 수정**:
+  - `src/app/popup.rs`의 `show_popup`에 기존 `build_popup_window` 관례와 동일하게 `#[allow(clippy::too_many_arguments)]`를 추가했습니다.
+  - `src/app/navigation.rs`의 `macos_shortcut_key`를 `#[cfg(test)] mod tests` 위로 이동해 `clippy::items_after_test_module`을 해소했습니다.
+- **방문 기록 페이지(`rust://history`) 전환 보강**: 검색창·버튼·행·삭제 아이콘에 `HOME_CSS`·`BOOKMARKS_CSS`와 일관된 짧은 `transition` 및 호버 이동을 추가했습니다.
+- **macOS 단축키 표기 일관화**: 새 탭 홈 힌트(`⌘L`·`⌘K`·`⌘F`) 및 다운로드 팝업 하단(`⌘J`)을 OS별 `⌘`/`Ctrl+` 표기에 맞췄습니다.
+
+## v0.5.55
 
 - 북마크·설정·우클릭 메뉴·다운로드·자동완성·명령 팔레트 팝업 디자인과 동적 UI를 개선했습니다.
   - 모든 팝업 외곽에 상단 내부 하이라이트를 추가하고, 열림 애니메이션(`rb-drop`)을 더 부드럽게 다듬었습니다.

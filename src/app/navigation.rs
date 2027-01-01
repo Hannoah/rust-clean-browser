@@ -1454,6 +1454,43 @@ impl BrowserApp {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn macos_shortcut_key(key_code: u16, shift: bool) -> Option<winit::keyboard::KeyCode> {
+    use winit::keyboard::KeyCode;
+    match key_code {
+        15 => Some(KeyCode::KeyR),
+        17 => Some(KeyCode::KeyT),
+        13 => Some(KeyCode::KeyW),
+        45 => Some(KeyCode::KeyN),
+        37 => Some(KeyCode::KeyL),
+        40 => Some(KeyCode::KeyK),
+        35 if shift => Some(KeyCode::KeyP),
+        3 => Some(KeyCode::KeyF),
+        38 => Some(KeyCode::KeyJ),
+        4 => Some(KeyCode::KeyH),
+        2 => Some(KeyCode::KeyD),
+        11 if shift => Some(KeyCode::KeyB),
+        34 if shift => Some(KeyCode::KeyI),
+        31 if shift => Some(KeyCode::KeyO),
+        12 => Some(KeyCode::KeyQ),
+        33 => Some(KeyCode::BracketLeft),
+        30 => Some(KeyCode::BracketRight),
+        24 => Some(KeyCode::Equal),
+        27 => Some(KeyCode::Minus),
+        29 => Some(KeyCode::Digit0),
+        18 => Some(KeyCode::Digit1),
+        19 => Some(KeyCode::Digit2),
+        20 => Some(KeyCode::Digit3),
+        21 => Some(KeyCode::Digit4),
+        23 => Some(KeyCode::Digit5),
+        22 => Some(KeyCode::Digit6),
+        26 => Some(KeyCode::Digit7),
+        28 => Some(KeyCode::Digit8),
+        25 => Some(KeyCode::Digit9),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1525,42 +1562,5 @@ mod tests {
         assert_eq!(macos_shortcut_key(9, false), None); // Cmd+V
         assert_eq!(macos_shortcut_key(0, false), None); // Cmd+A
         assert_eq!(macos_shortcut_key(6, false), None); // Cmd+Z
-    }
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn macos_shortcut_key(key_code: u16, shift: bool) -> Option<winit::keyboard::KeyCode> {
-    use winit::keyboard::KeyCode;
-    match key_code {
-        15 => Some(KeyCode::KeyR),
-        17 => Some(KeyCode::KeyT),
-        13 => Some(KeyCode::KeyW),
-        45 => Some(KeyCode::KeyN),
-        37 => Some(KeyCode::KeyL),
-        40 => Some(KeyCode::KeyK),
-        35 if shift => Some(KeyCode::KeyP),
-        3 => Some(KeyCode::KeyF),
-        38 => Some(KeyCode::KeyJ),
-        4 => Some(KeyCode::KeyH),
-        2 => Some(KeyCode::KeyD),
-        11 if shift => Some(KeyCode::KeyB),
-        34 if shift => Some(KeyCode::KeyI),
-        31 if shift => Some(KeyCode::KeyO),
-        12 => Some(KeyCode::KeyQ),
-        33 => Some(KeyCode::BracketLeft),
-        30 => Some(KeyCode::BracketRight),
-        24 => Some(KeyCode::Equal),
-        27 => Some(KeyCode::Minus),
-        29 => Some(KeyCode::Digit0),
-        18 => Some(KeyCode::Digit1),
-        19 => Some(KeyCode::Digit2),
-        20 => Some(KeyCode::Digit3),
-        21 => Some(KeyCode::Digit4),
-        23 => Some(KeyCode::Digit5),
-        22 => Some(KeyCode::Digit6),
-        26 => Some(KeyCode::Digit7),
-        28 => Some(KeyCode::Digit8),
-        25 => Some(KeyCode::Digit9),
-        _ => None,
     }
 }
