@@ -1,7 +1,11 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.62)
+## 이번 버전 (v0.5.63)
+
+- **Codex 등 CLI 오류 메시지 잘림 수정**: `stderr` 앞 400자 대신 마지막 `ERROR:`/`error:` 줄(없으면 끝 400자)을 표시해, Codex 시작 경고(`skill`·`approval`)에 실제 실패 원인이 가려지지 않도록 개선했습니다.
+
+## v0.5.62
 
 - **전용 Agent 마우스 커서 표시**: 내장 AI 에이전트와 외부 MCP 에이전트가 페이지 요소를 클릭·입력·호버·검색할 때, 사용자 마우스와 분리된 전용 `AI` 커서(`#__rb-agent-cursor`, 부드러운 이동 애니메이션 + 클릭 파문 링 + 3.5초 후 자동 페이드아웃)가 표시됩니다. `createElementNS` 기반이라 엄격한 Trusted Types CSP 환경에서도 안전하게 동작합니다.
 

@@ -832,6 +832,13 @@ mod tests {
             !args.iter().any(|a| cli::arg_unsafe_for_cmd(a)),
             "must pass through codex.cmd"
         );
+        let codex_err = "ERROR codex_core::session: failed to load skill\nWARNING: approval\n...\nERROR: The model is not supported.";
+        assert_eq!(
+            cli::summarize_cli_error(codex_err),
+            "ERROR: The model is not supported."
+        );
+        let tail_only = format!("{}real end error", "x".repeat(500));
+        assert!(cli::summarize_cli_error(&tail_only).ends_with("real end error"));
     }
 
     #[test]

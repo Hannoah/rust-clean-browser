@@ -1391,7 +1391,7 @@ pub(super) fn run_cli_agent(
         }
     } else {
         let detail = if !stderr.is_empty() { &stderr } else { &stdout };
-        let short_detail: String = detail.chars().take(400).collect();
+        let short_detail = summarize_cli_error(detail);
         if short_detail.is_empty() {
             Err(tr!(
                 "{p} 실행 실패 (종료 코드 {code}). {hint}",
@@ -1408,6 +1408,26 @@ pub(super) fn run_cli_agent(
             ))
         }
     }
+}
+
+/// Picks the real failure message from CLI output: prefers the last `ERROR:`/`error:` line
+/// (Codex prints long skill/approval warnings before the actual error), else takes the tail.
+pub(super) fn summarize_cli_error(detail: &str) -> String {
+    let trimmed = detail.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Some(err_line) = trimmed
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| line.starts_with("ERROR:") || line.starts_with("error:"))
+    {
+        return err_line.chars().take(400).collect();
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    let start = chars.len().saturating_sub(400);
+    chars[start..].iter().collect()
 }
 
 pub(super) fn read_pipe_to_string<R: std::io::Read>(pipe: Option<R>) -> String {
