@@ -1356,8 +1356,6 @@ impl BrowserApp {
             None
         };
         let motion = self.chrome_motion();
-        let working_set_mb = self.cached_working_set_mb();
-        let js_webview_count = self.tabs.iter().filter(|t| t.js_mode).count();
         let drop_target = self
             .bm_drag
             .as_ref()
@@ -1398,13 +1396,9 @@ impl BrowserApp {
             bookmarks: &self.bookmarks,
             can_back,
             can_forward,
-            working_set_mb,
-            blocked_count: self.net_provider.blocked_total(),
-            filter_enabled: self.net_provider.is_filter_enabled(),
             maximized: self.maximized,
             dark_mode: self.color_scheme == ColorScheme::Dark,
             show_bookmarks_bar: self.prefs.show_bookmarks_bar,
-            theme_pref: self.prefs.theme,
             status_note,
             url_override: typing.as_deref(),
             drop_target_folder: drop_target,
@@ -1415,7 +1409,6 @@ impl BrowserApp {
             downloads_in_progress,
             downloads_unseen: self.unseen_downloads,
             sidebar_open: self.sidebar_open,
-            js_webview_count,
             update_version: self.update_info.as_ref().map(|i| i.version.as_str()),
             popup_blocked: self.blocked_popup.is_some(),
             popup_window: self.popup_window,

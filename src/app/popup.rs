@@ -286,6 +286,12 @@ impl BrowserApp {
                 let is_web_page = !active.url.starts_with("rust://");
                 let popup_allowed =
                     crate::prefs::UiPrefs::host_key(&active.url).is_some_and(|h| self.prefs.popup_hosts.contains(&h));
+                let sleeping_count = self
+                    .tabs
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, t)| *i != self.active_tab && !t.is_loaded() && !t.js_mode)
+                    .count();
                 let sync_configured = crate::bookmark_sync::configured();
                 let sync_signed_in =
                     sync_configured && crate::bookmark_sync::load().is_some_and(|s| !s.token.is_empty());
@@ -295,11 +301,14 @@ impl BrowserApp {
                     lang: crate::i18n::current(),
                     show_bookmarks_bar: self.prefs.show_bookmarks_bar,
                     filter_enabled: self.net_provider.is_filter_enabled(),
+                    blocked_count: self.net_provider.blocked_total(),
                     https_only: self.prefs.https_only,
                     is_web_page,
+                    translated: active.translated.is_some(),
                     popup_allowed,
                     js_mode: active.js_mode,
                     working_set_mb: self.cached_ram_mb,
+                    sleeping_count,
                     update_version,
                     sync_configured,
                     sync_signed_in,
@@ -1192,9 +1201,13 @@ impl BrowserApp {
                     self.close_popup();
                     self.open_command_palette(event_loop);
                 }
-                "apply-update" | "sync-chrome" | "bookmark-sync-login" => {
+                "apply-update" | "sync-chrome" | "bookmark-sync-login" | "open-find" | "new-window" | "translate" => {
                     self.close_popup();
                     self.handle_chrome_action(cmd, event_loop);
+                }
+                c if c.starts_with("nav:") => {
+                    self.close_popup();
+                    self.handle_chrome_action(c, event_loop);
                 }
                 _ => {
                     self.handle_chrome_action(cmd, event_loop);

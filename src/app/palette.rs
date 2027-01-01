@@ -396,9 +396,7 @@ impl BrowserApp {
             }
             let status = if is_cur {
                 tr!("현재 탭")
-            } else if tab.js_mode {
-                tr!("JS 모드")
-            } else if !tab.is_loaded() {
+            } else if !tab.is_loaded() && !tab.js_mode {
                 tr!("절전 (0 MB)")
             } else {
                 tr!("활성")

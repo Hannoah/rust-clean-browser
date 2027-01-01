@@ -771,5 +771,10 @@ pub static ROWS: &[(&str, &str, &str, &str)] = &[
     ("합치기", "Merge", "合并", "統合"),
     ("로그아웃", "Sign out", "退出登录", "ログアウト"),
     ("설정 ({palette})", "Settings ({palette})", "设置 ({palette})", "設定 ({palette})"),
+    ("검색어 또는 URL 입력", "Search or enter URL", "搜索或输入网址", "検索またはURLを入力"),
+    ("현재 페이지", "This page", "当前页面", "このページ"),
+    ("개인정보 및 화면", "Privacy & display", "隐私与显示", "プライバシーと表示"),
+    ("새 창", "New window", "新窗口", "新しいウィンドウ"),
+    ("{n}개 차단", "{n} blocked", "已拦截 {n} 个", "{n} 件ブロック"),
     // @@END
 ];

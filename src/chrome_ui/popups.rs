@@ -988,27 +988,30 @@ pub fn render_downloads_popup_html(items: &[DownloadItem]) -> String {
 
 // ── Settings Flyout (Titlebar Gear Button) ──
 
-pub const SETTINGS_POPUP_WIDTH: u32 = 340;
+pub const SETTINGS_POPUP_WIDTH: u32 = 344;
 
 pub struct SettingsPopupState<'a> {
     pub theme: crate::prefs::ThemePreference,
     pub lang: crate::i18n::Lang,
     pub show_bookmarks_bar: bool,
     pub filter_enabled: bool,
+    pub blocked_count: usize,
     pub https_only: bool,
     pub is_web_page: bool,
+    pub translated: bool,
     pub popup_allowed: bool,
     pub js_mode: bool,
     pub working_set_mb: f64,
+    pub sleeping_count: usize,
     pub update_version: Option<&'a str>,
     pub sync_configured: bool,
     pub sync_signed_in: bool,
 }
 
 pub fn settings_popup_height(sync_configured: bool, has_update: bool) -> u32 {
-    // header(44) + body_pad(20) + gaps(36) + theme(58) + lang(50) + toggles(209) + actions(134) + footer(38) + border(2)
-    let base = 592;
-    base + if sync_configured { 66 } else { 0 } + if has_update { 2 } else { 0 }
+    // header(40) + body_pad(16) + gaps(36) + quick(34) + appear(82) + page(118) + privacy(118) + data(87) + footer(34) + border(2)
+    let base = 576;
+    base + if sync_configured { 60 } else { 0 } + if has_update { 36 } else { 0 }
 }
 
 const SETTINGS_CSS: &str = r#"
@@ -1019,89 +1022,105 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 }
 .set-hdr {
   display: flex; align-items: center; justify-content: space-between;
-  height: 44px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--divider);
+  height: 40px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--divider);
   background: var(--surface-2); flex-shrink: 0;
 }
 .set-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; color: var(--text); }
 .set-title-ico { color: var(--accent); display: inline-flex; }
 .set-close {
   display: flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px; border-radius: 999px; color: var(--text-2);
+  width: 24px; height: 24px; border-radius: 999px; color: var(--text-2);
   transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out);
 }
 .set-close:hover { background: var(--hover); color: var(--text); }
 .set-close:active { transform: scale(0.92); }
-.set-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 12px; }
-.set-sec { display: flex; flex-direction: column; gap: 6px; }
-.set-lbl { font-size: 11px; font-weight: 600; color: var(--text-3); padding: 0 2px; letter-spacing: 0.02em; }
+.set-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 9px; }
+.set-sec { display: flex; flex-direction: column; gap: 5px; }
+.set-lbl { font-size: 10.5px; font-weight: 600; color: var(--text-3); padding: 0 2px; letter-spacing: 0.02em; }
+.quick-bar { display: flex; gap: 5px; }
+.qbtn {
+  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 32px; padding: 0 4px; border-radius: 9px;
+  border: 1px solid var(--border); background: var(--surface-2);
+  font-size: 11px; font-weight: 600; color: var(--text); white-space: nowrap;
+  transition: background 70ms ease, border-color 70ms ease, transform 70ms var(--ease-out);
+}
+.qbtn:hover { background: var(--hover); border-color: var(--border-strong); }
+.qbtn:active { transform: scale(0.96); }
 .seg-bar {
-  display: flex; gap: 3px; padding: 3px; border-radius: 10px;
+  display: flex; gap: 3px; padding: 2px; border-radius: 9px;
   background: var(--surface-3); border: 1px solid var(--divider);
 }
 .seg-opt {
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  height: 28px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--text-2);
+  height: 26px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--text-2);
   transition: background 80ms ease, color 80ms ease, box-shadow 80ms ease, transform 70ms var(--ease-out);
 }
 .seg-opt:hover { color: var(--text); }
 .seg-opt:active { transform: scale(0.97); }
 .seg-opt.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-xs); }
-.lang-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.lang-row { display: flex; gap: 4px; }
 .lang-chip {
-  flex: 1; min-width: 68px; display: inline-flex; align-items: center; justify-content: center;
-  height: 28px; padding: 0 8px; border-radius: 8px;
+  flex: 1; display: inline-flex; align-items: center; justify-content: center;
+  height: 26px; padding: 0 6px; border-radius: 7px;
   border: 1px solid var(--border); background: var(--surface-2);
-  font-size: 11.5px; font-weight: 500; color: var(--text-2);
+  font-size: 11px; font-weight: 500; color: var(--text-2); white-space: nowrap;
   transition: background 80ms ease, color 80ms ease, border-color 80ms ease, transform 70ms var(--ease-out);
 }
 .lang-chip:hover { background: var(--hover); color: var(--text); border-color: var(--border-strong); }
 .lang-chip:active { transform: scale(0.96); }
 .lang-chip.on { background: var(--ink); border-color: var(--ink); color: var(--ink-fg); font-weight: 600; }
 .tg-list {
-  display: flex; flex-direction: column; border-radius: 11px;
+  display: flex; flex-direction: column; border-radius: 10px;
   border: 1px solid var(--border); background: var(--surface-2); overflow: hidden;
 }
 .tg-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  height: 37px; padding: 0 11px; border-bottom: 1px solid var(--divider);
-  font-size: 12.5px; color: var(--text);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  height: 32px; padding: 0 10px; border-bottom: 1px solid var(--divider);
+  font-size: 12px; color: var(--text);
   transition: background 70ms ease, opacity 70ms ease;
 }
 .tg-row:last-child { border-bottom: none; }
 .tg-row:hover { background: var(--hover); }
 .tg-row.off { opacity: 0.45; }
 .tg-row.off:hover { background: transparent; }
-.tg-l { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tg-l { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+.tg-r { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .tg-ico { color: var(--text-2); display: inline-flex; flex-shrink: 0; }
+.tg-badge {
+  font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
+  background: var(--surface-3); color: var(--text-2); white-space: nowrap;
+}
 .sw {
-  position: relative; width: 32px; height: 18px; border-radius: 999px;
+  position: relative; width: 30px; height: 17px; border-radius: 999px;
   background: var(--surface-3); border: 1px solid var(--border-strong); flex-shrink: 0;
   transition: background 100ms ease, border-color 100ms ease;
 }
 .sw-knob {
-  position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+  position: absolute; top: 2px; left: 2px; width: 11px; height: 11px;
   border-radius: 999px; background: var(--text-3);
   transition: transform 110ms var(--ease-out), background 100ms ease;
 }
 .sw.on { background: var(--accent); border-color: var(--accent); }
-.sw.on .sw-knob { transform: translateX(14px); background: #ffffff; }
+.sw.on .sw-knob { transform: translateX(13px); background: #ffffff; }
 .act-grid { display: flex; flex-direction: column; gap: 5px; }
+.act-pair { display: flex; gap: 5px; }
 .act-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  height: 34px; padding: 0 11px; border-radius: 9px;
+  flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  height: 31px; padding: 0 10px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--surface);
-  font-size: 12px; font-weight: 500; color: var(--text);
+  font-size: 11.5px; font-weight: 500; color: var(--text); white-space: nowrap;
   transition: background 70ms ease, border-color 70ms ease, transform 70ms var(--ease-out);
 }
 .act-row:hover { background: var(--hover); border-color: var(--border-strong); }
-.act-row:active { transform: scale(0.985); }
+.act-row:active { transform: scale(0.98); }
 .act-row.primary { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
-.act-l { display: flex; align-items: center; gap: 7px; }
-.act-badge { font-size: 11px; color: var(--text-2); padding: 1px 7px; border-radius: 999px; background: var(--surface-3); }
+.act-l { display: flex; align-items: center; gap: 6px; }
+.act-badge { font-size: 10.5px; color: var(--text-2); padding: 1px 6px; border-radius: 999px; background: var(--surface-3); }
 .sync-btns { display: flex; gap: 5px; }
 .sync-btn {
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  height: 32px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
+  height: 30px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
   font-size: 11.5px; font-weight: 600; color: var(--text);
   transition: background 70ms ease, border-color 70ms ease, transform 70ms var(--ease-out);
 }
@@ -1109,7 +1128,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .sync-btn:active { transform: scale(0.96); }
 .set-ftr {
   display: flex; align-items: center; justify-content: space-between;
-  height: 38px; padding: 0 12px; border-top: 1px solid var(--divider);
+  height: 34px; padding: 0 12px; border-top: 1px solid var(--divider);
   background: var(--surface-2); font-size: 11.5px; color: var(--text-2); flex-shrink: 0;
   transition: background 70ms ease, color 70ms ease;
 }
@@ -1119,7 +1138,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 
 pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
     use crate::prefs::ThemePreference;
-    let mut h = String::with_capacity(6144);
+    let mut h = String::with_capacity(7168);
     h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
     h.push_str(THEME_CSS);
     h.push_str(SETTINGS_CSS);
@@ -1135,7 +1154,7 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
         let cls = if s.theme == pref { "seg-opt on" } else { "seg-opt" };
         format!(
             r#"<div class="{cls}" data-action="set:theme:{id}">{}<span>{label}</span></div>"#,
-            svg(icon, 13)
+            svg(icon, 12)
         )
     };
     let mut langs_html = String::new();
@@ -1149,42 +1168,75 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
         );
     }
 
-    let popup_row = if s.is_web_page {
+    let tr_label = if s.translated {
+        tr!("원문 보기")
+    } else {
+        tr!("이 페이지 번역")
+    };
+    let tr_row = if s.is_web_page {
         format!(
-            r#"<div class="tg-row" data-action="set:toggle-popups"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦이 사이트 팝업 허용⟧</span></span>{}</div>"#,
-            svg(Icon::ExternalLink, 14),
-            toggle(s.popup_allowed),
+            r#"<div class="tg-row" data-action="set:translate"><span class="tg-l"><span class="tg-ico">{}</span><span>{tr_label}</span></span><span class="tg-r"><kbd>Alt+T</kbd></span></div>"#,
+            svg(Icon::Translate, 13),
         )
     } else {
         format!(
-            r#"<div class="tg-row off"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦이 사이트 팝업 허용⟧</span></span>{}</div>"#,
-            svg(Icon::ExternalLink, 14),
-            toggle(false),
+            r#"<div class="tg-row off"><span class="tg-l"><span class="tg-ico">{}</span><span>{tr_label}</span></span><span class="tg-r"><kbd>Alt+T</kbd></span></div>"#,
+            svg(Icon::Translate, 13),
         )
     };
     let js_row = if s.is_web_page {
         format!(
             r#"<div class="tg-row" data-action="set:toggle-js"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦JS 호환 모드⟧</span></span>{}</div>"#,
-            svg(Icon::Code, 14),
+            svg(Icon::Code, 13),
             toggle(s.js_mode),
         )
     } else {
         format!(
             r#"<div class="tg-row off"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦JS 호환 모드⟧</span></span>{}</div>"#,
-            svg(Icon::Code, 14),
+            svg(Icon::Code, 13),
+            toggle(false),
+        )
+    };
+    let popup_row = if s.is_web_page {
+        format!(
+            r#"<div class="tg-row" data-action="set:toggle-popups"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦이 사이트 팝업 허용⟧</span></span>{}</div>"#,
+            svg(Icon::ExternalLink, 13),
+            toggle(s.popup_allowed),
+        )
+    } else {
+        format!(
+            r#"<div class="tg-row off"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦이 사이트 팝업 허용⟧</span></span>{}</div>"#,
+            svg(Icon::ExternalLink, 13),
             toggle(false),
         )
     };
 
-    let update_row = match s.update_version {
+    let blocked_badge = if s.filter_enabled {
+        format!(
+            r#"<span class="tg-badge num">{}</span>"#,
+            tr!("{n}개 차단", n = s.blocked_count)
+        )
+    } else {
+        String::new()
+    };
+    let ram_badge = if s.sleeping_count > 0 {
+        format!("{:.0} MB · {}", s.working_set_mb, tr!("{n}절전", n = s.sleeping_count))
+    } else {
+        format!("{:.0} MB", s.working_set_mb)
+    };
+
+    let data_actions = match s.update_version {
         Some(ver) => format!(
-            r#"<div class="act-row primary" data-action="set:apply-update"><span class="act-l">{}<span>⟦업데이트 설치⟧</span></span><span class="act-badge num">{}</span></div>"#,
-            svg(Icon::Download, 13),
-            html_escape(ver),
+            r#"<div class="act-row primary" data-action="set:apply-update"><span class="act-l">{dl_ico}<span>⟦업데이트 설치⟧</span></span><span class="act-badge num">{ver}</span></div>
+      <div class="act-pair"><div class="act-row" data-action="set:sync-chrome"><span class="act-l">{imp_ico}<span>⟦Chrome에서 가져오기⟧</span></span></div></div>"#,
+            dl_ico = svg(Icon::Download, 13),
+            ver = html_escape(ver),
+            imp_ico = svg(Icon::Bookmark, 12),
         ),
         None => format!(
-            r#"<div class="act-row" data-action="set:check-updates"><span class="act-l">{}<span>⟦업데이트 확인⟧</span></span></div>"#,
-            svg(Icon::Reload, 13),
+            r#"<div class="act-pair"><div class="act-row" data-action="set:sync-chrome"><span class="act-l">{imp_ico}<span>⟦Chrome에서 가져오기⟧</span></span></div><div class="act-row" data-action="set:check-updates"><span class="act-l">{upd_ico}<span>⟦업데이트 확인⟧</span></span></div></div>"#,
+            imp_ico = svg(Icon::Bookmark, 12),
+            upd_ico = svg(Icon::Reload, 12),
         ),
     };
 
@@ -1209,30 +1261,34 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
   <div class="set-close" data-action="set:close">{close}</div>
 </div>
 <div class="set-body">
+  <div class="quick-bar">
+    <div class="qbtn" data-action="set:nav:rust://history">{hist_ico}<span>⟦방문 기록⟧</span></div>
+    <div class="qbtn" data-action="set:nav:rust://bookmarks">{bm_ico}<span>⟦북마크⟧</span></div>
+    <div class="qbtn" data-action="set:open-find">{find_ico}<span>⟦찾기⟧</span></div>
+    <div class="qbtn" data-action="set:new-window">{plus_ico}<span>⟦새 창⟧</span></div>
+  </div>
   <div class="set-sec">
     <span class="set-lbl">⟦테마⟧</span>
     <div class="seg-bar">{t_sys}{t_light}{t_dark}</div>
-  </div>
-  <div class="set-sec">
-    <span class="set-lbl">⟦화면 언어⟧</span>
     <div class="lang-row">{langs_html}</div>
   </div>
   <div class="set-sec">
-    <span class="set-lbl">⟦화면 및 보안⟧</span>
+    <span class="set-lbl">⟦현재 페이지⟧</span>
+    <div class="tg-list">{tr_row}{js_row}{popup_row}</div>
+  </div>
+  <div class="set-sec">
+    <span class="set-lbl">⟦개인정보 및 화면⟧</span>
     <div class="tg-list">
-      <div class="tg-row" data-action="set:toggle-bm-bar"><span class="tg-l"><span class="tg-ico">{bm_ico}</span><span>⟦북마크 바⟧</span></span>{sw_bm}</div>
-      <div class="tg-row" data-action="set:toggle-filter"><span class="tg-l"><span class="tg-ico">{sh_ico}</span><span>⟦트래커·광고 차단⟧</span></span>{sw_flt}</div>
+      <div class="tg-row" data-action="set:toggle-bm-bar"><span class="tg-l"><span class="tg-ico">{bar_ico}</span><span>⟦북마크 바⟧</span></span>{sw_bm}</div>
+      <div class="tg-row" data-action="set:toggle-filter"><span class="tg-l"><span class="tg-ico">{sh_ico}</span><span>⟦트래커·광고 차단⟧</span></span><span class="tg-r">{blocked_badge}{sw_flt}</span></div>
       <div class="tg-row" data-action="set:toggle-https-only"><span class="tg-l"><span class="tg-ico">{lk_ico}</span><span>⟦HTTPS-Only 모드⟧</span></span>{sw_https}</div>
-      {popup_row}
-      {js_row}
     </div>
   </div>
   <div class="set-sec">
     <span class="set-lbl">⟦데이터 및 관리⟧</span>
     <div class="act-grid">
-      <div class="act-row" data-action="set:sync-chrome"><span class="act-l">{imp_ico}<span>⟦Chrome에서 가져오기⟧</span></span></div>
-      <div class="act-row" data-action="set:trim-memory"><span class="act-l">{cpu_ico}<span>⟦메모리 즉시 회수⟧</span></span><span class="act-badge num">{mb:.0} MB</span></div>
-      {update_row}
+      <div class="act-row" data-action="set:trim-memory"><span class="act-l">{cpu_ico}<span>⟦메모리 즉시 회수⟧</span></span><span class="act-badge num">{ram_badge}</span></div>
+      {data_actions}
     </div>
   </div>
   {sync_sec}
@@ -1244,18 +1300,27 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
 </div></body></html>"#,
         gear = svg(Icon::Settings, 14),
         close = svg(Icon::Close, 13),
+        hist_ico = svg(Icon::History, 12),
+        bm_ico = svg(Icon::Bookmark, 12),
+        find_ico = svg(Icon::Search, 12),
+        plus_ico = svg(Icon::Plus, 12),
         t_sys = theme_btn(ThemePreference::System, "system", Icon::Monitor, tr!("시스템")),
         t_light = theme_btn(ThemePreference::Light, "light", Icon::Sun, tr!("라이트")),
         t_dark = theme_btn(ThemePreference::Dark, "dark", Icon::Moon, tr!("다크")),
-        bm_ico = svg(Icon::PanelTop, 14),
-        sh_ico = svg(Icon::ShieldCheck, 14),
-        lk_ico = svg(Icon::Lock, 14),
+        bar_ico = svg(Icon::PanelTop, 13),
+        sh_ico = svg(
+            if s.filter_enabled {
+                Icon::ShieldCheck
+            } else {
+                Icon::ShieldOff
+            },
+            13,
+        ),
+        lk_ico = svg(Icon::Lock, 13),
         sw_bm = toggle(s.show_bookmarks_bar),
         sw_flt = toggle(s.filter_enabled),
         sw_https = toggle(s.https_only),
-        imp_ico = svg(Icon::Bookmark, 13),
         cpu_ico = svg(Icon::Cpu, 13),
-        mb = s.working_set_mb,
         cmd_ico = svg(Icon::Command, 13),
     );
     crate::i18n::localize(&h)

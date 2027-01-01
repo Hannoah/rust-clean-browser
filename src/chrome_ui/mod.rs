@@ -24,7 +24,6 @@ pub use skeleton::{page_skeleton_key, render_page_skeleton_html};
 use crate::bookmarks::{BookmarkItem, BookmarkNode, BookmarkStore};
 use crate::cleaner::html_escape;
 use crate::icons::{Icon, svg};
-use crate::prefs::ThemePreference;
 use crate::tabs::Tab;
 use pages::is_loopback_http;
 use std::fmt::Write;
@@ -263,7 +262,6 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
   font-size: 9.5px; font-weight: 700; padding: 1px 5px;
   border-radius: 999px; flex-shrink: 0; letter-spacing: 0.02em;
 }
-.tab-badge.js { background: var(--surface-3); color: var(--text-2); }
 .tab-badge.reader { background: var(--green-bg); color: var(--green-text); }
 .tab-badge.live { background: var(--danger-bg); color: var(--danger); }
 .tab-close {
@@ -372,25 +370,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
   font-size: 11px; font-weight: 600; white-space: nowrap;
 }
 
-/* ── Right Utility & Whisper-Quiet Status Pill ── */
+/* ── Right Utility Controls ── */
 .util-group { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.status-cluster {
-  display: inline-flex; align-items: center; height: 28px; padding: 0 3px; gap: 1px;
-  border-radius: 999px; background: var(--surface-2); border: 1px solid var(--divider);
-  flex-shrink: 0;
-}
-.seg {
-  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px;
-  border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--text-2);
-  white-space: nowrap; flex-shrink: 0;
-}
-.seg:hover { background: var(--hover); color: var(--text); }
-.seg:active { background: var(--press); }
-.seg.clean { background: var(--green-bg); color: var(--green-text); font-weight: 600; }
-.seg.js { background: var(--accent-bg); color: var(--accent-text); font-weight: 600; }
-.seg.shield-on { color: var(--text-2); }
-.seg.shield-on .svg-ico { color: var(--green); }
-.seg-sep { width: 1px; height: 11px; background: var(--divider); flex-shrink: 0; }
 .ai-btn {
   display: inline-flex; align-items: center; gap: 5px;
   height: 28px; padding: 0 11px; border-radius: 999px;
@@ -442,11 +423,11 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 .progress-bar.done { background: var(--accent); animation: rb-progress-done 220ms var(--ease-out) both; }
 
 /* ── Press feedback: everything clickable gives under the finger, then snaps back ── */
-.tab, .newtab, .tchip, .ib, .omni-btn, .seg, .ai-btn, .pill, .chip, .tab-close, .wbtn {
+.tab, .newtab, .tchip, .ib, .omni-btn, .ai-btn, .pill, .chip, .tab-close, .wbtn {
   transition: background 60ms ease, color 60ms ease, border-color 60ms ease, opacity 60ms ease,
     transform 80ms var(--ease-out);
 }
-.newtab:active, .tchip:active, .ib:active, .omni-btn:active, .seg:active, .ai-btn:active,
+.newtab:active, .tchip:active, .ib:active, .omni-btn:active, .ai-btn:active,
 .pill:active, .chip:active, .tab-close:active { transform: scale(0.9); }
 .tab:active { transform: scale(0.97); }
 .ib.off:active { transform: none; }
@@ -507,7 +488,6 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 @media (max-width: 780px) {
   .ib { width: 28px; height: 28px; }
   .omni { min-width: 96px; margin: 0 3px; }
-  .seg { padding: 0 5px; font-size: 10.5px; }
   .hide-narrow { display: none; }
 }
 "#;
@@ -521,13 +501,9 @@ pub struct ChromeRenderState<'a> {
     pub bookmarks: &'a BookmarkStore,
     pub can_back: bool,
     pub can_forward: bool,
-    pub working_set_mb: f64,
-    pub blocked_count: usize,
-    pub filter_enabled: bool,
     pub maximized: bool,
     pub dark_mode: bool,
     pub show_bookmarks_bar: bool,
-    pub theme_pref: ThemePreference,
     pub status_note: Option<&'a str>,
     /// Text the user is typing in the URL bar, kept across chrome rebuilds.
     pub url_override: Option<&'a str>,
@@ -547,8 +523,6 @@ pub struct ChromeRenderState<'a> {
     pub downloads_unseen: usize,
     /// Whether the AI assistant sidebar is currently open.
     pub sidebar_open: bool,
-    /// Number of tabs currently running in JS WebView mode (separate OS processes).
-    pub js_webview_count: usize,
     /// Newer release tag (e.g. `"v0.5.5"`) when the updater found one; shows the install pill.
     pub update_version: Option<&'a str>,
     /// A popup was blocked by the rate limit; shows an "open it" pill.
@@ -597,12 +571,6 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     let Some(active) = active else {
         return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>".to_string();
     };
-    let sleeping_count = state
-        .tabs
-        .iter()
-        .enumerate()
-        .filter(|(i, t)| *i != state.active_idx && !t.is_loaded() && !t.js_mode)
-        .count();
 
     let mut h = String::with_capacity(24 * 1024);
     h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
@@ -653,8 +621,6 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
                 tr!("카메라·마이크 또는 소리 사용 중 (탭을 옮겨도 계속 실행)")
             );
             live_badge.as_str()
-        } else if tab.js_mode {
-            r#"<span class="tab-badge js">JS</span>"#
         } else if tab.reader_mode {
             r#"<span class="tab-badge reader">R</span>"#
         } else if is_sleeping {
@@ -686,23 +652,15 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         }
     }
     let plus_svg = svg(Icon::Plus, 14);
-    let theme_icon = match state.theme_pref {
-        ThemePreference::System => Icon::Monitor,
-        ThemePreference::Light => Icon::Sun,
-        ThemePreference::Dark => Icon::Moon,
-    };
     let palette_label = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" };
     let _ = write!(
         h,
         r#"</div><div class="newtab" data-action="new-tab" title="{t_newtab}">{plus_svg}</div><div class="drag" data-drag="1"></div>
 <div class="title-tools">
-  <div class="tchip icon-only" data-action="cycle-theme" title="{t_theme}">{theme_svg}</div>
   <div class="tchip" data-action="open-settings" title="{t_settings}">{set_svg}<span>⟦설정⟧</span></div>
 </div>"#,
-        theme_svg = svg(theme_icon, 13),
         set_svg = svg(Icon::Settings, 13),
         t_newtab = tr!("새 탭 (Ctrl+T)"),
-        t_theme = tr!("테마 전환 (시스템 · 라이트 · 다크)"),
         t_settings = tr!("설정 ({palette})", palette = palette_label),
     );
     if CUSTOM_WINDOW_CONTROLS {
@@ -740,7 +698,6 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         None if active.url == "rust://home" => "",
         None => active.url.as_str(),
     };
-    let focus_key = if cfg!(target_os = "macos") { "⌘L" } else { "Ctrl+L" };
     let toolbar_cls = if state.show_bookmarks_bar {
         "toolbar"
     } else {
@@ -774,11 +731,7 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         t_back = tr!("뒤로 (Alt+←)"),
         t_fwd = tr!("앞으로 (Alt+→)"),
         t_home = tr!("새 탭 페이지 (Alt+Home)"),
-        t_ph = tr!(
-            "검색어 또는 URL 입력 ({focus} · {palette} 명령)",
-            focus = focus_key,
-            palette = palette_label
-        ),
+        t_ph = tr!("검색어 또는 URL 입력"),
         lead_tip = {
             let tip = if idn_suspicious {
                 tr!("도메인에 서로 다른 문자 체계가 섞여 있습니다. 피싱 사이트일 수 있으니 주의하세요.")
@@ -843,43 +796,6 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         );
     }
 
-    let (engine_cls, engine_svg, engine_label) = if active.js_mode {
-        ("seg js", svg(Icon::Code, 12), "JS")
-    } else {
-        ("seg clean", svg(Icon::Zap, 12), "Clean")
-    };
-    let (shield_cls, shield_svg, shield_label) = if state.filter_enabled {
-        (
-            "seg shield-on num",
-            svg(Icon::ShieldCheck, 12),
-            state.blocked_count.to_string(),
-        )
-    } else {
-        ("seg", svg(Icon::ShieldOff, 12), "OFF".to_string())
-    };
-    let (shield_style, shield_title) = if active.js_mode {
-        (
-            r#" style="opacity:0.55""#,
-            tr!("트래커·광고 차단 (Clean 모드 전용 · 현재 JS 모드)"),
-        )
-    } else {
-        ("", tr!("트래커·광고 차단 전환"))
-    };
-    let ram_label = if sleeping_count > 0 {
-        format!(
-            r#"{:.0} MB<span class="hide-narrow"> · {}</span>"#,
-            state.working_set_mb,
-            tr!("{n}절전", n = sleeping_count)
-        )
-    } else {
-        format!("{:.0} MB", state.working_set_mb)
-    };
-    let ram_title = if state.js_webview_count > 0 {
-        tr!("메인 프로세스 메모리 (WebView 프로세스 제외) · 클릭하여 회수")
-    } else {
-        tr!("메모리 즉시 회수")
-    };
-
     let (dl_cls, dl_dot) = if state.downloads_in_progress > 0 {
         ("ib on", r#"<span class="dl-dot active"></span>"#)
     } else if state.downloads_unseen > 0 {
@@ -911,32 +827,12 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
 
     let _ = write!(
         h,
-        r#"{popup_btn}{update_btn}<div class="status-cluster">
-    <div class="{engine_cls}" data-action="toggle-js" title="{t_engine}">{engine_svg}<span>{engine_label}</span></div>
-    <div class="seg-sep"></div>
-    <div class="{shield_cls}"{shield_style} data-action="toggle-filter" title="{shield_title}">{shield_svg}<span>{shield_label}</span></div>
-    <div class="seg-sep"></div>
-    <div class="seg num" data-action="trim-memory" title="{ram_title}">{cpu_svg}<span>{ram_label}</span></div>
-  </div>
-  <div class="vsep"></div>
-  <div class="{dl_cls}" data-action="open-downloads" title="{t_dl}">{dl_svg}{dl_dot}</div>
-  <div class="ib hide-narrow" data-action="open-find" title="{t_find}">{find_svg}</div>
-  <div class="ib" data-action="nav:rust://history" title="{t_hist}">{hist_svg}</div>
-  <div class="ib" data-action="nav:rust://bookmarks" title="{t_bm}">{bm_svg}</div>
+        r#"{popup_btn}{update_btn}<div class="{dl_cls}" data-action="open-downloads" title="{t_dl}">{dl_svg}{dl_dot}</div>
   <div class="{ai_cls}" data-action="toggle-sidebar" title="{t_ai}">{ai_svg}<span class="hide-narrow">AI</span></div>
 </div>"#,
-        update_btn = update_btn,
-        cpu_svg = svg(Icon::Cpu, 12),
         dl_svg = svg(Icon::Download, 14),
-        find_svg = svg(Icon::Search, 14),
-        hist_svg = svg(Icon::History, 14),
-        bm_svg = svg(Icon::Bookmark, 14),
         ai_svg = svg(Icon::Sparkles, 14),
-        t_engine = tr!("렌더링 엔진 전환 (Clean / JS)"),
         t_dl = tr!("다운로드 목록 (Ctrl+J)"),
-        t_find = tr!("페이지 내 찾기 (Ctrl+F)"),
-        t_hist = tr!("방문 기록 (Ctrl+H)"),
-        t_bm = tr!("북마크 관리자"),
         t_ai = tr!("AI 어시스턴트 (Ctrl+Shift+I)"),
     );
 
@@ -1207,6 +1103,7 @@ mod tests {
     use super::pages::*;
     use super::*;
     use crate::history::{History, SuggestKind, Suggestion};
+    use crate::prefs::ThemePreference;
 
     #[test]
     fn flags_idn_homographs_but_not_pure_hangul_hosts() {
@@ -1240,13 +1137,9 @@ mod tests {
             bookmarks: &bm,
             can_back: false,
             can_forward: false,
-            working_set_mb: 42.4,
-            blocked_count: 7,
-            filter_enabled: true,
             maximized: true,
             dark_mode: false,
             show_bookmarks_bar: true,
-            theme_pref: ThemePreference::System,
             status_note: Some("메모리 정리됨"),
             url_override: Some("typed"),
             drop_target_folder: None,
@@ -1257,7 +1150,6 @@ mod tests {
             downloads_in_progress: 0,
             downloads_unseen: 0,
             sidebar_open: false,
-            js_webview_count: 0,
             update_version: None,
             popup_blocked: false,
             popup_window: false,
@@ -1265,8 +1157,13 @@ mod tests {
         });
         assert!(html.contains(r#"value="typed""#));
         assert!(html.contains("T&amp;T"));
-        assert!(html.contains("42 MB"));
-        assert!(html.contains("Clean"));
+        assert!(!html.contains("status-cluster"));
+        assert!(!html.contains("toggle-js"));
+        assert!(!html.contains("cycle-theme"));
+        assert!(!html.contains(r#"class="tab-badge js""#));
+        assert!(html.contains("open-settings"));
+        assert!(html.contains("open-downloads"));
+        assert!(html.contains("toggle-sidebar"));
         assert!(html.contains("메모리 정리됨"));
         assert!(html.contains("<svg"));
         assert!(!html.contains("apply-update"));
@@ -1283,13 +1180,9 @@ mod tests {
             bookmarks: &bm,
             can_back: false,
             can_forward: false,
-            working_set_mb: 10.0,
-            blocked_count: 0,
-            filter_enabled: true,
             maximized: false,
             dark_mode: false,
             show_bookmarks_bar: false,
-            theme_pref: ThemePreference::System,
             status_note: None,
             url_override: None,
             drop_target_folder: None,
@@ -1300,7 +1193,6 @@ mod tests {
             downloads_in_progress: 0,
             downloads_unseen: 0,
             sidebar_open: false,
-            js_webview_count: 0,
             update_version: Some("v9.9.9"),
             popup_blocked: true,
             popup_window: false,
@@ -1324,13 +1216,9 @@ mod tests {
             bookmarks: &bm,
             can_back: false,
             can_forward: false,
-            working_set_mb: 10.0,
-            blocked_count: 0,
-            filter_enabled: true,
             maximized: false,
             dark_mode: false,
             show_bookmarks_bar: true,
-            theme_pref: ThemePreference::System,
             status_note: None,
             url_override: None,
             drop_target_folder: None,
@@ -1341,7 +1229,6 @@ mod tests {
             downloads_in_progress: 0,
             downloads_unseen: 0,
             sidebar_open: false,
-            js_webview_count: 0,
             update_version: None,
             popup_blocked: false,
             popup_window: false,
@@ -1483,13 +1370,9 @@ mod tests {
             bookmarks: &BookmarkStore::default(),
             can_back: false,
             can_forward: false,
-            working_set_mb: 32.0,
-            blocked_count: 5,
-            filter_enabled: true,
             maximized: false,
             dark_mode: true,
             show_bookmarks_bar: true,
-            theme_pref: ThemePreference::Dark,
             status_note: None,
             url_override: None,
             drop_target_folder: None,
@@ -1500,7 +1383,6 @@ mod tests {
             downloads_in_progress: 0,
             downloads_unseen: 1,
             sidebar_open: false,
-            js_webview_count: 0,
             update_version: None,
             popup_blocked: false,
             popup_window: false,
@@ -1513,18 +1395,26 @@ mod tests {
             lang: crate::i18n::Lang::Ko,
             show_bookmarks_bar: true,
             filter_enabled: true,
+            blocked_count: 12,
             https_only: false,
             is_web_page: true,
+            translated: false,
             popup_allowed: false,
             js_mode: false,
             working_set_mb: 32.0,
+            sleeping_count: 2,
             update_version: Some("v0.5.50"),
             sync_configured: true,
             sync_signed_in: false,
         });
         assert!(settings_html.contains("set:theme:dark"));
         assert!(settings_html.contains("set:toggle-bm-bar"));
+        assert!(settings_html.contains("set:toggle-js"));
+        assert!(settings_html.contains("set:nav:rust://history"));
         assert!(settings_html.contains("set:open-palette"));
+        assert!(settings_html.contains("12개 차단"));
+        assert!(settings_html.contains("32 MB"));
+        assert!(settings_html.contains("2절전"));
         assert!(settings_html.contains("v0.5.50"));
         let mut sdoc = blitz_html::HtmlDocument::from_html(
             &settings_html,
@@ -2013,13 +1903,9 @@ mod motion_tests {
             bookmarks: &bm,
             can_back: false,
             can_forward: false,
-            working_set_mb: 1.0,
-            blocked_count: 0,
-            filter_enabled: true,
             maximized: false,
             dark_mode: false,
             show_bookmarks_bar: false,
-            theme_pref: ThemePreference::System,
             status_note: None,
             url_override: None,
             drop_target_folder: None,
@@ -2030,7 +1916,6 @@ mod motion_tests {
             downloads_in_progress: 0,
             downloads_unseen: 0,
             sidebar_open: false,
-            js_webview_count: 0,
             update_version: None,
             popup_blocked: false,
             popup_window: false,
