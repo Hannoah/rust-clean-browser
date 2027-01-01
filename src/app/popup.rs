@@ -10,8 +10,8 @@ use crate::bookmarks::{BookmarkNode, BookmarkRootKind, format_spec};
 use crate::chrome_ui::{
     BOOKMARK_EDITOR_WIDTH, BookmarkMenuKind, DOWNLOADS_POPUP_WIDTH, POPUP_WIDTH, PaletteEntry, PaletteFilter,
     SETTINGS_POPUP_WIDTH, SettingsPopupState, bookmark_editor_height, downloads_popup_height, estimate_popup_height,
-    render_bookmark_editor_html, render_bookmark_popup_html, render_downloads_popup_html, render_settings_popup_html,
-    render_suggest_popup_html, settings_popup_height, suggest_popup_height,
+    render_bookmark_editor_html, render_downloads_popup_html, render_settings_popup_html, render_suggest_popup_html,
+    settings_popup_height, suggest_popup_height,
 };
 use crate::events::{winit_ime_to_blitz, winit_key_event_to_blitz};
 use crate::history::Suggestion;
@@ -271,22 +271,64 @@ impl BrowserApp {
                 selected,
                 ..
             } => {
-                let (title, nodes, can_go_back, eff_offset) =
-                    self.build_popup_view_data(*root, path, *base_depth, *index_offset, root_title)?;
-                let parent_spec = format_spec(*root, path);
+                let win_w_logical = (self.win_size.width as f32 / self.hidpi_scale.max(1.0)).max(340.0);
+                let max_cols = ((win_w_logical - 16.0) / crate::chrome_ui::WATERFALL_COL_WIDTH as f32)
+                    .floor()
+                    .max(1.0) as usize;
+                let total_depth = path.len().saturating_sub(*base_depth) + 1;
+                let start_col = total_depth.saturating_sub(max_cols);
                 let can_add_folder = *root != BookmarkRootKind::Custom;
-                Some((
-                    render_bookmark_popup_html(
-                        &title,
-                        &nodes,
-                        can_go_back,
-                        eff_offset,
-                        *selected,
-                        &parent_spec,
+
+                struct OwnedCol<'a> {
+                    title: String,
+                    nodes: std::borrow::Cow<'a, [BookmarkNode]>,
+                    offset: usize,
+                    selected: Option<usize>,
+                    expanded: Option<usize>,
+                    spec: String,
+                }
+                let mut owned_cols: Vec<OwnedCol<'_>> = Vec::new();
+                for d in start_col..total_depth {
+                    let abs_len = *base_depth + d;
+                    let sub_path = &path[..abs_len];
+                    let Some((title, nodes, _, eff_offset)) =
+                        self.build_popup_view_data(*root, sub_path, *base_depth, *index_offset, root_title)
+                    else {
+                        break;
+                    };
+                    let expanded = path.get(abs_len).copied();
+                    let col_sel = if d + 1 == total_depth { *selected } else { None };
+                    let spec = format_spec(*root, sub_path);
+                    owned_cols.push(OwnedCol {
+                        title,
+                        nodes,
+                        offset: eff_offset,
+                        selected: col_sel,
+                        expanded,
+                        spec,
+                    });
+                }
+                if owned_cols.is_empty() {
+                    return None;
+                }
+                let max_h = owned_cols
+                    .iter()
+                    .map(|c| estimate_popup_height(c.nodes.len(), false))
+                    .max()
+                    .unwrap_or(140);
+                let cols: Vec<crate::chrome_ui::BookmarkPopupColumn<'_>> = owned_cols
+                    .iter()
+                    .map(|c| crate::chrome_ui::BookmarkPopupColumn {
+                        title: &c.title,
+                        nodes: &c.nodes,
+                        index_offset: c.offset,
+                        selected: c.selected,
+                        expanded_idx: c.expanded,
+                        parent_spec: &c.spec,
                         can_add_folder,
-                    ),
-                    estimate_popup_height(nodes.len(), can_go_back),
-                ))
+                    })
+                    .collect();
+                Some((crate::chrome_ui::render_bookmark_waterfall_html(&cols), max_h))
             }
             PopupKind::Suggest { rows, selected, query } => Some((
                 render_suggest_popup_html(rows, *selected, query),
@@ -668,16 +710,46 @@ impl BrowserApp {
             return;
         };
         let scale = popup.hidpi_scale;
-        let phys_w = ((popup.width as f32) * scale).round().max(1.0) as u32;
+        let win_w_logical = (self.win_size.width as f32 / scale.max(1.0)).max(340.0);
+        let (logical_w, bm_anchor_x) = match &popup.kind {
+            PopupKind::Bookmarks {
+                path,
+                base_depth,
+                anchor_x,
+                ..
+            } => {
+                let max_cols = ((win_w_logical - 16.0) / crate::chrome_ui::WATERFALL_COL_WIDTH as f32)
+                    .floor()
+                    .max(1.0) as usize;
+                let cols = (path.len().saturating_sub(*base_depth) + 1).min(max_cols);
+                let w = crate::chrome_ui::bookmark_waterfall_width(cols).min((win_w_logical - 16.0).round() as u32);
+                (w, Some(*anchor_x))
+            }
+            _ => (popup.width, None),
+        };
+        let phys_w = ((logical_w as f32) * scale).round().max(1.0) as u32;
         let phys_h = ((logical_h as f32) * scale).round().max(1.0) as u32;
         let doc = self.popup_doc(&html, &popup.window, phys_w, phys_h, scale);
 
+        let chrome_h = self.chrome_height() as f64;
+        let surf_pos = self.window.as_deref().map(super::helpers::client_origin_on_screen);
         let Some(popup) = &mut self.popup else {
             return;
         };
+        popup.width = logical_w;
+        if let (Some(anchor_x), Some(origin)) = (bm_anchor_x, surf_pos) {
+            let x = anchor_x.clamp(8.0, (win_w_logical as f64 - logical_w as f64 - 8.0).max(8.0));
+            popup.window.set_outer_position(
+                PhysicalPosition::new(
+                    origin.x + (x * scale as f64).round() as i32,
+                    origin.y + (chrome_h * scale as f64).round() as i32,
+                )
+                .into(),
+            );
+        }
         let _ = popup
             .window
-            .request_surface_size(LogicalSize::new(popup.width as f64, logical_h as f64).into());
+            .request_surface_size(LogicalSize::new(logical_w as f64, logical_h as f64).into());
         popup.win_size = PhysicalSize::new(phys_w, phys_h);
         popup.doc = doc;
         if popup.renderer.is_active() {
@@ -1291,14 +1363,17 @@ impl BrowserApp {
             }
             return;
         }
-        if action == "popup-add-folder" {
+        if action == "popup-add-folder" || action.starts_with("popup-add-folder:") {
             let Some(ret) = self.bookmark_folder_return() else {
                 return;
             };
             if ret.root == BookmarkRootKind::Custom {
                 return;
             }
-            let parent_spec = format_spec(ret.root, &ret.path);
+            let parent_spec = action
+                .strip_prefix("popup-add-folder:")
+                .map(str::to_string)
+                .unwrap_or_else(|| format_spec(ret.root, &ret.path));
             self.open_bookmark_editor(event_loop, BookmarkEditorMode::AddFolder { parent_spec }, Some(ret));
             return;
         }
@@ -1621,23 +1696,55 @@ impl BrowserApp {
                 self.refresh_popup();
             }
         } else if let Some(rest) = action.strip_prefix("popup-enter:") {
-            if let Ok(idx) = rest.parse::<usize>() {
-                let valid = match self.popup.as_ref().map(|p| &p.kind) {
-                    Some(PopupKind::Bookmarks { root, path, .. }) => self
-                        .bookmarks
-                        .resolve_folder(*root, path)
-                        .is_some_and(|(_, nodes)| idx < nodes.len()),
-                    Some(PopupKind::Suggest { rows, .. }) => idx < rows.len(),
+            // Waterfall format: `popup-enter:<col>:<abs_idx>` (falls back to `<abs_idx>` for rightmost column).
+            let parsed = if let Some((col_s, idx_s)) = rest.split_once(':') {
+                col_s.parse::<usize>().ok().zip(idx_s.parse::<usize>().ok())
+            } else {
+                rest.parse::<usize>().ok().map(|idx| (usize::MAX, idx))
+            };
+            if let Some((col_idx, idx)) = parsed {
+                let win_w_logical = (self.win_size.width as f32 / self.hidpi_scale.max(1.0)).max(340.0);
+                let max_cols = ((win_w_logical - 16.0) / crate::chrome_ui::WATERFALL_COL_WIDTH as f32)
+                    .floor()
+                    .max(1.0) as usize;
+                let changed = match self.popup.as_mut().map(|p| &mut p.kind) {
+                    Some(PopupKind::Bookmarks {
+                        root,
+                        path,
+                        base_depth,
+                        selected,
+                        ..
+                    }) => {
+                        let total_depth = path.len().saturating_sub(*base_depth) + 1;
+                        let start_col = total_depth.saturating_sub(max_cols);
+                        let target_len = if col_idx == usize::MAX {
+                            path.len()
+                        } else {
+                            (*base_depth + start_col + col_idx).min(path.len())
+                        };
+                        let parent_valid = self
+                            .bookmarks
+                            .resolve_folder(*root, &path[..target_len])
+                            .is_some_and(|(_, nodes)| matches!(nodes.get(idx), Some(BookmarkNode::Folder(_))));
+                        if !parent_valid {
+                            false
+                        } else if path.get(target_len) == Some(&idx) {
+                            // Clicking the already-expanded folder collapses its waterfall branch.
+                            path.truncate(target_len);
+                            *selected = None;
+                            true
+                        } else {
+                            path.truncate(target_len);
+                            path.push(idx);
+                            *selected = None;
+                            true
+                        }
+                    }
                     _ => false,
                 };
-                if !valid {
-                    return;
+                if changed {
+                    self.refresh_popup();
                 }
-                if let Some(PopupKind::Bookmarks { path, selected, .. }) = self.popup.as_mut().map(|p| &mut p.kind) {
-                    path.push(idx);
-                    *selected = None;
-                }
-                self.refresh_popup();
             }
         } else {
             let url = match action.strip_prefix("popup-open:") {
@@ -1713,9 +1820,19 @@ impl BrowserApp {
                 self.close_popup();
                 true
             }
-            KeyCode::Backspace if can_go_back => {
+            KeyCode::Backspace | KeyCode::ArrowLeft if can_go_back => {
                 if let Some(PopupKind::Bookmarks { path, selected, .. }) = self.popup.as_mut().map(|p| &mut p.kind) {
                     path.pop();
+                    *selected = None;
+                }
+                self.refresh_popup();
+                true
+            }
+            KeyCode::ArrowRight if matches!(chosen_node, Some(BookmarkNode::Folder(_))) => {
+                if let Some(idx) = cur_sel
+                    && let Some(PopupKind::Bookmarks { path, selected, .. }) = self.popup.as_mut().map(|p| &mut p.kind)
+                {
+                    path.push(eff_offset + idx);
                     *selected = None;
                 }
                 self.refresh_popup();

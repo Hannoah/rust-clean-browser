@@ -1,7 +1,11 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.6.0)
+## 이번 버전 (v0.6.1)
+
+- **북마크 중첩 폴더 워터폴(가로 확장) 팝업**: 폴더 안의 폴더를 클릭(또는 `→`)하면 같은 팝업을 덮어쓰지 않고 오른쪽에 나란히 새 컬럼이 슬라이드 인으로 열립니다. 이미 열린 폴더를 다시 누르거나 `←` / `Backspace`를 누르면 해당 컬럼이 접히며, 창 오른쪽 경계를 넘지 않도록 자동으로 좌측 이동·최대 열 수를 조절합니다.
+
+## v0.6.0
 
 - **macOS 복붙·편집 단축키(`Cmd+C/V/X/A/Z`) 수정**:
   - `vendor/wry`에 macOS 표준 `Edit` 메뉴(`Undo`/`Redo`/`Cut`/`Copy`/`Paste`/`Select All`)를 추가해 JS 모드(`WKWebView`)에서 복붙·잘라내기·전체선택·실행취소가 정상 동작합니다.

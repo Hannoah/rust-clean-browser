@@ -9,6 +9,26 @@ use crate::history::{SuggestKind, Suggestion};
 use crate::icons::{Icon, svg};
 use std::fmt::Write;
 
+pub const WATERFALL_COL_WIDTH: u32 = 268;
+
+pub fn bookmark_waterfall_width(col_count: usize) -> u32 {
+    if col_count <= 1 {
+        super::POPUP_WIDTH
+    } else {
+        (col_count as u32) * WATERFALL_COL_WIDTH
+    }
+}
+
+pub struct BookmarkPopupColumn<'a> {
+    pub title: &'a str,
+    pub nodes: &'a [BookmarkNode],
+    pub index_offset: usize,
+    pub selected: Option<usize>,
+    pub expanded_idx: Option<usize>,
+    pub parent_spec: &'a str,
+    pub can_add_folder: bool,
+}
+
 /// Ideal logical popup height for bookmark folder popups (32px rows + header + footer).
 pub fn estimate_popup_height(item_count: usize, can_go_back: bool) -> u32 {
     let rows_h = (item_count.max(1) as u32) * 32 + 16;
@@ -50,6 +70,14 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .ftr { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 12px; border-top: 1px solid var(--divider); background: var(--surface-2); font-size: 11.5px; font-weight: 500; color: var(--text-2); flex-shrink: 0; transition: background 80ms ease, color 80ms ease; }
 .ftr:hover { background: var(--hover); color: var(--text); }
 .ftr:hover .svg-ico { color: var(--accent); }
+.wf-shell { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: inset 0 1px 0 var(--tab-specular); }
+.wf-cols { display: flex; flex: 1; min-height: 0; width: 100%; overflow: hidden; }
+.wf-col { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; border-left: 1px solid var(--divider); background: var(--surface); }
+.wf-col:first-child { border-left: none; }
+@keyframes rb-col-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
+.wf-col.wf-new { animation: rb-col-in 110ms var(--ease-out) both; }
+.row.expanded { background: var(--accent-bg); color: var(--accent-text); font-weight: 600; }
+.row.expanded .arrow { color: var(--accent); transform: translateX(2px); }
 "#;
 
 /// Logical width of the page right-click menu.
@@ -591,76 +619,77 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
     crate::i18n::localize(&h)
 }
 
-pub fn render_bookmark_popup_html(
-    title: &str,
-    nodes: &[BookmarkNode],
-    can_go_back: bool,
-    index_offset: usize,
-    selected: Option<usize>,
-    parent_spec: &str,
-    can_add_folder: bool,
-) -> String {
-    let mut h = String::with_capacity(4096 + nodes.len() * 380);
+/// Renders one or more side-by-side waterfall columns for nested bookmark folders.
+pub fn render_bookmark_waterfall_html(columns: &[BookmarkPopupColumn<'_>]) -> String {
+    let mut h = String::with_capacity(4096 + columns.len() * 2048);
     h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
     h.push_str(THEME_CSS);
     h.push_str(POPUP_CSS);
-    h.push_str(r#"</style></head><body><div class="shell"><div class="hdr">"#);
-    if can_go_back {
-        let _ = write!(
-            h,
-            r#"<div class="back" data-action="popup-back" title="⟦뒤로⟧">{}</div>"#,
-            svg(Icon::ArrowLeft, 13),
-        );
-    } else {
-        let _ = write!(h, r#"<span class="hdr-ico">{}</span>"#, svg(Icon::Folder, 14));
-    }
-    let add_btn = if can_add_folder {
-        format!(
-            r#"<div class="hdr-btn" data-action="popup-add-folder" title="⟦새 폴더 추가⟧">{}</div>"#,
-            svg(Icon::FolderPlus, 13),
-        )
-    } else {
-        String::new()
-    };
-    let _ = write!(
-        h,
-        r#"<div class="hdr-title">{}</div>{add_btn}<span class="hdr-cnt num">{}</span></div><div class="list">"#,
-        html_escape(title),
-        nodes.len(),
-    );
+    h.push_str(r#"</style></head><body><div class="wf-shell"><div class="wf-cols">"#);
 
     let folder_svg = svg(Icon::Folder, 14);
     let chev_svg = svg(Icon::ChevronRight, 13);
     let edit_svg = svg(Icon::Edit, 12);
     let trash_svg = svg(Icon::Trash, 12);
-    for (idx, node) in nodes.iter().enumerate() {
-        let abs_idx = index_offset + idx;
-        let sel = if selected == Some(idx) { " sel" } else { "" };
-        let item_spec = format!("{parent_spec}-{abs_idx}");
-        let acts = format!(
-            r#"<span class="row-acts"><span class="ract" data-action="popup-edit:{item_spec}" title="⟦수정⟧">{edit_svg}</span><span class="ract danger" data-action="popup-del:{item_spec}" title="⟦삭제⟧">{trash_svg}</span></span>"#
+    let add_svg = svg(Icon::FolderPlus, 13);
+    let last_col = columns.len().saturating_sub(1);
+
+    for (col_idx, col) in columns.iter().enumerate() {
+        let col_cls = if col_idx == last_col && columns.len() > 1 {
+            "wf-col wf-new"
+        } else {
+            "wf-col"
+        };
+        let add_btn = if col.can_add_folder {
+            format!(
+                r#"<div class="hdr-btn" data-action="popup-add-folder:{}" title="⟦새 폴더 추가⟧">{add_svg}</div>"#,
+                html_escape(col.parent_spec),
+            )
+        } else {
+            String::new()
+        };
+        let _ = write!(
+            h,
+            r#"<div class="{col_cls}"><div class="hdr"><span class="hdr-ico">{folder_svg}</span><div class="hdr-title">{}</div>{add_btn}<span class="hdr-cnt num">{}</span></div><div class="list">"#,
+            html_escape(col.title),
+            col.nodes.len(),
         );
-        match node {
-            BookmarkNode::Folder(folder) => {
-                let _ = write!(
-                    h,
-                    r#"<div class="row{sel}" data-action="popup-enter:{abs_idx}" data-bm-spec="{item_spec}"><span class="fico">{folder_svg}</span><span class="title">{}</span>{acts}<span class="arrow">{chev_svg}</span></div>"#,
-                    html_escape(&truncate_chars(&folder.title, 26)),
-                );
-            }
-            BookmarkNode::Url(item) => {
-                let _ = write!(
-                    h,
-                    r#"<div class="row{sel}" data-action="popup-open:{url}" data-bm-spec="{item_spec}" data-bm-url="{url}">{fav}<span class="title">{name}</span>{acts}</div>"#,
-                    url = html_escape(&item.url),
-                    fav = favicon_html(&item.title, &item.url),
-                    name = html_escape(&truncate_chars(&item.title, 30)),
-                );
+        for (idx, node) in col.nodes.iter().enumerate() {
+            let abs_idx = col.index_offset + idx;
+            let is_expanded = matches!(node, BookmarkNode::Folder(_)) && col.expanded_idx == Some(abs_idx);
+            let cls = match (col.selected == Some(idx), is_expanded) {
+                (true, true) => "row sel expanded",
+                (true, false) => "row sel",
+                (false, true) => "row expanded",
+                (false, false) => "row",
+            };
+            let item_spec = format!("{}-{abs_idx}", col.parent_spec);
+            let acts = format!(
+                r#"<span class="row-acts"><span class="ract" data-action="popup-edit:{item_spec}" title="⟦수정⟧">{edit_svg}</span><span class="ract danger" data-action="popup-del:{item_spec}" title="⟦삭제⟧">{trash_svg}</span></span>"#
+            );
+            match node {
+                BookmarkNode::Folder(folder) => {
+                    let _ = write!(
+                        h,
+                        r#"<div class="{cls}" data-action="popup-enter:{col_idx}:{abs_idx}" data-bm-spec="{item_spec}"><span class="fico">{folder_svg}</span><span class="title">{}</span>{acts}<span class="arrow">{chev_svg}</span></div>"#,
+                        html_escape(&truncate_chars(&folder.title, 22)),
+                    );
+                }
+                BookmarkNode::Url(item) => {
+                    let _ = write!(
+                        h,
+                        r#"<div class="{cls}" data-action="popup-open:{url}" data-bm-spec="{item_spec}" data-bm-url="{url}">{fav}<span class="title">{name}</span>{acts}</div>"#,
+                        url = html_escape(&item.url),
+                        fav = favicon_html(&item.title, &item.url),
+                        name = html_escape(&truncate_chars(&item.title, 26)),
+                    );
+                }
             }
         }
-    }
-    if nodes.is_empty() {
-        h.push_str(r#"<div class="empty">⟦비어 있는 폴더입니다.⟧</div>"#);
+        if col.nodes.is_empty() {
+            h.push_str(r#"<div class="empty">⟦비어 있는 폴더입니다.⟧</div>"#);
+        }
+        h.push_str("</div></div>");
     }
     let _ = write!(
         h,

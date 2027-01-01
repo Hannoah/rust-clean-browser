@@ -10,14 +10,15 @@ pub use pages::{
     render_reading_list_page, render_welcome_page,
 };
 pub use popups::{
-    BOOKMARK_EDITOR_WIDTH, BOOKMARK_MENU_WIDTH, BookmarkMenuKind, CLEAR_DATA_WIDTH, PAGE_MENU_WIDTH, PaletteEntry,
-    PaletteFilter, PaletteIcon, SETTINGS_POPUP_WIDTH, SettingsPopupState, TAB_GROUP_MENU_WIDTH, bookmark_editor_height,
-    bookmark_menu_height, clear_data_height, downloads_popup_height, estimate_popup_height, page_menu_height,
-    palette_popup_height, render_bookmark_editor_html, render_bookmark_menu_html, render_bookmark_popup_html,
-    render_clear_data_html, render_command_palette_filters_html, render_command_palette_list_html,
-    render_command_palette_shell_html, render_downloads_popup_html, render_find_bar_html, render_page_menu_html,
-    render_settings_popup_html, render_suggest_popup_html, render_tab_group_menu_html, render_tab_menu_html,
-    settings_popup_height, suggest_popup_height, tab_group_menu_height, tab_menu_height,
+    BOOKMARK_EDITOR_WIDTH, BOOKMARK_MENU_WIDTH, BookmarkMenuKind, BookmarkPopupColumn, CLEAR_DATA_WIDTH,
+    PAGE_MENU_WIDTH, PaletteEntry, PaletteFilter, PaletteIcon, SETTINGS_POPUP_WIDTH, SettingsPopupState,
+    TAB_GROUP_MENU_WIDTH, WATERFALL_COL_WIDTH, bookmark_editor_height, bookmark_menu_height, bookmark_waterfall_width,
+    clear_data_height, downloads_popup_height, estimate_popup_height, page_menu_height, palette_popup_height,
+    render_bookmark_editor_html, render_bookmark_menu_html, render_bookmark_waterfall_html, render_clear_data_html,
+    render_command_palette_filters_html, render_command_palette_list_html, render_command_palette_shell_html,
+    render_downloads_popup_html, render_find_bar_html, render_page_menu_html, render_settings_popup_html,
+    render_suggest_popup_html, render_tab_group_menu_html, render_tab_menu_html, settings_popup_height,
+    suggest_popup_height, tab_group_menu_height, tab_menu_height,
 };
 pub use sidebar::{SidebarMotion, SidebarPicker, SidebarRenderState, chat_input_height, render_sidebar_html};
 pub use skeleton::{page_skeleton_key, render_page_skeleton_html};
@@ -2312,6 +2313,41 @@ mod motion_tests {
         assert!(!pinned.contains("tm:group-new"));
         assert!(render_tab_group_menu_html(1, crate::tabs::TabGroupColor::Purple, false).contains("tgm:color:purple"));
         assert!(render_clear_data_html(true, true, false, false).contains("cd:confirm"));
+        assert_eq!(bookmark_waterfall_width(1), POPUP_WIDTH);
+        assert_eq!(bookmark_waterfall_width(3), 3 * WATERFALL_COL_WIDTH);
+        let child_nodes = vec![BookmarkNode::Url(crate::bookmarks::BookmarkItem {
+            title: "Docs".into(),
+            url: "https://docs.rs/".into(),
+            note: String::new(),
+        })];
+        let root_nodes = vec![BookmarkNode::Folder(crate::bookmarks::BookmarkFolder {
+            title: "Rust".into(),
+            children: child_nodes.clone(),
+        })];
+        let wf = render_bookmark_waterfall_html(&[
+            BookmarkPopupColumn {
+                title: "Root",
+                nodes: &root_nodes,
+                index_offset: 0,
+                selected: None,
+                expanded_idx: Some(0),
+                parent_spec: "bar",
+                can_add_folder: true,
+            },
+            BookmarkPopupColumn {
+                title: "Rust",
+                nodes: &child_nodes,
+                index_offset: 0,
+                selected: None,
+                expanded_idx: None,
+                parent_spec: "bar-0",
+                can_add_folder: true,
+            },
+        ]);
+        assert!(wf.contains("wf-col wf-new"));
+        assert!(wf.contains("popup-enter:0:0"));
+        assert!(wf.contains("row expanded"));
+        assert!(wf.contains("https://docs.rs/"));
         for e in SearchEngine::ALL {
             let u = e.search_url("rust+browser");
             assert!(SearchEngine::is_search_url(&u), "{u}");
