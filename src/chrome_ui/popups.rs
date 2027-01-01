@@ -19,34 +19,37 @@ pub fn estimate_popup_height(item_count: usize, can_go_back: bool) -> u32 {
 
 const POPUP_CSS: &str = r#"
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
-.shell { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-strong); background: var(--surface); }
+.shell { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: inset 0 1px 0 var(--tab-specular); }
 .hdr { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; border-bottom: 1px solid var(--divider); background: var(--surface-2); flex-shrink: 0; }
 .back { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; color: var(--text-2); transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
 .back:hover { background: var(--hover); color: var(--text); }
 .back:active { transform: scale(0.9); }
-.hdr-ico { color: var(--text-2); display: inline-flex; }
-.hdr-title { flex: 1; font-size: 12px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; }
-.hdr-cnt { font-size: 11px; color: var(--text-2); padding: 1px 7px; border-radius: 999px; background: var(--surface-3); }
+.hdr-ico { color: var(--amber); display: inline-flex; }
+.hdr-title { flex: 1; font-size: 12px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; overflow: hidden; }
+.hdr-cnt { font-size: 10.5px; font-weight: 600; color: var(--text-2); padding: 1px 7px; border-radius: 999px; background: var(--surface-3); border: 1px solid var(--border); }
 .hdr-btn { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; color: var(--text-2); flex-shrink: 0; transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
-.hdr-btn:hover { background: var(--hover); color: var(--text); }
-.hdr-btn:active { background: var(--press); transform: scale(0.92); }
+.hdr-btn:hover { background: var(--hover); color: var(--accent); }
+.hdr-btn:active { background: var(--press); transform: scale(0.9); }
 .list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
-.row { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--text); transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
-.row:hover { background: var(--hover); }
-.row:active { background: var(--press); transform: scale(0.985); }
+.row { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--text); transition: background 80ms ease, color 80ms ease, box-shadow 80ms ease, transform 80ms var(--ease-out); }
+.row:hover { background: var(--hover); transform: translateX(2px); }
+.row:active { background: var(--press); transform: translateX(2px) scale(0.985); }
 .row.sel { background: var(--surface-3); color: var(--text); font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
-.fico { color: var(--amber); opacity: 0.85; display: inline-flex; flex-shrink: 0; }
+.fico { color: var(--amber); opacity: 0.9; display: inline-flex; flex-shrink: 0; transition: transform 80ms var(--ease-out); }
+.row:hover .fico { opacity: 1; transform: scale(1.06); }
 .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
-.row-acts { display: none; align-items: center; gap: 2px; flex-shrink: 0; }
-.row:hover .row-acts, .row.sel .row-acts { display: flex; }
+.row-acts { display: flex; align-items: center; gap: 2px; flex-shrink: 0; opacity: 0; transition: opacity 80ms ease; }
+.row:hover .row-acts, .row.sel .row-acts { opacity: 1; }
 .ract { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--text-3); flex-shrink: 0; transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
 .ract:hover { background: var(--press); color: var(--text); }
 .ract:active { transform: scale(0.9); }
 .ract.danger:hover { background: var(--danger-bg); color: var(--danger); }
-.arrow { color: var(--text-3); display: inline-flex; flex-shrink: 0; }
+.arrow { color: var(--text-3); display: inline-flex; flex-shrink: 0; transition: transform 90ms var(--ease-out), color 80ms ease; }
+.row:hover .arrow { color: var(--text-2); transform: translateX(2px); }
 .empty { padding: 18px; text-align: center; color: var(--text-3); font-size: 12px; }
-.ftr { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 12px; border-top: 1px solid var(--divider); background: var(--surface-2); font-size: 11.5px; color: var(--text-2); flex-shrink: 0; transition: background 70ms ease, color 70ms ease; }
+.ftr { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 12px; border-top: 1px solid var(--divider); background: var(--surface-2); font-size: 11.5px; font-weight: 500; color: var(--text-2); flex-shrink: 0; transition: background 80ms ease, color 80ms ease; }
 .ftr:hover { background: var(--hover); color: var(--text); }
+.ftr:hover .svg-ico { color: var(--accent); }
 "#;
 
 /// Logical width of the page right-click menu.
@@ -106,14 +109,16 @@ pub fn render_bookmark_menu_html(kind: BookmarkMenuKind) -> String {
     h.push_str(
         r#"
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
-.menu { width: 100%; height: 100%; padding: 5px; border: 1px solid var(--border-strong); border-radius: 0; background: var(--surface); }
-.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; color: var(--text); transition: background 60ms ease, color 60ms ease; }
-.mi:hover { background: var(--hover); }
-.mi:active { background: var(--press); }
-.mi .ico { color: var(--text-2); display: inline-flex; }
+.menu { width: 100%; height: 100%; padding: 5px; border: 1px solid var(--border-strong); border-radius: 0; background: var(--surface); box-shadow: inset 0 1px 0 var(--tab-specular); }
+.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; color: var(--text); transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
+.mi:hover { background: var(--hover); transform: translateX(1.5px); }
+.mi:active { background: var(--press); transform: translateX(1.5px) scale(0.98); }
+.mi .ico { color: var(--text-2); display: inline-flex; transition: color 70ms ease; }
+.mi:hover .ico { color: var(--text); }
 .mi.danger { color: var(--danger); }
 .mi.danger .ico { color: var(--danger); }
 .mi.danger:hover { background: var(--danger-bg); }
+.mi.danger:hover .ico { color: var(--danger); }
 .sep { height: 1px; margin: 4px 6px; background: var(--divider); }
 </style></head><body><div class="menu">"#,
     );
@@ -167,11 +172,12 @@ pub fn bookmark_editor_height(has_url: bool, has_error: bool) -> u32 {
 
 const BM_EDITOR_CSS: &str = r#"
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
-.ed-shell { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-strong); background: var(--surface); }
+.ed-shell { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: inset 0 1px 0 var(--tab-specular); }
 .ed-hdr { display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--divider); background: var(--surface-2); flex-shrink: 0; }
 .ed-title { font-size: 13px; font-weight: 700; color: var(--text); }
-.ed-close { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; color: var(--text-2); }
+.ed-close { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; color: var(--text-2); transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
 .ed-close:hover { background: var(--hover); color: var(--text); }
+.ed-close:active { transform: scale(0.9); }
 .ed-body { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .lbl { font-size: 11.5px; font-weight: 600; color: var(--text-2); }
@@ -179,6 +185,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
   width: 100%; height: 32px; padding: 0 10px; border-radius: 8px;
   border: 1px solid var(--border-strong); background: var(--omni);
   color: var(--text); font-size: 12.5px; outline: none; user-select: text; cursor: text;
+  transition: background 80ms ease, border-color 80ms ease, box-shadow 80ms ease;
 }
 .ed-input:focus { background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
 .ed-err { font-size: 11.5px; color: var(--danger); line-height: 1.3; }
@@ -187,9 +194,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
   display: inline-flex; align-items: center; justify-content: center; height: 28px; padding: 0 14px;
   border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface);
   font-size: 12px; font-weight: 600; color: var(--text);
+  transition: background 70ms ease, opacity 70ms ease, transform 70ms var(--ease-out);
 }
 .ed-btn:hover { background: var(--hover); }
-.ed-btn:active { background: var(--press); }
+.ed-btn:active { background: var(--press); transform: scale(0.96); }
 .ed-btn.primary { background: var(--ink); border-color: var(--ink); color: var(--ink-fg); }
 .ed-btn.primary:hover { opacity: 0.88; }
 "#;
@@ -246,14 +254,15 @@ pub fn render_page_menu_html(translated: bool, can_back: bool, can_forward: bool
     h.push_str(
         r#"
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
-.menu { width: 100%; height: 100%; padding: 5px; border: 1px solid var(--border-strong); border-radius: 0; background: var(--surface); }
-.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; color: var(--text); }
-.mi:hover { background: var(--hover); }
-.mi:active { background: var(--press); }
-.mi .ico { color: var(--text-2); display: inline-flex; }
+.menu { width: 100%; height: 100%; padding: 5px; border: 1px solid var(--border-strong); border-radius: 0; background: var(--surface); box-shadow: inset 0 1px 0 var(--tab-specular); }
+.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; color: var(--text); transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
+.mi:hover { background: var(--hover); transform: translateX(1.5px); }
+.mi:active { background: var(--press); transform: translateX(1.5px) scale(0.98); }
+.mi .ico { color: var(--text-2); display: inline-flex; transition: color 70ms ease; }
+.mi:hover .ico { color: var(--text); }
 .mi.off { color: var(--text-3); }
 .mi.off .ico { color: var(--text-3); }
-.mi.off:hover { background: transparent; }
+.mi.off:hover { background: transparent; transform: none; }
 .sep { height: 1px; margin: 4px 6px; background: var(--divider); }
 </style></head><body><div class="menu">"#,
     );
@@ -368,15 +377,16 @@ pub fn suggest_popup_height(rows: usize) -> u32 {
 
 const SUGGEST_CSS: &str = r#"
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
-.shell { display: flex; flex-direction: column; height: 100vh; border: 1px solid var(--border-strong); background: var(--surface); }
+.shell { display: flex; flex-direction: column; height: 100vh; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: inset 0 1px 0 var(--tab-specular); }
 .list { flex: 1; padding: 6px; overflow: hidden; }
 .row {
   position: relative; display: flex; align-items: center; gap: 10px;
   height: 38px; padding: 0 12px; border-radius: 9px;
   font-size: 13px; white-space: nowrap; overflow: hidden;
+  transition: background 75ms ease, color 75ms ease, box-shadow 75ms ease, transform 75ms var(--ease-out);
 }
-.row:hover { background: var(--hover); }
-.row.sel { background: var(--surface-3); color: var(--text); }
+.row:hover { background: var(--hover); transform: translateX(1.5px); }
+.row.sel { background: var(--surface-3); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
 .sico { width: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); flex-shrink: 0; }
 .row.sel .sico { color: var(--accent); }
 .main { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; overflow: hidden; }
@@ -563,7 +573,7 @@ pub enum PaletteIcon {
 
 const PALETTE_CSS: &str = r#"
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
-.shell { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-strong); background: var(--surface); }
+.shell { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: inset 0 1px 0 var(--tab-specular); }
 .search-row {
   display: flex; align-items: center; gap: 10px; height: 50px;
   padding: 0 14px; border-bottom: 1px solid var(--divider); background: var(--surface); flex-shrink: 0;
@@ -595,8 +605,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
   padding: 0 10px; border-radius: 9px; font-size: 13px; color: var(--text);
   transition: background 70ms ease, color 70ms ease, box-shadow 70ms ease, transform 70ms var(--ease-out);
 }
-.row:hover { background: var(--hover); }
-.row:active { background: var(--press); transform: scale(0.99); }
+.row:hover { background: var(--hover); transform: translateX(1.5px); }
+.row:active { background: var(--press); transform: translateX(1.5px) scale(0.99); }
 .row.sel {
   background: var(--surface-3); color: var(--text);
   box-shadow: inset 2px 0 0 var(--accent);
@@ -803,7 +813,8 @@ const DOWNLOADS_CSS: &str = r#"
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
 .dl-shell {
   display: flex; flex-direction: column; width: 100%; height: 100%;
-  border: 1px solid var(--border-strong); background: var(--surface);
+  border: 1px solid var(--border-strong); background: var(--surface-2);
+  box-shadow: inset 0 1px 0 var(--tab-specular);
 }
 .dl-hdr {
   display: flex; align-items: center; justify-content: space-between;
@@ -826,7 +837,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
   padding: 8px 10px; border-radius: 9px; border: 1px solid transparent;
   transition: background 70ms ease, border-color 70ms ease, transform 70ms var(--ease-out);
 }
-.dl-row:hover { background: var(--hover); border-color: var(--divider); }
+.dl-row:hover { background: var(--surface); border-color: var(--border); box-shadow: var(--shadow-xs); transform: translateY(-1px); }
 .dl-row:active { background: var(--press); transform: scale(0.99); }
 .dl-ico {
   width: 32px; height: 32px; border-radius: 8px;
@@ -1003,6 +1014,8 @@ pub struct SettingsPopupState<'a> {
     pub js_mode: bool,
     pub working_set_mb: f64,
     pub sleeping_count: usize,
+    /// Action id of the switch just flipped (`"toggle-bm-bar"` etc.) so only it animates.
+    pub toggled_action: Option<&'a str>,
     pub update_version: Option<&'a str>,
     pub sync_configured: bool,
     pub sync_signed_in: bool,
@@ -1018,12 +1031,13 @@ const SETTINGS_CSS: &str = r#"
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
 .set-shell {
   display: flex; flex-direction: column; width: 100%; height: 100%;
-  border: 1px solid var(--border-strong); background: var(--surface);
+  border: 1px solid var(--border-strong); background: var(--surface-2);
+  box-shadow: inset 0 1px 0 var(--tab-specular);
 }
 .set-hdr {
   display: flex; align-items: center; justify-content: space-between;
   height: 40px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--divider);
-  background: var(--surface-2); flex-shrink: 0;
+  background: var(--surface); flex-shrink: 0;
 }
 .set-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; color: var(--text); }
 .set-title-ico { color: var(--accent); display: inline-flex; }
@@ -1037,20 +1051,22 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
   transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out);
 }
 .set-close:hover { background: var(--hover); color: var(--text); }
-.set-close:active { transform: scale(0.92); }
-.set-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 9px; }
+.set-close:active { transform: scale(0.9); }
+.set-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 9px; background: var(--surface-2); }
 .set-sec { display: flex; flex-direction: column; gap: 5px; }
-.set-lbl { font-size: 10.5px; font-weight: 600; color: var(--text-3); padding: 0 2px; letter-spacing: 0.02em; }
+.set-lbl { font-size: 10.5px; font-weight: 600; color: var(--text-3); padding: 0 3px; letter-spacing: 0.02em; }
 .quick-bar { display: flex; gap: 5px; }
 .qbtn {
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   height: 32px; padding: 0 4px; border-radius: 9px;
-  border: 1px solid var(--border); background: var(--surface-2);
+  border: 1px solid var(--border); background: var(--surface);
+  box-shadow: var(--shadow-xs);
   font-size: 11px; font-weight: 600; color: var(--text); white-space: nowrap;
-  transition: background 70ms ease, border-color 70ms ease, transform 70ms var(--ease-out);
+  transition: background 80ms ease, border-color 80ms ease, box-shadow 90ms ease, transform 80ms var(--ease-out);
 }
-.qbtn:hover { background: var(--hover); border-color: var(--border-strong); }
-.qbtn:active { transform: scale(0.96); }
+.qbtn:hover { background: var(--surface); border-color: var(--border-strong); box-shadow: var(--shadow-sm); transform: translateY(-1px); }
+.qbtn:hover .svg-ico { color: var(--accent); }
+.qbtn:active { transform: scale(0.96); box-shadow: none; }
 .seg-bar {
   display: flex; gap: 3px; padding: 2px; border-radius: 9px;
   background: var(--surface-3); border: 1px solid var(--divider);
@@ -1058,66 +1074,76 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .seg-opt {
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   height: 26px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--text-2);
-  transition: background 80ms ease, color 80ms ease, box-shadow 80ms ease, transform 70ms var(--ease-out);
+  transition: background 90ms ease, color 80ms ease, box-shadow 90ms ease, transform 70ms var(--ease-out);
 }
 .seg-opt:hover { color: var(--text); }
-.seg-opt:active { transform: scale(0.97); }
+.seg-opt:active { transform: scale(0.96); }
 .seg-opt.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-xs); }
+.seg-opt.on .svg-ico { color: var(--accent); }
 .lang-row { display: flex; gap: 4px; }
 .lang-chip {
   flex: 1; display: inline-flex; align-items: center; justify-content: center;
   height: 26px; padding: 0 6px; border-radius: 7px;
-  border: 1px solid var(--border); background: var(--surface-2);
+  border: 1px solid var(--border); background: var(--surface);
   font-size: 11px; font-weight: 500; color: var(--text-2); white-space: nowrap;
   transition: background 80ms ease, color 80ms ease, border-color 80ms ease, transform 70ms var(--ease-out);
 }
 .lang-chip:hover { background: var(--hover); color: var(--text); border-color: var(--border-strong); }
 .lang-chip:active { transform: scale(0.96); }
-.lang-chip.on { background: var(--ink); border-color: var(--ink); color: var(--ink-fg); font-weight: 600; }
+.lang-chip.on { background: var(--ink); border-color: var(--ink); color: var(--ink-fg); font-weight: 600; box-shadow: var(--shadow-xs); }
 .tg-list {
   display: flex; flex-direction: column; border-radius: 10px;
-  border: 1px solid var(--border); background: var(--surface-2); overflow: hidden;
+  border: 1px solid var(--border); background: var(--surface); overflow: hidden;
+  box-shadow: var(--shadow-xs);
 }
 .tg-row {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   height: 32px; padding: 0 10px; border-bottom: 1px solid var(--divider);
   font-size: 12px; color: var(--text);
-  transition: background 70ms ease, opacity 70ms ease;
+  transition: background 75ms ease, opacity 75ms ease;
 }
 .tg-row:last-child { border-bottom: none; }
 .tg-row:hover { background: var(--hover); }
+.tg-row:hover .tg-ico { color: var(--accent); }
 .tg-row.off { opacity: 0.45; }
 .tg-row.off:hover { background: transparent; }
+.tg-row.off:hover .tg-ico { color: var(--text-2); }
 .tg-l { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
 .tg-r { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.tg-ico { color: var(--text-2); display: inline-flex; flex-shrink: 0; }
+.tg-ico { color: var(--text-2); display: inline-flex; flex-shrink: 0; transition: color 80ms ease; }
 .tg-badge {
   font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
   background: var(--surface-3); color: var(--text-2); white-space: nowrap;
 }
+@keyframes rb-sw-on { from { transform: translateX(0); } to { transform: translateX(13px); } }
+@keyframes rb-sw-off { from { transform: translateX(13px); } to { transform: translateX(0); } }
 .sw {
   position: relative; width: 30px; height: 17px; border-radius: 999px;
   background: var(--surface-3); border: 1px solid var(--border-strong); flex-shrink: 0;
-  transition: background 100ms ease, border-color 100ms ease;
+  transition: background 110ms ease, border-color 110ms ease, box-shadow 110ms ease;
 }
 .sw-knob {
   position: absolute; top: 2px; left: 2px; width: 11px; height: 11px;
   border-radius: 999px; background: var(--text-3);
-  transition: transform 110ms var(--ease-out), background 100ms ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
 }
 .sw.on { background: var(--accent); border-color: var(--accent); }
 .sw.on .sw-knob { transform: translateX(13px); background: #ffffff; }
+.sw.on.anim .sw-knob { animation: rb-sw-on 140ms var(--ease-out) both; }
+.sw.anim:not(.on) .sw-knob { animation: rb-sw-off 140ms var(--ease-out) both; }
 .act-grid { display: flex; flex-direction: column; gap: 5px; }
 .act-pair { display: flex; gap: 5px; }
 .act-row {
   flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px;
   height: 31px; padding: 0 10px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--surface);
+  box-shadow: var(--shadow-xs);
   font-size: 11.5px; font-weight: 500; color: var(--text); white-space: nowrap;
-  transition: background 70ms ease, border-color 70ms ease, transform 70ms var(--ease-out);
+  transition: background 80ms ease, border-color 80ms ease, box-shadow 90ms ease, transform 80ms var(--ease-out);
 }
-.act-row:hover { background: var(--hover); border-color: var(--border-strong); }
-.act-row:active { transform: scale(0.98); }
+.act-row:hover { background: var(--surface); border-color: var(--border-strong); box-shadow: var(--shadow-sm); transform: translateY(-1px); }
+.act-row:hover .svg-ico { color: var(--accent); }
+.act-row:active { transform: scale(0.98); box-shadow: none; }
 .act-row.primary { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .act-l { display: flex; align-items: center; gap: 6px; }
 .act-badge { font-size: 10.5px; color: var(--text-2); padding: 1px 6px; border-radius: 999px; background: var(--surface-3); }
@@ -1125,18 +1151,20 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .sync-btn {
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   height: 30px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
+  box-shadow: var(--shadow-xs);
   font-size: 11.5px; font-weight: 600; color: var(--text);
-  transition: background 70ms ease, border-color 70ms ease, transform 70ms var(--ease-out);
+  transition: background 80ms ease, border-color 80ms ease, box-shadow 90ms ease, transform 80ms var(--ease-out);
 }
-.sync-btn:hover { background: var(--hover); border-color: var(--border-strong); }
-.sync-btn:active { transform: scale(0.96); }
+.sync-btn:hover { background: var(--surface); border-color: var(--border-strong); box-shadow: var(--shadow-sm); transform: translateY(-1px); }
+.sync-btn:active { transform: scale(0.96); box-shadow: none; }
 .set-ftr {
   display: flex; align-items: center; justify-content: space-between;
   height: 34px; padding: 0 12px; border-top: 1px solid var(--divider);
-  background: var(--surface-2); font-size: 11.5px; color: var(--text-2); flex-shrink: 0;
-  transition: background 70ms ease, color 70ms ease;
+  background: var(--surface); font-size: 11.5px; color: var(--text-2); flex-shrink: 0;
+  transition: background 80ms ease, color 80ms ease;
 }
 .set-ftr:hover { background: var(--hover); color: var(--text); }
+.set-ftr:hover .svg-ico { color: var(--accent); }
 .set-flink { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 "#;
 
@@ -1147,11 +1175,13 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
     h.push_str(THEME_CSS);
     h.push_str(SETTINGS_CSS);
 
-    let toggle = |on: bool| -> &'static str {
-        if on {
-            r#"<span class="sw on"><span class="sw-knob"></span></span>"#
-        } else {
-            r#"<span class="sw"><span class="sw-knob"></span></span>"#
+    let toggle = |key: &str, on: bool| -> &'static str {
+        let anim = s.toggled_action == Some(key);
+        match (on, anim) {
+            (true, true) => r#"<span class="sw on anim"><span class="sw-knob"></span></span>"#,
+            (true, false) => r#"<span class="sw on"><span class="sw-knob"></span></span>"#,
+            (false, true) => r#"<span class="sw anim"><span class="sw-knob"></span></span>"#,
+            (false, false) => r#"<span class="sw"><span class="sw-knob"></span></span>"#,
         }
     };
     let theme_btn = |pref: ThemePreference, id: &str, icon: Icon, label: &str| {
@@ -1192,26 +1222,26 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
         format!(
             r#"<div class="tg-row" data-action="set:toggle-js"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦JS 호환 모드⟧</span></span>{}</div>"#,
             svg(Icon::Code, 13),
-            toggle(s.js_mode),
+            toggle("toggle-js", s.js_mode),
         )
     } else {
         format!(
             r#"<div class="tg-row off"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦JS 호환 모드⟧</span></span>{}</div>"#,
             svg(Icon::Code, 13),
-            toggle(false),
+            toggle("", false),
         )
     };
     let popup_row = if s.is_web_page {
         format!(
             r#"<div class="tg-row" data-action="set:toggle-popups"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦이 사이트 팝업 허용⟧</span></span>{}</div>"#,
             svg(Icon::ExternalLink, 13),
-            toggle(s.popup_allowed),
+            toggle("toggle-popups", s.popup_allowed),
         )
     } else {
         format!(
             r#"<div class="tg-row off"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦이 사이트 팝업 허용⟧</span></span>{}</div>"#,
             svg(Icon::ExternalLink, 13),
-            toggle(false),
+            toggle("", false),
         )
     };
 
@@ -1322,9 +1352,9 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
             13,
         ),
         lk_ico = svg(Icon::Lock, 13),
-        sw_bm = toggle(s.show_bookmarks_bar),
-        sw_flt = toggle(s.filter_enabled),
-        sw_https = toggle(s.https_only),
+        sw_bm = toggle("toggle-bm-bar", s.show_bookmarks_bar),
+        sw_flt = toggle("toggle-filter", s.filter_enabled),
+        sw_https = toggle("toggle-https-only", s.https_only),
         cpu_ico = svg(Icon::Cpu, 13),
         cmd_ico = svg(Icon::Command, 13),
     );

@@ -176,14 +176,14 @@ a:focus-visible, .ib:focus-visible, .ai-btn:focus-visible, .tile:focus-visible, 
 /* ── Motion: short, decelerating, consistent (fast 60ms · base 100–140ms) ── */
 :root { --ease-out: cubic-bezier(0.22, 1, 0.36, 1); }
 @keyframes rb-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes rb-drop { from { opacity: 0; transform: translateY(-6px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes rb-drop { from { opacity: 0; transform: translateY(-5px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes rb-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes rb-slide-l { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes rb-tab-in { from { opacity: 0; transform: translateY(8px) scale(0.94); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes rb-pulse { 0%, 100% { opacity: 0.42; } 50% { opacity: 1; } }
 .rb-in { animation: rb-rise 120ms var(--ease-out) both; }
 /* Popup windows: content drops in once when the popup opens (not on every refresh). */
-body.rb-enter > * { animation: rb-drop 100ms var(--ease-out) both; }
+body.rb-enter > * { animation: rb-drop 120ms var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
@@ -1420,10 +1420,12 @@ mod tests {
             js_mode: false,
             working_set_mb: 32.0,
             sleeping_count: 2,
+            toggled_action: Some("toggle-bm-bar"),
             update_version: Some("v0.5.50"),
             sync_configured: true,
             sync_signed_in: false,
         });
+        assert!(settings_html.contains("sw on anim"));
         assert!(settings_html.contains("set:theme:dark"));
         assert!(settings_html.contains("set:toggle-bm-bar"));
         assert!(settings_html.contains("set:toggle-js"));

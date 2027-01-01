@@ -83,7 +83,7 @@ pub(super) enum PopupKind {
     /// Recent downloads flyout (`Ctrl+J` or auto-opened on download start/finish).
     Downloads,
     /// Browser settings flyout (titlebar gear button).
-    Settings,
+    Settings { toggled_action: Option<String> },
     /// Right-click menu on a Clean-mode page (back/forward/reload/translate).
     PageMenu {
         translated: bool,
@@ -162,7 +162,7 @@ impl BrowserApp {
     }
 
     pub(super) fn has_settings_popup(&self) -> bool {
-        matches!(self.popup.as_ref().map(|p| &p.kind), Some(PopupKind::Settings))
+        matches!(self.popup.as_ref().map(|p| &p.kind), Some(PopupKind::Settings { .. }))
     }
 
     pub(super) fn close_popup(&mut self) {
@@ -175,7 +175,7 @@ impl BrowserApp {
                     | PopupKind::CommandPalette { .. }
                     | PopupKind::FindBar { .. }
                     | PopupKind::Downloads
-                    | PopupKind::Settings
+                    | PopupKind::Settings { .. }
                     | PopupKind::BookmarkEditor { .. }
             );
             if matches!(popup.kind, PopupKind::FindBar { .. }) {
@@ -282,7 +282,7 @@ impl BrowserApp {
                 render_downloads_popup_html(&self.downloads),
                 downloads_popup_height(self.downloads.len()),
             )),
-            PopupKind::Settings => {
+            PopupKind::Settings { toggled_action } => {
                 let active = &self.tabs[self.active_tab];
                 let is_web_page = !active.url.starts_with("rust://");
                 let popup_allowed =
@@ -310,6 +310,7 @@ impl BrowserApp {
                     js_mode: active.js_mode,
                     working_set_mb: self.cached_ram_mb,
                     sleeping_count,
+                    toggled_action: toggled_action.as_deref(),
                     update_version,
                     sync_configured,
                     sync_signed_in,
@@ -451,7 +452,7 @@ impl BrowserApp {
                 (win_w.max(DOWNLOADS_POPUP_WIDTH as f64 + 16.0) - DOWNLOADS_POPUP_WIDTH as f64 - 14.0).max(8.0),
                 chrome_h + 2.0,
             ),
-            PopupKind::Settings => (
+            PopupKind::Settings { .. } => (
                 (win_w.max(SETTINGS_POPUP_WIDTH as f64 + 16.0) - SETTINGS_POPUP_WIDTH as f64 - 10.0).max(8.0),
                 chrome_h + 2.0,
             ),
@@ -673,7 +674,7 @@ impl BrowserApp {
         self.show_popup(
             event_loop,
             KEY.to_string(),
-            PopupKind::Settings,
+            PopupKind::Settings { toggled_action: None },
             x,
             y,
             SETTINGS_POPUP_WIDTH,
@@ -1211,7 +1212,14 @@ impl BrowserApp {
                     self.handle_chrome_action(c, event_loop);
                 }
                 _ => {
+                    let is_toggle = matches!(
+                        cmd,
+                        "toggle-bm-bar" | "toggle-filter" | "toggle-https-only" | "toggle-popups" | "toggle-js"
+                    );
                     self.handle_chrome_action(cmd, event_loop);
+                    if let Some(PopupKind::Settings { toggled_action }) = self.popup.as_mut().map(|p| &mut p.kind) {
+                        *toggled_action = is_toggle.then(|| cmd.to_string());
+                    }
                     if self.has_settings_popup() {
                         self.refresh_popup();
                     }
