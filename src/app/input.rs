@@ -41,6 +41,7 @@ impl BrowserApp {
                 Err(_) => self.set_status_note(tr!("끌어 놓은 항목에서 파일을 찾지 못했습니다")),
             },
             WindowEvent::Focused(false) => {
+                self.hide_tooltip();
                 self.buttons = MouseEventButtons::None;
                 self.sidebar_pressed_action = None;
                 let mut need_chrome = false;
@@ -157,6 +158,7 @@ impl BrowserApp {
                 self.send_pointer_leave(id, primary, pos, UiRegion::Sidebar);
                 self.pointer_region = None;
                 self.set_hover_link(None);
+                self.hide_tooltip();
                 self.request_redraw();
             }
             WindowEvent::PointerMoved {
@@ -253,6 +255,24 @@ impl BrowserApp {
                 // No unconditional redraw: Blitz requests one when hover/selection changes.
                 self.dispatch_to_region(now_region, UiEvent::PointerMove(ev));
                 self.update_link_hover(now_region != UiRegion::Content);
+                let tip_coords = self.coords_for_region(position, now_region);
+                let tip = match now_region {
+                    UiRegion::Chrome => {
+                        super::tooltip::find_title_attr(&self.chrome_doc, tip_coords.client_x, tip_coords.client_y)
+                    }
+                    UiRegion::Sidebar => self
+                        .sidebar_doc
+                        .as_ref()
+                        .and_then(|d| super::tooltip::find_title_attr(d, tip_coords.client_x, tip_coords.client_y)),
+                    UiRegion::Content if self.active_webview.is_none() => self.tabs[self.active_tab]
+                        .doc
+                        .as_ref()
+                        .and_then(|d| super::tooltip::find_title_attr(d, tip_coords.client_x, tip_coords.client_y)),
+                    UiRegion::Content => None,
+                };
+                if let Some(win) = self.window.clone() {
+                    self.update_tooltip_for_window(&*win, position, tip);
+                }
             }
             WindowEvent::PointerButton {
                 button,
@@ -261,6 +281,7 @@ impl BrowserApp {
                 position,
                 ..
             } => {
+                self.hide_tooltip();
                 self.pointer_pos = position;
                 if state == ElementState::Pressed {
                     match button {
@@ -515,6 +536,7 @@ impl BrowserApp {
                 self.request_redraw();
             }
             WindowEvent::MouseWheel { delta, .. } if self.region_at(self.pointer_pos) != UiRegion::Chrome => {
+                self.hide_tooltip();
                 let region = self.region_at(self.pointer_pos);
                 if region == UiRegion::Content && primary_modifier(self.keyboard_modifiers.state()) {
                     let notches = match wheel_delta(delta) {

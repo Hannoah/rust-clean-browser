@@ -166,6 +166,7 @@ impl BrowserApp {
     }
 
     pub(super) fn close_popup(&mut self) {
+        self.hide_tooltip();
         self.close_context_popup(false);
         if let Some(mut popup) = self.popup.take() {
             let had_focus = matches!(
@@ -1454,6 +1455,7 @@ impl BrowserApp {
                 }
             }
             WindowEvent::Focused(false) => {
+                self.hide_tooltip();
                 // Keep FindBar open while scrolling the page, and keep a folder popup open
                 // while its layered right-click menu holds focus.
                 if !self.has_find_bar() && self.context_popup.is_none() {
@@ -1572,8 +1574,19 @@ impl BrowserApp {
                     crate::events::pointer_source_to_blitz_details(&source),
                 );
                 self.dispatch_popup_ui(UiEvent::PointerMove(ev));
-                if let Some(p) = &self.popup {
-                    p.window.request_redraw();
+                let (tip, pwin) = match &self.popup {
+                    Some(p) => {
+                        let c = p.coords(position);
+                        (
+                            super::tooltip::find_title_attr(&p.doc, c.client_x, c.client_y),
+                            Some(Arc::clone(&p.window)),
+                        )
+                    }
+                    None => (None, None),
+                };
+                if let Some(pwin) = pwin {
+                    self.update_tooltip_for_window(&*pwin, position, tip);
+                    pwin.request_redraw();
                 }
             }
             WindowEvent::PointerButton {
@@ -1583,6 +1596,7 @@ impl BrowserApp {
                 position,
                 ..
             } => {
+                self.hide_tooltip();
                 let Some(popup) = &mut self.popup else {
                     return;
                 };
@@ -1674,6 +1688,7 @@ impl BrowserApp {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                self.hide_tooltip();
                 let Some(popup) = &mut self.popup else {
                     return;
                 };

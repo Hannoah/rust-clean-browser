@@ -20,6 +20,7 @@ mod palette;
 mod popup;
 mod sidebar;
 mod suggest;
+mod tooltip;
 
 pub(crate) fn open_system_url(url: &url::Url) -> bool {
     if url.scheme() != "https" {
@@ -583,6 +584,8 @@ pub struct BrowserApp {
     follow_grab: Option<(i32, i32)>,
     /// Floating label window shown while a bookmark is dragged.
     drag_ghost: Option<drag::DragGhost>,
+    /// Floating HTML `title` tooltip window shown after hovering an element.
+    tooltip: Option<tooltip::TooltipState>,
     /// Content hash of the last persisted session snapshot (avoids redundant disk writes).
     last_session_hash: u64,
     geometry_save_due: Option<Instant>,
@@ -794,6 +797,7 @@ impl BrowserApp {
             popup_window: launch.popup,
             follow_grab: launch.follow,
             drag_ghost: None,
+            tooltip: None,
             last_session_hash: 0,
             geometry_save_due: None,
             initial_position: init_pos.map(|(x, y)| PhysicalPosition::new(x, y)),
@@ -2053,6 +2057,10 @@ impl ApplicationHandler for BrowserApp {
             if matches!(event, winit::event::WindowEvent::RedrawRequested) {
                 self.redraw_drag_ghost();
             }
+        } else if self.tooltip_owns(window_id) {
+            if matches!(event, winit::event::WindowEvent::RedrawRequested) {
+                self.redraw_tooltip();
+            }
         } else if self.window.as_ref().is_some_and(|w| w.id() == window_id) {
             self.handle_main_window_event(event_loop, event);
         }
@@ -2073,6 +2081,9 @@ impl ApplicationHandler for BrowserApp {
         }
         if self.drag_hover_deadline().is_some_and(|d| now >= d) {
             self.drag_hover_open(event_loop);
+        }
+        if self.tooltip_deadline().is_some_and(|d| now >= d) {
+            self.show_due_tooltip(event_loop);
         }
         if let Some(popup) = &mut self.popup
             && popup.next_anim_frame.is_some_and(|d| now >= d)
@@ -2101,6 +2112,7 @@ impl ApplicationHandler for BrowserApp {
             self.popup.as_ref().and_then(|p| p.next_anim_frame),
             self.context_popup.as_ref().and_then(|p| p.next_anim_frame),
             self.drag_hover_deadline(),
+            self.tooltip_deadline(),
         ]
         .into_iter()
         .flatten()

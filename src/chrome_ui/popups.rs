@@ -219,7 +219,7 @@ pub fn render_bookmark_editor_html(
     let _ = write!(
         h,
         r#"</style></head><body><div class="ed-shell">
-<div class="ed-hdr"><span class="ed-title">{heading}</span><div class="ed-close" data-action="bm-edit:cancel">{close}</div></div>
+<div class="ed-hdr"><span class="ed-title">{heading}</span><div class="ed-close" data-action="bm-edit:cancel" title="⟦닫기⟧">{close}</div></div>
 <div class="ed-body">
   <div class="field"><span class="lbl">⟦이름⟧</span><input id="bm-title-input" class="ed-input" type="text" value="{title}" /></div>
   {url_field}
@@ -297,7 +297,7 @@ pub fn render_bookmark_popup_html(
     if can_go_back {
         let _ = write!(
             h,
-            r#"<div class="back" data-action="popup-back">{}</div>"#,
+            r#"<div class="back" data-action="popup-back" title="⟦뒤로⟧">{}</div>"#,
             svg(Icon::ArrowLeft, 13),
         );
     } else {
@@ -759,9 +759,9 @@ pub fn render_find_bar_html(query: &str, count_label: &str, no_match: bool) -> S
 <span class="find-ico">{search}</span>
 <input id="find-input" type="text" value="{q}" placeholder="⟦페이지 내 찾기...⟧" />
 <span id="find-count" class="{cnt_cls}">{cnt}</span>
-<div class="fbtn" data-action="find-prev">{up}</div>
-<div class="fbtn" data-action="find-next">{down}</div>
-<div class="fbtn" data-action="find-close">{close}</div>
+<div class="fbtn" data-action="find-prev" title="⟦이전 찾기⟧">{up}</div>
+<div class="fbtn" data-action="find-next" title="⟦다음 찾기⟧">{down}</div>
+<div class="fbtn" data-action="find-close" title="⟦닫기⟧">{close}</div>
 </div></body></html>"#,
         search = svg(Icon::Search, 14),
         q = html_escape(query),
@@ -896,7 +896,7 @@ pub fn render_downloads_popup_html(items: &[DownloadItem]) -> String {
         r#"</style></head><body><div class="dl-shell">
 <div class="dl-hdr">
   <div class="dl-title"><span class="dl-title-ico">{dl_ico}</span><span>⟦다운로드⟧{count_badge}</span></div>
-  <div class="dl-hdr-acts">{clear_btn}<div class="dl-hbtn" data-action="dl-close">{close_ico}</div></div>
+  <div class="dl-hdr-acts">{clear_btn}<div class="dl-hbtn" data-action="dl-close" title="⟦닫기⟧">{close_ico}</div></div>
 </div>
 <div class="dl-list">"#,
         dl_ico = svg(Icon::Download, 14),
@@ -1258,7 +1258,7 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
         r#"</style></head><body><div class="set-shell">
 <div class="set-hdr">
   <div class="set-title"><span class="set-title-ico">{gear}</span><span>⟦설정⟧</span></div>
-  <div class="set-close" data-action="set:close">{close}</div>
+  <div class="set-close" data-action="set:close" title="⟦닫기⟧">{close}</div>
 </div>
 <div class="set-body">
   <div class="quick-bar">

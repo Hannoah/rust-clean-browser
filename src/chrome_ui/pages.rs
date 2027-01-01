@@ -751,7 +751,7 @@ pub fn render_history_page(history: &History, current_url: &str) -> String {
             let del_q: String = url::form_urlencoded::byte_serialize(item.url.as_bytes()).collect();
             let _ = write!(
                 body,
-                r#"<div class="row-wrap"><a class="row" href="{url}">{fav}<span class="htitle">{title}</span><span class="hurl">{url_short}</span><span class="hcnt num">{cnt}⟦회⟧</span><span class="htime num">{ago}</span></a><a class="rdel" href="rust://history?del={del_q}">{trash_svg}</a></div>"#,
+                r#"<div class="row-wrap"><a class="row" href="{url}">{fav}<span class="htitle">{title}</span><span class="hurl">{url_short}</span><span class="hcnt num">{cnt}⟦회⟧</span><span class="htime num">{ago}</span></a><a class="rdel" href="rust://history?del={del_q}" title="⟦삭제⟧">{trash_svg}</a></div>"#,
                 url = html_escape(&item.url),
                 fav = favicon_html(&item.title, &item.url),
                 title = html_escape(&truncate_chars(title, 44)),

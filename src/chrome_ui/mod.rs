@@ -644,8 +644,9 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         };
         let _ = write!(
             h,
-            r#"<div class="{cls}{drag_cls}{enter_cls}"{enter_style} data-action="tab:{idx}"{bm_attr}>{fav}<span class="tab-title">{title}</span>{mode_badge}<span class="tab-close" data-action="close-tab:{idx}">{close_svg}</span></div>"#,
+            r#"<div class="{cls}{drag_cls}{enter_cls}"{enter_style} data-action="tab:{idx}"{bm_attr}>{fav}<span class="tab-title">{title}</span>{mode_badge}<span class="tab-close" data-action="close-tab:{idx}" title="{t_close}">{close_svg}</span></div>"#,
             title = html_escape(&truncate_chars(&tab.title, 26)),
+            t_close = tr!("탭 닫기"),
         );
         if !is_active && !next_active && idx + 1 < state.tabs.len() {
             h.push_str(r#"<div class="tab-sep"></div>"#);
@@ -665,11 +666,18 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     );
     if CUSTOM_WINDOW_CONTROLS {
         let max_svg = svg(if state.maximized { Icon::Restore } else { Icon::Maximize }, 11);
+        let max_tip = if state.maximized {
+            tr!("복원")
+        } else {
+            tr!("최대화")
+        };
         let _ = write!(
             h,
-            r#"<div class="winctl"><div class="wbtn" data-action="win-min">{min}</div><div class="wbtn" data-action="win-max">{max_svg}</div><div class="wbtn close" data-action="win-close">{close}</div></div>"#,
+            r#"<div class="winctl"><div class="wbtn" data-action="win-min" title="{t_min}">{min}</div><div class="wbtn" data-action="win-max" title="{max_tip}">{max_svg}</div><div class="wbtn close" data-action="win-close" title="{t_close}">{close}</div></div>"#,
             min = svg(Icon::Minimize, 11),
             close = svg(Icon::Close, 11),
+            t_min = tr!("최소화"),
+            t_close = tr!("닫기"),
         );
     }
     h.push_str("</div>");
@@ -909,7 +917,8 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         if state.bookmarks.bar.len() > shown_bar {
             let _ = write!(
                 h,
-                r#"<div class="chip num" data-action="bm-popup:overflow:{shown_bar}"><span class="fico">{}</span><span>{}</span></div>"#,
+                r#"<div class="chip num" data-action="bm-popup:overflow:{shown_bar}" title="{}"><span class="fico">{}</span><span>{}</span></div>"#,
+                tr!("북마크 더보기"),
                 svg(Icon::ChevronRight, 12),
                 state.bookmarks.bar.len() - shown_bar
             );
@@ -972,11 +981,18 @@ fn push_popup_chrome(h: &mut String, state: &ChromeRenderState<'_>, active: &Tab
     );
     if CUSTOM_WINDOW_CONTROLS {
         let max_svg = svg(if state.maximized { Icon::Restore } else { Icon::Maximize }, 11);
+        let max_tip = if state.maximized {
+            tr!("복원")
+        } else {
+            tr!("최대화")
+        };
         let _ = write!(
             h,
-            r#"<div class="winctl"><div class="wbtn" data-action="win-min">{min}</div><div class="wbtn" data-action="win-max">{max_svg}</div><div class="wbtn close" data-action="win-close">{close}</div></div>"#,
+            r#"<div class="winctl"><div class="wbtn" data-action="win-min" title="{t_min}">{min}</div><div class="wbtn" data-action="win-max" title="{max_tip}">{max_svg}</div><div class="wbtn close" data-action="win-close" title="{t_close}">{close}</div></div>"#,
             min = svg(Icon::Minimize, 11),
             close = svg(Icon::Close, 11),
+            t_min = tr!("최소화"),
+            t_close = tr!("닫기"),
         );
     }
     let (lead_cls, lead_svg) = if is_suspicious_host(&active.url) || active.url.starts_with("http://") {
@@ -1006,6 +1022,22 @@ pub(super) fn push_url_chip(h: &mut String, item: &BookmarkItem, src_spec: &str,
         src = html_escape(src_spec),
         fav = favicon_html(&item.title, &item.url),
     );
+}
+
+pub fn render_tooltip_html(text: &str) -> String {
+    let h = format!(
+        r#"<!DOCTYPE html><html><head><meta charset="utf-8"><style>{THEME_CSS}
+html, body {{ margin: 0; padding: 0; overflow: hidden; background: var(--surface); }}
+.tt {{
+  display: inline-block; max-width: 340px; padding: 5px 9px;
+  background: var(--surface); border: 1px solid var(--border-strong);
+  font-size: 11.5px; font-weight: 500; line-height: 1.3; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}}
+</style></head><body><div class="tt">{t}</div></body></html>"#,
+        t = html_escape(text),
+    );
+    crate::i18n::localize(&h)
 }
 
 // ── Bottom-Left Link Hover Preview Pill (Blitz Content) ──
