@@ -407,7 +407,12 @@ pub(super) fn client_origin_on_screen(win: &dyn winit::window::Window) -> winit:
             }
         }
     }
-    win.surface_position()
+    let inner = win.surface_position();
+    // winit 0.31's `surface_position()` is relative to the window frame, not the desktop.
+    match win.outer_position() {
+        Ok(outer) => winit::dpi::PhysicalPosition::new(outer.x + inner.x, outer.y + inner.y),
+        Err(_) => inner,
+    }
 }
 
 /// Returns whether the primary mouse button is currently held down at the OS level.

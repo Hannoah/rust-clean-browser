@@ -1,7 +1,15 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.47)
+## 이번 버전 (v0.5.48)
+
+- 북마크 동기화·가져오기 문구를 명확하게 정리했습니다.
+  - 로컬 Chrome 북마크 단방향 가져오기 문구를 `Chrome에서 가져오기`(상태 메시지: `Chrome 북마크 {n}개 가져옴`)로 통일했습니다.
+  - 클라우드 동기화 설명에 다른 기기의 Rust Clean Browser와만 동기화되며 Google 계정은 로그인용임을 명시했습니다.
+- 북마크 수정·폴더 이름 변경·새 폴더 추가 팝업의 높이가 부족해 하단 버튼 영역이 잘리던 문제를 수정했습니다.
+- macOS에서 북마크 우클릭 메뉴·팝업이 화면 좌상단 등 엉뚱한 위치에 뜨던 좌표 계산 오류(`winit 0.31`의 `surface_position()`)를 수정했습니다.
+
+## v0.5.47
 
 - macOS와 Windows의 Rust Clean Browser 간 북마크 동기화를 추가했습니다. Google OAuth 테스트 사용자로 연결할 수 있습니다.
 - 새 북마크는 북마크바 맨 뒤에 추가됩니다.

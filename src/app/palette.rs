@@ -427,7 +427,7 @@ impl BrowserApp {
             ),
             (
                 "sync-chrome".into(),
-                tr!("Chrome 북마크 다시 동기화"),
+                tr!("Chrome에서 가져오기"),
                 tr!("로컬 Chrome 프로필 북마크 가져오기"),
                 "",
                 PaletteIcon::Command,
@@ -492,7 +492,7 @@ impl BrowserApp {
             commands.push((
                 "bookmark-sync-login".into(),
                 tr!("북마크 동기화 로그인"),
-                tr!("Google 계정으로 기기 연결"),
+                tr!("다른 기기의 Rust Clean Browser와만 동기화 · Google은 로그인용"),
                 "",
                 PaletteIcon::Command,
                 "bookmark sync google sign in",

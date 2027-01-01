@@ -160,7 +160,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 pub const BOOKMARK_EDITOR_WIDTH: u32 = 360;
 
 pub fn bookmark_editor_height(has_url: bool, has_error: bool) -> u32 {
-    (if has_url { 214 } else { 156 }) + if has_error { 24 } else { 0 }
+    (if has_url { 236 } else { 172 }) + if has_error { 36 } else { 0 }
 }
 
 const BM_EDITOR_CSS: &str = r#"
@@ -170,7 +170,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .ed-title { font-size: 13px; font-weight: 700; color: var(--text); }
 .ed-close { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; color: var(--text-2); }
 .ed-close:hover { background: var(--hover); color: var(--text); }
-.ed-body { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 10px; }
+.ed-body { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .lbl { font-size: 11.5px; font-weight: 600; color: var(--text-2); }
 .ed-input {

@@ -604,7 +604,7 @@ impl BrowserApp {
                     .unwrap_or_else(|| "rust://bookmarks".to_string());
                 if parse_query_param(&url, "sync").as_deref() == Some("1") {
                     match self.bookmarks.import_from_chrome() {
-                        Ok(n) => self.set_status_note(&tr!("Chrome 북마크 {n}개 동기화", n = n)),
+                        Ok(n) => self.set_status_note(&tr!("Chrome 북마크 {n}개 가져옴", n = n)),
                         Err(e) => self.set_status_note(&e),
                     }
                     self.tabs[idx].url = "rust://bookmarks".to_string();

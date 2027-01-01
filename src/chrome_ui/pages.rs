@@ -59,7 +59,7 @@ pub fn render_welcome_page(sources: &[String], dark_mode: bool) -> String {
         r#"</style></head><body><div class="wcard">
   <div class="wemblem">{emblem}</div>
   <h1>⟦빠르고 가벼운 브라우저에 오신 것을 환영합니다⟧</h1>
-  <p>⟦다른 브라우저의 북마크를 가져올까요? 지금 하지 않아도 나중에⟧<br/>⟦명령 팔레트에서 “Chrome 북마크 다시 동기화”로 가져올 수 있습니다.⟧</p>
+  <p>⟦다른 브라우저의 북마크를 가져올까요? 지금 하지 않아도 나중에⟧<br/>⟦명령 팔레트에서 “Chrome에서 가져오기”로 가져올 수 있습니다.⟧</p>
   <div class="wsrcs">{buttons}</div>
   <div class="wlang">{langs}</div>
   <div class="wskip"><a href="rust://welcome?skip=1">⟦건너뛰고 시작하기 →⟧</a></div>
@@ -583,7 +583,7 @@ pub fn render_bookmarks_page(bookmarks: &BookmarkStore, current_url: &str, drop_
         h,
         r#"</style></head><body>
 <div class="top"><div class="brand"><span class="brand-ico">{bm_ico}</span><span class="num">⟦북마크⟧ ({total})</span></div>
-<div class="search"><input id="bm-search" type="text" value="{search_val}" placeholder="⟦북마크 제목 또는 URL 검색 (Enter)⟧" /><a class="btn" href="rust://bookmarks">⟦전체⟧</a><a class="btn" href="rust://bookmarks?sync=1">{sync_ico}<span>⟦Chrome 동기화⟧</span></a></div></div>
+<div class="search"><input id="bm-search" type="text" value="{search_val}" placeholder="⟦북마크 제목 또는 URL 검색 (Enter)⟧" /><a class="btn" href="rust://bookmarks">⟦전체⟧</a><a class="btn" href="rust://bookmarks?sync=1">{sync_ico}<span>⟦Chrome에서 가져오기⟧</span></a></div></div>
 <div class="layout"><div class="side">{side}</div><div class="main"><div class="ptitle-row"><h2 class="ptitle">{heading}</h2>{add_folder_btn}</div>{body}</div></div>
 </body></html>"#,
         bm_ico = svg(Icon::Bookmark, 18),

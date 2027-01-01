@@ -530,7 +530,7 @@ impl BrowserApp {
                 }
                 "sync-chrome" => {
                     let msg = match self.bookmarks.import_from_chrome() {
-                        Ok(n) => tr!("Chrome 북마크 {n}개 동기화", n = n),
+                        Ok(n) => tr!("Chrome 북마크 {n}개 가져옴", n = n),
                         Err(e) => e,
                     };
                     self.set_status_note(&msg);
