@@ -1,7 +1,11 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.53)
+## 이번 버전 (v0.5.54)
+
+- **`설정` 팝업 헤더**의 `설정` 제목 옆에 현재 버전 배지(`v0.5.54`)를 표시했습니다.
+
+## v0.5.53
 
 - **강력 새로고침**(`Cmd/Ctrl+Shift+R`, `Cmd/Ctrl+F5`, `Shift+F5`)이 정상 동작하도록 수정했습니다. (Clean 모드: 캐시 제거 + `no-cache` 재요청, JS 모드: macOS `WKWebView` 네이티브 `reloadFromOrigin()`)
 - **macOS JS 모드(WebView) 포커스 시 `Cmd` 단축키 미동작 수정**: `WryWebView::performKeyEquivalent:`에서 `keyCode()` 기준으로 브라우저 단축키(`Cmd+R`/`Cmd+Shift+R`/`Cmd+K`/`Cmd+T`/`Cmd+W`/`Cmd+L`/`Cmd+F` 등)를 앱으로 직접 전달합니다. 한글 입력 상태에서도 동작하며 `Cmd+C/V/X/A/Z` 등 편집 단축키는 기존대로 유지됩니다.

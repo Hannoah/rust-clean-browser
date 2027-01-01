@@ -1027,6 +1027,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 }
 .set-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; color: var(--text); }
 .set-title-ico { color: var(--accent); display: inline-flex; }
+.set-ver {
+  font-size: 10.5px; font-weight: 600; color: var(--text-3);
+  padding: 1px 6px; border-radius: 999px; background: var(--surface-3);
+}
 .set-close {
   display: flex; align-items: center; justify-content: center;
   width: 24px; height: 24px; border-radius: 999px; color: var(--text-2);
@@ -1257,7 +1261,7 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
         h,
         r#"</style></head><body><div class="set-shell">
 <div class="set-hdr">
-  <div class="set-title"><span class="set-title-ico">{gear}</span><span>⟦설정⟧</span></div>
+  <div class="set-title"><span class="set-title-ico">{gear}</span><span>⟦설정⟧</span><span class="set-ver num">v{ver}</span></div>
   <div class="set-close" data-action="set:close" title="⟦닫기⟧">{close}</div>
 </div>
 <div class="set-body">
@@ -1299,6 +1303,7 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
 </div>
 </div></body></html>"#,
         gear = svg(Icon::Settings, 14),
+        ver = env!("CARGO_PKG_VERSION"),
         close = svg(Icon::Close, 13),
         hist_ico = svg(Icon::History, 12),
         bm_ico = svg(Icon::Bookmark, 12),

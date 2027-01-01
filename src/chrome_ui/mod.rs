@@ -1432,6 +1432,7 @@ mod tests {
         assert!(settings_html.contains("12개 차단"));
         assert!(settings_html.contains("32 MB"));
         assert!(settings_html.contains("2절전"));
+        assert!(settings_html.contains(concat!("v", env!("CARGO_PKG_VERSION"))));
         assert!(settings_html.contains("v0.5.50"));
         let mut sdoc = blitz_html::HtmlDocument::from_html(
             &settings_html,
