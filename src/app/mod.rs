@@ -153,6 +153,7 @@ pub enum AppEvent {
     Reload {
         hard: bool,
     },
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     WebViewShortcut {
         code: winit::keyboard::KeyCode,
         shift: bool,
@@ -1251,7 +1252,7 @@ impl BrowserApp {
         let page_url_js = serde_json::to_string(&page_url).unwrap_or_else(|_| "\"\"".to_string());
         let script = format!(
             r#"(function () {{
-  const pageUrl = {page_url_js} || location.href;
+  const pageUrl = /^https?:\/\//i.test(location.href) ? location.href : {page_url_js};
   const links = Array.from(document.querySelectorAll('link[rel]'), l => ({{
     rel: l.rel || '',
     href: l.href || '',
@@ -1314,7 +1315,11 @@ impl BrowserApp {
     drawAndPost(target, false);
   }} else {{
     fetch(target, {{ credentials: 'include' }})
-      .then(r => {{ if (!r.ok) throw new Error('http'); return r.blob(); }})
+      .then(r => {{
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        if (!r.ok || ct.includes('text/html')) throw new Error('http');
+        return r.blob();
+      }})
       .then(blob => {{
         if (!blob.size || blob.size > 512 * 1024) throw new Error('size');
         drawAndPost(URL.createObjectURL(blob), true);

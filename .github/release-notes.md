@@ -1,7 +1,16 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.56)
+## 이번 버전 (v0.5.57)
+
+- **Windows CI `cargo clippy --all-targets -- -D warnings` 실패 수정**:
+  - `src/app/mod.rs`의 `AppEvent::WebViewShortcut`에 `#[cfg_attr(not(target_os = "macos"), allow(dead_code))]`를 추가했습니다.
+  - `src/bookmark_sync.rs` 상단에 있던 `#[cfg(test)] mod tests`를 파일 하단으로 이동해 `clippy::items_after_test_module`을 해소했습니다.
+- **파비콘 오귀속 및 모노그램 색상 불일치 수정**:
+  - JS 모드 WebView 파비콘 캡처 시 지연된 탭 URL 대신 실제 `location.href`를 사용해, 로그인/SSO 리다이렉트 중 다른 사이트 아이콘이 잘못 저장되지 않도록 수정했고 HTML 응답(`text/html`)을 조기에 거릅니다.
+  - 캐시되지 않은 사이트의 모노그램 배지 색상을 전체 URL(쿼리 포함) 대신 호스트 기준으로 해시해 같은 사이트가 항상 같은 색으로 표시됩니다.
+
+## v0.5.56
 
 - **CI `cargo clippy --all-targets -- -D warnings` 실패 수정**:
   - `src/app/popup.rs`의 `show_popup`에 기존 `build_popup_window` 관례와 동일하게 `#[allow(clippy::too_many_arguments)]`를 추가했습니다.

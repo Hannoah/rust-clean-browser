@@ -1099,7 +1099,7 @@ pub(super) fn monogram_badge(title: &str, url: &str) -> (char, &'static str) {
         .find(|c| c.is_alphanumeric())
         .map(|c| c.to_ascii_uppercase())
         .unwrap_or('•');
-    let hash: usize = url
+    let hash: usize = source
         .bytes()
         .fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
     (ch, PALETTE[hash % PALETTE.len()])
@@ -2079,5 +2079,12 @@ mod motion_tests {
         let (off_html, _) = render("https://e.test", false);
         assert!(!off_html.contains("cpill ctx on"), "{off_html}");
         assert!(off_html.contains("chat-toggle-page"), "{off_html}");
+    }
+
+    #[test]
+    fn monogram_badge_is_consistent_per_host() {
+        let a = monogram_badge("Copilot", "https://m365.cloud.microsoft/chat");
+        let b = monogram_badge("코파일럿", "https://m365.cloud.microsoft/chat?fromCode=cmcv2&auth=2");
+        assert_eq!(a, b);
     }
 }

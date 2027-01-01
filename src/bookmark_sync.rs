@@ -1,47 +1,3 @@
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[tokio::test]
-    async fn loopback_requires_matching_state() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let receiver = tokio::spawn(google_code(listener, "expected".into()));
-        for (state, status) in [("wrong", "400"), ("expected", "200")] {
-            let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
-            stream
-                .write_all(format!("GET /callback?state={state}&code=example HTTP/1.1\r\n\r\n").as_bytes())
-                .await
-                .unwrap();
-            let mut response = String::new();
-            stream.read_to_string(&mut response).await.unwrap();
-            assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
-        }
-        assert_eq!(receiver.await.unwrap().unwrap(), "example");
-    }
-
-    #[test]
-    fn initial_merge_preserves_nested_bookmarks() {
-        let folder = |url| json!({"bar":[{"kind":"folder","title":"Work","children":[{"kind":"url","url":url,"title":"Link"}]}],"other":[],"custom":[]});
-        let a = folder("https://a.example");
-        let b = folder("https://b.example");
-        let merged = choose(None, &a, &b, false).unwrap();
-        assert_eq!(merged["bar"][0]["children"].as_array().unwrap().len(), 2);
-    }
-
-    #[test]
-    fn sync_decisions_preserve_deletions_and_conflicts() {
-        let old = json!({"bar":[],"other":[],"custom":[{"url":"https://example.com","title":"One"}]});
-        let empty = json!({"bar":[],"other":[],"custom":[]});
-        let edited = json!({"bar":[],"other":[],"custom":[{"url":"https://example.com","title":"Two"}]});
-        assert_eq!(choose(Some(&old), &old, &empty, false), Some(empty.clone()));
-        assert_eq!(choose(Some(&old), &empty, &old, false), Some(empty.clone()));
-        assert_eq!(choose(Some(&old), &empty, &edited, false), None);
-        assert_eq!(choose(None, &empty, &edited, false), Some(edited));
-    }
-}
-
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -348,4 +304,48 @@ fn union(local: &[Value], remote: &[Value]) -> Vec<Value> {
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn loopback_requires_matching_state() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let receiver = tokio::spawn(google_code(listener, "expected".into()));
+        for (state, status) in [("wrong", "400"), ("expected", "200")] {
+            let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+            stream
+                .write_all(format!("GET /callback?state={state}&code=example HTTP/1.1\r\n\r\n").as_bytes())
+                .await
+                .unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).await.unwrap();
+            assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
+        }
+        assert_eq!(receiver.await.unwrap().unwrap(), "example");
+    }
+
+    #[test]
+    fn initial_merge_preserves_nested_bookmarks() {
+        let folder = |url| json!({"bar":[{"kind":"folder","title":"Work","children":[{"kind":"url","url":url,"title":"Link"}]}],"other":[],"custom":[]});
+        let a = folder("https://a.example");
+        let b = folder("https://b.example");
+        let merged = choose(None, &a, &b, false).unwrap();
+        assert_eq!(merged["bar"][0]["children"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn sync_decisions_preserve_deletions_and_conflicts() {
+        let old = json!({"bar":[],"other":[],"custom":[{"url":"https://example.com","title":"One"}]});
+        let empty = json!({"bar":[],"other":[],"custom":[]});
+        let edited = json!({"bar":[],"other":[],"custom":[{"url":"https://example.com","title":"Two"}]});
+        assert_eq!(choose(Some(&old), &old, &empty, false), Some(empty.clone()));
+        assert_eq!(choose(Some(&old), &empty, &old, false), Some(empty.clone()));
+        assert_eq!(choose(Some(&old), &empty, &edited, false), None);
+        assert_eq!(choose(None, &empty, &edited, false), Some(edited));
+    }
 }
