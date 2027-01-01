@@ -19,7 +19,9 @@ use anyrender_vello_cpu::VelloCpuWindowRenderer;
 use blitz_dom::{Document, EventDriver};
 use blitz_html::HtmlDocument;
 use blitz_paint::paint_scene;
-use blitz_traits::events::{BlitzWheelEvent, MouseEventButtons, PointerCoords, PointerDetails, UiEvent};
+use blitz_traits::events::{
+    BlitzWheelDelta, BlitzWheelEvent, MouseEventButtons, PointerCoords, PointerDetails, UiEvent,
+};
 use blitz_traits::shell::{ShellProvider, Viewport};
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -133,6 +135,20 @@ impl BrowserApp {
         self.popup.as_ref().is_some_and(|p| p.window.id() == window_id)
     }
 
+    pub(super) fn context_popup_owns(&self, window_id: WindowId) -> bool {
+        self.context_popup.as_ref().is_some_and(|p| p.window.id() == window_id)
+    }
+
+    pub(super) fn close_context_popup(&mut self, refocus_parent: bool) {
+        if let Some(mut ctx) = self.context_popup.take() {
+            ctx.renderer.suspend();
+            drop(ctx);
+            if refocus_parent && let Some(parent) = &self.popup {
+                parent.window.focus_window();
+            }
+        }
+    }
+
     pub(super) fn has_find_bar(&self) -> bool {
         matches!(self.popup.as_ref().map(|p| &p.kind), Some(PopupKind::FindBar { .. }))
     }
@@ -142,6 +158,7 @@ impl BrowserApp {
     }
 
     pub(super) fn close_popup(&mut self) {
+        self.close_context_popup(false);
         if let Some(mut popup) = self.popup.take() {
             let had_focus = matches!(
                 popup.kind,
@@ -287,8 +304,8 @@ impl BrowserApp {
     /// Opens a popup window at main-window logical (`x`, `y`). `focus`: take keyboard focus
     /// (the suggestion dropdown must leave it in the address bar).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn show_popup(
-        &mut self,
+    fn build_popup_window(
+        &self,
         event_loop: &dyn ActiveEventLoop,
         key: String,
         kind: PopupKind,
@@ -296,14 +313,9 @@ impl BrowserApp {
         y: f64,
         width: u32,
         focus: bool,
-    ) {
-        self.close_popup();
-        let Some((html, logical_h)) = self.popup_content(&kind) else {
-            return;
-        };
-        let Some(main_win) = &self.window else {
-            return;
-        };
+    ) -> Option<Popup> {
+        let (html, logical_h) = self.popup_content(&kind)?;
+        let main_win = self.window.as_ref()?;
         let scale = main_win.scale_factor().max(1.0);
         let surf_pos = super::helpers::client_origin_on_screen(&**main_win);
         let attrs = WindowAttributes::default()
@@ -317,9 +329,7 @@ impl BrowserApp {
                 surf_pos.x + (x * scale).round() as i32,
                 surf_pos.y + (y * scale).round() as i32,
             ));
-        let Ok(popup_box) = event_loop.create_window(popup_window_style(attrs)) else {
-            return;
-        };
+        let popup_box = event_loop.create_window(popup_window_style(attrs)).ok()?;
         let popup_win: Arc<dyn Window> = Arc::from(popup_box);
         if focus {
             super::bus::enable_window_ime(&*popup_win);
@@ -342,7 +352,7 @@ impl BrowserApp {
             popup_win.focus_window();
         }
 
-        self.popup = Some(Popup {
+        Some(Popup {
             key,
             kind,
             width,
@@ -354,7 +364,21 @@ impl BrowserApp {
             pointer_pos: PhysicalPosition::new(0.0, 0.0),
             buttons: MouseEventButtons::None,
             next_anim_frame: None,
-        });
+        })
+    }
+
+    pub(super) fn show_popup(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        key: String,
+        kind: PopupKind,
+        x: f64,
+        y: f64,
+        width: u32,
+        focus: bool,
+    ) {
+        self.close_popup();
+        self.popup = self.build_popup_window(event_loop, key, kind, x, y, width, focus);
     }
 
     /// Repositions the active popup relative to the main window after a resize, or closes
@@ -837,6 +861,8 @@ impl BrowserApp {
     }
 
     /// Opens the bookmark right-click context menu at main-window physical `pos`.
+    /// When `over_folder` is true, layers the menu above the open folder popup without closing it.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn open_bookmark_menu(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
@@ -845,6 +871,7 @@ impl BrowserApp {
         url: Option<String>,
         menu_kind: BookmarkMenuKind,
         return_folder: Option<BookmarkFolderReturn>,
+        over_folder: bool,
     ) {
         let kind = PopupKind::BookmarkMenu {
             spec,
@@ -860,20 +887,39 @@ impl BrowserApp {
         );
         let x = (pos.x / scale + 2.0).min(win_w - w - 4.0).max(0.0);
         let y = (pos.y / scale + 2.0).min(win_h - h - 4.0).max(0.0);
-        self.show_popup(
-            event_loop,
-            "bookmark-menu".to_string(),
-            kind,
-            x,
-            y,
-            crate::chrome_ui::BOOKMARK_MENU_WIDTH,
-            true,
-        );
+        if over_folder {
+            self.close_context_popup(false);
+            self.context_popup = self.build_popup_window(
+                event_loop,
+                "bookmark-menu".to_string(),
+                kind,
+                x,
+                y,
+                crate::chrome_ui::BOOKMARK_MENU_WIDTH,
+                true,
+            );
+        } else {
+            self.show_popup(
+                event_loop,
+                "bookmark-menu".to_string(),
+                kind,
+                x,
+                y,
+                crate::chrome_ui::BOOKMARK_MENU_WIDTH,
+                true,
+            );
+        }
     }
 
     pub(super) fn handle_popup_action(&mut self, action: &str, new_tab: bool, event_loop: &dyn ActiveEventLoop) {
         if let Some(cmd) = action.strip_prefix("bm-ctx:") {
-            let ctx = match self.popup.as_ref().map(|p| &p.kind) {
+            let over_folder = self.context_popup.is_some();
+            let source = if over_folder {
+                self.context_popup.as_ref()
+            } else {
+                self.popup.as_ref()
+            };
+            let ctx = match source.map(|p| &p.kind) {
                 Some(PopupKind::BookmarkMenu {
                     spec,
                     url,
@@ -882,12 +928,19 @@ impl BrowserApp {
                 }) => Some((spec.clone(), url.clone(), return_folder.clone())),
                 _ => None,
             };
-            self.close_popup();
+            if over_folder {
+                self.close_context_popup(false);
+            } else {
+                self.close_popup();
+            }
             let Some((spec, url, return_folder)) = ctx else {
                 return;
             };
             match cmd {
                 "open-new-tab" => {
+                    if over_folder {
+                        self.close_popup();
+                    }
                     if let Some(u) = url {
                         self.open_new_tab(&u);
                     }
@@ -909,6 +962,9 @@ impl BrowserApp {
                         self.set_status_note(msg);
                         self.rebuild_chrome();
                     }
+                    if over_folder && let Some(parent) = &self.popup {
+                        parent.window.focus_window();
+                    }
                 }
                 "add-folder" => {
                     self.open_bookmark_editor(
@@ -918,15 +974,32 @@ impl BrowserApp {
                     );
                 }
                 "manager" => {
+                    if over_folder {
+                        self.close_popup();
+                    }
                     self.navigate_current("rust://bookmarks");
                 }
                 "delete" if self.delete_bookmark(&spec) => {
                     self.reload_bookmark_views();
-                    if let Some(ret) = return_folder {
+                    if over_folder {
+                        if let Some(PopupKind::Bookmarks { selected, .. }) =
+                            self.popup.as_mut().map(|p| &mut p.kind)
+                        {
+                            *selected = None;
+                        }
+                        self.refresh_popup();
+                        if let Some(parent) = &self.popup {
+                            parent.window.focus_window();
+                        }
+                    } else if let Some(ret) = return_folder {
                         self.reopen_bookmark_folder(event_loop, ret);
                     }
                 }
-                _ => {}
+                _ => {
+                    if over_folder && let Some(parent) = &self.popup {
+                        parent.window.focus_window();
+                    }
+                }
             }
             return;
         }
@@ -1272,8 +1345,9 @@ impl BrowserApp {
                 }
             }
             WindowEvent::Focused(false) => {
-                // FindBar stays open while the user reads/scrolls the page; other popups dismiss.
-                if !self.has_find_bar() {
+                // Keep FindBar open while scrolling the page, and keep a folder popup open
+                // while its layered right-click menu holds focus.
+                if !self.has_find_bar() && self.context_popup.is_none() {
                     self.close_popup();
                 }
             }
@@ -1432,7 +1506,7 @@ impl BrowserApp {
                             BookmarkMenuKind::Folder
                         };
                         let ret = self.bookmark_folder_return();
-                        self.open_bookmark_menu(event_loop, main_pos, spec, url, menu_kind, ret);
+                        self.open_bookmark_menu(event_loop, main_pos, spec, url, menu_kind, ret, true);
                         return;
                     }
                 }
@@ -1493,13 +1567,111 @@ impl BrowserApp {
                 };
                 let coords = popup.coords(popup.pointer_pos);
                 let buttons = popup.buttons;
+                let delta = match wheel_delta(delta) {
+                    BlitzWheelDelta::Lines(x, y) => BlitzWheelDelta::Pixels(x * 32.0, y * 32.0),
+                    other => other,
+                };
                 popup.doc.handle_ui_event(UiEvent::Wheel(BlitzWheelEvent {
-                    delta: wheel_delta(delta),
+                    delta,
                     coords,
                     buttons,
                     mods,
                     element: Default::default(),
                 }));
+                popup.window.request_redraw();
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn handle_context_popup_event(&mut self, event_loop: &dyn ActiveEventLoop, event: WindowEvent) {
+        let mods = self.mods();
+        match event {
+            WindowEvent::CloseRequested | WindowEvent::Focused(false) => {
+                self.close_context_popup(false);
+            }
+            WindowEvent::RedrawRequested => {
+                let anim_time = self.anim_time();
+                let Some(popup) = &mut self.context_popup else {
+                    return;
+                };
+                if !popup.renderer.is_active() {
+                    return;
+                }
+                let scale = popup.hidpi_scale as f64;
+                let w = popup.win_size.width.max(1);
+                let h = popup.win_size.height.max(1);
+                popup.doc.poll(None);
+                popup.doc.resolve(anim_time);
+                let animating = popup.doc.is_animating();
+                let doc_inner = &mut *popup.doc;
+                popup.renderer.render(|scene| {
+                    paint_scene(scene, doc_inner, scale, w, h, 0, 0);
+                });
+                popup.next_anim_frame = animating.then(|| Instant::now() + std::time::Duration::from_millis(16));
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if event.state.is_pressed() && matches!(event.physical_key, PhysicalKey::Code(KeyCode::Escape)) {
+                    self.close_context_popup(true);
+                }
+            }
+            WindowEvent::PointerMoved {
+                position,
+                primary,
+                source,
+                ..
+            } => {
+                let Some(popup) = &mut self.context_popup else {
+                    return;
+                };
+                popup.pointer_pos = position;
+                let ev = pointer_event(
+                    crate::events::pointer_source_to_blitz(&source),
+                    primary,
+                    popup.coords(position),
+                    Default::default(),
+                    popup.buttons,
+                    mods,
+                    crate::events::pointer_source_to_blitz_details(&source),
+                );
+                let handler = PopupEventHandler { bus: self.bus.clone() };
+                EventDriver::new(&mut popup.doc, handler).handle_ui_event(UiEvent::PointerMove(ev));
+                popup.window.request_redraw();
+            }
+            WindowEvent::PointerButton {
+                button,
+                state,
+                primary,
+                position,
+                ..
+            } => {
+                let Some(popup) = &mut self.context_popup else {
+                    return;
+                };
+                popup.pointer_pos = position;
+                let btn = mouse_button(&button);
+                match state {
+                    ElementState::Pressed => popup.buttons |= btn.into(),
+                    ElementState::Released => popup.buttons &= !MouseEventButtons::from(btn),
+                }
+                let pev = pointer_event(
+                    crate::events::button_source_to_blitz(&button),
+                    primary,
+                    popup.coords(position),
+                    btn,
+                    popup.buttons,
+                    mods,
+                    PointerDetails::default(),
+                );
+                let handler = PopupEventHandler { bus: self.bus.clone() };
+                EventDriver::new(&mut popup.doc, handler).handle_ui_event(match state {
+                    ElementState::Pressed => UiEvent::PointerDown(pev),
+                    ElementState::Released => UiEvent::PointerUp(pev),
+                });
+                self.process_app_events(event_loop);
+                if let Some(p) = &self.context_popup {
+                    p.window.request_redraw();
+                }
             }
             _ => {}
         }

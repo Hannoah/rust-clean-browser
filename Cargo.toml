@@ -1,6 +1,6 @@
 [package]
 name = "rust-browser"
-version = "0.5.48"
+version = "0.5.49"
 edition = "2024"
 description = "Ultra-lightweight pure-Rust web browser powered by Blitz with aggressive tab memory unloading and Chrome bookmark import"
 license = "MIT"
@@ -14,7 +14,7 @@ arboard = "3.4.1"
 blitz-dom = "0.3.0-beta.4"
 blitz-html = "0.3.0-beta.4"
 blitz-net = { version = "0.3.0-beta.4", features = ["cache", "cookies", "http2"] }
-blitz-paint = "0.3.0-beta.4"
+blitz-paint = { version = "0.3.0-beta.4", features = ["scrollbars"] }
 blitz-traits = "0.3.0-beta.4"
 dpi = "0.1"
 encoding_rs = "0.8"

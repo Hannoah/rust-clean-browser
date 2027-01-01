@@ -444,6 +444,8 @@ pub struct BrowserApp {
     /// switching back shows the page exactly as left. See `KEPT_CLEAN_DOCS`.
     kept_docs: VecDeque<u64>,
     popup: Option<popup::Popup>,
+    /// Right-click context menu layered over an open bookmark folder popup so the list stays open.
+    context_popup: Option<popup::Popup>,
     recently_closed_popup: Option<(String, Instant)>,
     last_chrome_click_x_logical: f32,
     /// Last chrome HTML; identical rebuilds are skipped (no re-parse / re-style).
@@ -772,6 +774,7 @@ impl BrowserApp {
             parked_webviews: VecDeque::new(),
             kept_docs: VecDeque::new(),
             popup: None,
+            context_popup: None,
             recently_closed_popup: None,
             last_chrome_click_x_logical: 24.0,
             last_chrome_html: String::new(),
@@ -2045,7 +2048,9 @@ impl ApplicationHandler for BrowserApp {
     }
 
     fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
-        if self.popup_owns(window_id) {
+        if self.context_popup_owns(window_id) {
+            self.handle_context_popup_event(event_loop, event);
+        } else if self.popup_owns(window_id) {
             self.handle_popup_window_event(event_loop, event);
         } else if self.drag_ghost.as_ref().is_some_and(|g| g.window.id() == window_id) {
             if matches!(event, winit::event::WindowEvent::RedrawRequested) {
@@ -2078,6 +2083,12 @@ impl ApplicationHandler for BrowserApp {
             popup.next_anim_frame = None;
             popup.window.request_redraw();
         }
+        if let Some(popup) = &mut self.context_popup
+            && popup.next_anim_frame.is_some_and(|d| now >= d)
+        {
+            popup.next_anim_frame = None;
+            popup.window.request_redraw();
+        }
         if self.geometry_save_due.is_some_and(|due| now >= due) {
             self.geometry_save_due = None;
             self.save_session(false);
@@ -2091,6 +2102,7 @@ impl ApplicationHandler for BrowserApp {
             self.next_anim_frame,
             self.status_note_until,
             self.popup.as_ref().and_then(|p| p.next_anim_frame),
+            self.context_popup.as_ref().and_then(|p| p.next_anim_frame),
             self.drag_hover_deadline(),
         ]
         .into_iter()

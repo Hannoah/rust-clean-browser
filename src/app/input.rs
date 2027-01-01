@@ -316,7 +316,7 @@ impl BrowserApp {
                         } else {
                             BookmarkMenuKind::Folder
                         };
-                        self.open_bookmark_menu(event_loop, position, spec, url, kind, None);
+                        self.open_bookmark_menu(event_loop, position, spec, url, kind, None, false);
                         return;
                     }
                     if self.is_bm_bar_at(position) {
@@ -327,6 +327,7 @@ impl BrowserApp {
                             None,
                             BookmarkMenuKind::BarBackground,
                             None,
+                            false,
                         );
                         return;
                     }
