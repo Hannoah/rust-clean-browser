@@ -1098,6 +1098,7 @@ pub const SETTINGS_POPUP_WIDTH: u32 = 344;
 pub struct SettingsPopupState<'a> {
     pub theme: crate::prefs::ThemePreference,
     pub search_engine: crate::prefs::SearchEngine,
+    pub mcp_enabled: bool,
     pub lang: crate::i18n::Lang,
     pub show_bookmarks_bar: bool,
     pub filter_enabled: bool,
@@ -1117,8 +1118,8 @@ pub struct SettingsPopupState<'a> {
 }
 
 pub fn settings_popup_height(sync_configured: bool, has_update: bool) -> u32 {
-    // header(40) + body_pad(16) + gaps(36) + quick(34) + appear(82) + search(48) + page(118) + privacy(118) + data(87) + footer(34) + border(2)
-    let base = 622;
+    // header(40) + body_pad(16) + gaps(36) + quick(34) + appear(82) + search(48) + page(118) + privacy(150) + data(87) + footer(34) + border(2)
+    let base = 654;
     base + if sync_configured { 60 } else { 0 } + if has_update { 36 } else { 0 }
 }
 
@@ -1429,6 +1430,7 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
       <div class="tg-row" data-action="set:toggle-bm-bar"><span class="tg-l"><span class="tg-ico">{bar_ico}</span><span>⟦북마크 바⟧</span></span>{sw_bm}</div>
       <div class="tg-row" data-action="set:toggle-filter"><span class="tg-l"><span class="tg-ico">{sh_ico}</span><span>⟦트래커·광고 차단⟧</span></span><span class="tg-r">{blocked_badge}{sw_flt}</span></div>
       <div class="tg-row" data-action="set:toggle-https-only"><span class="tg-l"><span class="tg-ico">{lk_ico}</span><span>⟦HTTPS-Only 모드⟧</span></span>{sw_https}</div>
+      <div class="tg-row" data-action="set:toggle-mcp"><span class="tg-l"><span class="tg-ico">{mcp_ico}</span><span>⟦에이전트 제어 (MCP)⟧</span></span>{sw_mcp}</div>
     </div>
   </div>
   <div class="set-sec">
@@ -1468,6 +1470,8 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
         sw_bm = toggle("toggle-bm-bar", s.show_bookmarks_bar),
         sw_flt = toggle("toggle-filter", s.filter_enabled),
         sw_https = toggle("toggle-https-only", s.https_only),
+        mcp_ico = svg(Icon::Command, 13),
+        sw_mcp = toggle("toggle-mcp", s.mcp_enabled),
         cpu_ico = svg(Icon::Cpu, 13),
         cmd_ico = svg(Icon::Command, 13),
     );

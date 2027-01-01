@@ -1,7 +1,14 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.59)
+## 이번 버전 (v0.5.60)
+
+- **외부 에이전트용 내장 MCP 브리지 추가** (기본 OFF, `설정 → 에이전트 제어 (MCP)` 토글):
+  - `rust-browser --mcp` 명령으로 stdio MCP 서버(JSON-RPC 2.0)를 실행해, Claude Code·Codex·Antigravity·Cursor 등 외부 에이전트가 현재 로그인된 브라우저 세션·쿠키를 그대로 활용할 수 있습니다.
+  - 보안: 기본 비활성화, 루프백(`127.0.0.1:0`) 전용, `0600` 권한 파일의 128비트 CSPRNG 토큰 검증, 셸·파일·임의 JS 실행 미노출, `rust://` 쿼리 파라미터(삭제/초기화 등) 및 `file://`·`javascript:` 차단.
+  - 제공 도구(10종): `list_tabs`, `switch_tab`, `open_tab`, `navigate`, `get_page_text`, `find_in_page`, `click_selector`, `fill_form`, `search_bookmarks`, `search_history`.
+
+## v0.5.59
 
 - **새 탭(`+`) 시 북마크 바 파비콘 깜빡임 수정**:
   - 캐시된 로컬 파비콘(`favicons3/`)을 인메모리 캐시(`favicon::read_cached_bytes`)에서 즉시 반환하도록 변경해, 크롬 UI가 다시 그려질 때마다 비동기 디스크 재로딩으로 아이콘이 사라졌다 나타나던 깜빡임을 제거했습니다.

@@ -308,6 +308,7 @@ impl BrowserApp {
                 let html = render_settings_popup_html(&SettingsPopupState {
                     theme: self.prefs.theme,
                     search_engine: self.prefs.search_engine,
+                    mcp_enabled: self.prefs.mcp_enabled,
                     lang: crate::i18n::current(),
                     show_bookmarks_bar: self.prefs.show_bookmarks_bar,
                     filter_enabled: self.net_provider.is_filter_enabled(),
@@ -1300,7 +1301,12 @@ impl BrowserApp {
                 _ => {
                     let is_toggle = matches!(
                         cmd,
-                        "toggle-bm-bar" | "toggle-filter" | "toggle-https-only" | "toggle-popups" | "toggle-js"
+                        "toggle-bm-bar"
+                            | "toggle-filter"
+                            | "toggle-https-only"
+                            | "toggle-mcp"
+                            | "toggle-popups"
+                            | "toggle-js"
                     );
                     self.handle_chrome_action(cmd, event_loop);
                     if let Some(PopupKind::Settings { toggled_action }) = self.popup.as_mut().map(|p| &mut p.kind) {

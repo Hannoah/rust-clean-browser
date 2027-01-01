@@ -799,5 +799,9 @@ pub static ROWS: &[(&str, &str, &str, &str)] = &[
     ("오른쪽 탭 닫기", "Close tabs to the right", "关闭右侧标签页", "右側のタブを閉じる"),
     ("인쇄", "Print", "打印", "印刷"),
     ("현재 페이지 인쇄", "Print the current page", "打印当前页面", "現在のページを印刷"),
+    ("에이전트 제어 (MCP)", "Agent control (MCP)", "代理控制 (MCP)", "エージェント操作 (MCP)"),
+    ("MCP 브리지 켜짐 (로컬 전용)", "MCP bridge enabled (local only)", "MCP 桥接已开启（仅本地）", "MCP ブリッジを有効化（ローカル専用）"),
+    ("MCP 브리지 꺼짐", "MCP bridge disabled", "MCP 桥接已关闭", "MCP ブリッジを無効化"),
+    ("MCP 브리지를 시작하지 못했습니다", "Failed to start MCP bridge", "无法启动 MCP 桥接", "MCP ブリッジを起動できませんでした"),
     // @@END
 ];

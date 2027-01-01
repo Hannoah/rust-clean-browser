@@ -1431,6 +1431,7 @@ mod tests {
         let settings_html = render_settings_popup_html(&SettingsPopupState {
             theme: ThemePreference::Dark,
             search_engine: crate::prefs::SearchEngine::Google,
+            mcp_enabled: false,
             lang: crate::i18n::Lang::Ko,
             show_bookmarks_bar: true,
             filter_enabled: true,
@@ -1450,6 +1451,7 @@ mod tests {
         assert!(settings_html.contains("sw on anim"));
         assert!(settings_html.contains("set:theme:dark"));
         assert!(settings_html.contains("set:search-engine:naver"));
+        assert!(settings_html.contains("set:toggle-mcp"));
         assert!(settings_html.contains("set:toggle-bm-bar"));
         assert!(settings_html.contains("set:toggle-js"));
         assert!(settings_html.contains("set:nav:rust://history"));

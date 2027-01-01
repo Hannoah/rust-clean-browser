@@ -21,6 +21,8 @@ pub struct LaunchOptions {
     pub follow: Option<(i32, i32)>,
     /// `--restore-window idx`: restore window `idx` from the saved session snapshot.
     pub restore_window: Option<usize>,
+    /// `--mcp`: run as a stdio MCP server forwarding safe browser tools to a running window.
+    pub mcp: bool,
 }
 
 impl LaunchOptions {
@@ -53,6 +55,10 @@ impl LaunchOptions {
                     }
                     "--popup" => {
                         opts.popup = true;
+                        continue;
+                    }
+                    "--mcp" => {
+                        opts.mcp = true;
                         continue;
                     }
                     "--zoom" => {

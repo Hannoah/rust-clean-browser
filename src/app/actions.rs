@@ -142,6 +142,228 @@ impl BrowserApp {
         }
     }
 
+    fn handle_mcp_call(
+        &mut self,
+        tool: String,
+        args: serde_json::Value,
+        reply: std::sync::mpsc::Sender<crate::mcp::McpReply>,
+    ) {
+        use crate::mcp::McpReply;
+        let send = |ok: bool, text: String| {
+            let _ = reply.send(McpReply { ok, text });
+        };
+        let str_arg = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        match tool.as_str() {
+            "list_tabs" => {
+                let items: Vec<serde_json::Value> = self
+                    .tabs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| {
+                        serde_json::json!({
+                            "index": i,
+                            "title": t.title,
+                            "url": t.url,
+                            "active": i == self.active_tab,
+                            "pinned": t.pinned,
+                            "js_mode": t.js_mode,
+                        })
+                    })
+                    .collect();
+                send(
+                    true,
+                    serde_json::to_string_pretty(&items).unwrap_or_else(|_| "[]".into()),
+                );
+            }
+            "switch_tab" => {
+                let Some(idx) = args.get("index").and_then(|v| v.as_u64()).map(|n| n as usize) else {
+                    send(false, "missing integer 'index'".into());
+                    return;
+                };
+                if idx >= self.tabs.len() {
+                    send(false, format!("index {idx} out of range (tabs: {})", self.tabs.len()));
+                    return;
+                }
+                self.switch_tab(idx);
+                let tab = &self.tabs[self.active_tab];
+                send(true, format!("switched to tab {idx}: {} ({})", tab.title, tab.url));
+            }
+            "open_tab" => {
+                let url = str_arg("url");
+                if !crate::mcp::is_allowed_url(&url) {
+                    send(false, format!("blocked or invalid URL: {url}"));
+                    return;
+                }
+                self.open_new_tab(&url);
+                send(true, format!("opened tab {}: {url}", self.active_tab));
+            }
+            "navigate" => {
+                let url = str_arg("url");
+                if !crate::mcp::is_allowed_url(&url) {
+                    send(false, format!("blocked or invalid URL: {url}"));
+                    return;
+                }
+                self.navigate_current(&url);
+                send(true, format!("navigating tab {} to {url}", self.active_tab));
+            }
+            "get_page_text" => {
+                let max_chars = args
+                    .get("max_chars")
+                    .and_then(|v| v.as_u64())
+                    .map_or(16_000usize, |n| (n as usize).clamp(200, 60_000));
+                if let Some(wv) = &self.active_webview {
+                    let js = format!(
+                        "(function(){{var t=(document.body&&document.body.innerText)||'';return JSON.stringify({{title:document.title||'',url:location.href,text:t.slice(0,{max_chars})}});}})()"
+                    );
+                    let reply_cb = reply.clone();
+                    if let Err(e) = wv.evaluate_script_with_callback(&js, move |raw| {
+                        let parsed = serde_json::from_str::<serde_json::Value>(&raw)
+                            .ok()
+                            .and_then(|v| match v {
+                                serde_json::Value::String(s) => serde_json::from_str(&s).ok(),
+                                other => Some(other),
+                            });
+                        if let Some(v) = parsed {
+                            let title = v["title"].as_str().unwrap_or("");
+                            let url = v["url"].as_str().unwrap_or("");
+                            let text = v["text"].as_str().unwrap_or("");
+                            let _ = reply_cb.send(McpReply {
+                                ok: true,
+                                text: format!("Title: {title}\nURL: {url}\n\n{text}"),
+                            });
+                        } else {
+                            let _ = reply_cb.send(McpReply { ok: true, text: raw });
+                        }
+                    }) {
+                        send(false, format!("script error: {e}"));
+                    }
+                } else {
+                    let tab = &self.tabs[self.active_tab];
+                    let body = tab
+                        .raw_html
+                        .as_deref()
+                        .map(|h| crate::chat::extract_page_context_from_html(h, &tab.title, &tab.url).text)
+                        .unwrap_or_default();
+                    let clipped: String = body.chars().take(max_chars).collect();
+                    send(true, format!("Title: {}\nURL: {}\n\n{clipped}", tab.title, tab.url));
+                }
+            }
+            "find_in_page" => {
+                let text = str_arg("text");
+                if text.is_empty() {
+                    send(false, "missing 'text'".into());
+                    return;
+                }
+                if let Some(wv) = &self.active_webview {
+                    let js = crate::i18n::localize(&crate::chat::find_in_page_js(&text));
+                    let reply_cb = reply.clone();
+                    if let Err(e) = wv.evaluate_script_with_callback(&js, move |raw| {
+                        let _ = reply_cb.send(McpReply { ok: true, text: raw });
+                    }) {
+                        send(false, format!("script error: {e}"));
+                    }
+                } else {
+                    let tab = &self.tabs[self.active_tab];
+                    let body = tab
+                        .raw_html
+                        .as_deref()
+                        .map(|h| crate::chat::extract_page_context_from_html(h, &tab.title, &tab.url).text)
+                        .unwrap_or_default();
+                    let want = text.to_lowercase();
+                    let lower = body.to_lowercase();
+                    let count = lower.matches(&want).count();
+                    send(
+                        count > 0,
+                        if count > 0 {
+                            format!("{count} matches for \"{text}\"")
+                        } else {
+                            format!("no matches for \"{text}\"")
+                        },
+                    );
+                }
+            }
+            "click_selector" => {
+                let selector = str_arg("selector");
+                if selector.is_empty() {
+                    send(false, "missing 'selector'".into());
+                    return;
+                }
+                let Some(wv) = &self.active_webview else {
+                    send(false, "click_selector requires a JS-mode tab".into());
+                    return;
+                };
+                let sel_js = serde_json::to_string(&selector).unwrap_or_else(|_| "\"\"".into());
+                let js = format!(
+                    "(function(){{try{{var el=document.querySelector({sel_js});if(!el)return JSON.stringify({{ok:false,msg:'not found'}});el.scrollIntoView({{block:'center'}});el.click();return JSON.stringify({{ok:true,msg:'clicked '+(el.tagName||'element')}});}}catch(e){{return JSON.stringify({{ok:false,msg:String(e)}});}}}})()"
+                );
+                let reply_cb = reply.clone();
+                if let Err(e) = wv.evaluate_script_with_callback(&js, move |raw| {
+                    let _ = reply_cb.send(McpReply { ok: true, text: raw });
+                }) {
+                    send(false, format!("script error: {e}"));
+                }
+            }
+            "fill_form" => {
+                let Some(wv) = &self.active_webview else {
+                    send(false, "fill_form requires a JS-mode tab".into());
+                    return;
+                };
+                let Some(arr) = args.get("fields").and_then(|v| v.as_array()) else {
+                    send(false, "missing array 'fields'".into());
+                    return;
+                };
+                let pairs: Vec<(usize, String)> = arr
+                    .iter()
+                    .filter_map(|f| {
+                        Some((
+                            f.get("index")?.as_u64()? as usize,
+                            f.get("value")?.as_str()?.to_string(),
+                        ))
+                    })
+                    .collect();
+                if pairs.is_empty() {
+                    send(false, "fields array was empty or invalid".into());
+                    return;
+                }
+                let js = crate::i18n::localize(&crate::chat::fill_form_js(&pairs));
+                let reply_cb = reply.clone();
+                if let Err(e) = wv.evaluate_script_with_callback(&js, move |raw| {
+                    let _ = reply_cb.send(McpReply { ok: true, text: raw });
+                }) {
+                    send(false, format!("script error: {e}"));
+                }
+            }
+            "search_bookmarks" => {
+                let query = str_arg("query");
+                let hits: Vec<_> = self
+                    .bookmarks
+                    .search(&query)
+                    .into_iter()
+                    .take(20)
+                    .map(|b| serde_json::json!({ "title": b.title, "url": b.url }))
+                    .collect();
+                send(
+                    true,
+                    serde_json::to_string_pretty(&hits).unwrap_or_else(|_| "[]".into()),
+                );
+            }
+            "search_history" => {
+                let query = str_arg("query");
+                let hits: Vec<_> = self
+                    .history
+                    .search_history(&query, 20)
+                    .into_iter()
+                    .map(|h| serde_json::json!({ "title": h.title, "url": h.url, "count": h.count }))
+                    .collect();
+                send(
+                    true,
+                    serde_json::to_string_pretty(&hits).unwrap_or_else(|_| "[]".into()),
+                );
+            }
+            other => send(false, format!("unknown tool: {other}")),
+        }
+    }
+
     fn logout_bookmark_sync(&mut self) {
         let Some(_lock) = crate::bookmark_sync::lock().filter(|_| self.bookmark_sync_lock.is_none()) else {
             self.bookmark_sync_note(tr!("북마크 동기화 작업이 진행 중입니다"));
@@ -522,6 +744,29 @@ impl BrowserApp {
                     } else {
                         tr!("HTTPS-Only 꺼짐")
                     });
+                    self.rebuild_chrome();
+                }
+                "toggle-mcp" => {
+                    self.prefs.mcp_enabled = !self.prefs.mcp_enabled;
+                    self.prefs.save();
+                    if self.prefs.mcp_enabled {
+                        let mcp_bus = self.bus.clone();
+                        let started = crate::mcp::start(move |tool, args, reply| {
+                            mcp_bus.send(AppEvent::McpCall { tool, args, reply });
+                        });
+                        if !started {
+                            self.prefs.mcp_enabled = false;
+                            self.prefs.save();
+                        }
+                        self.set_status_note(if started {
+                            tr!("MCP 브리지 켜짐 (로컬 전용)")
+                        } else {
+                            tr!("MCP 브리지를 시작하지 못했습니다")
+                        });
+                    } else {
+                        crate::mcp::stop();
+                        self.set_status_note(tr!("MCP 브리지 꺼짐"));
+                    }
                     self.rebuild_chrome();
                 }
                 "open-settings" => self.toggle_settings_popup(event_loop),
@@ -1204,6 +1449,9 @@ impl BrowserApp {
                 AppEvent::RefreshChrome => {
                     self.chrome_motion_timer_armed = false;
                     self.rebuild_chrome();
+                }
+                AppEvent::McpCall { tool, args, reply } => {
+                    self.handle_mcp_call(tool, args, reply);
                 }
                 AppEvent::OpenBookmarkPopup {
                     key,

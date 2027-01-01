@@ -343,6 +343,12 @@ pub enum AppEvent {
     },
     /// Re-render the chrome (end of a timed animation such as the progress bar's finish sweep).
     RefreshChrome,
+    /// Tool call forwarded from the local MCP bridge (`rust-browser --mcp`).
+    McpCall {
+        tool: String,
+        args: serde_json::Value,
+        reply: std::sync::mpsc::Sender<crate::mcp::McpReply>,
+    },
     OpenBookmarkPopup {
         key: String,
         root: BookmarkRootKind,
@@ -622,6 +628,13 @@ impl BrowserApp {
                 if let Some(ev) = drag::parse_adopt_msg(&msg) {
                     adopt.send(ev);
                 }
+            });
+        }
+        let initial_prefs = crate::prefs::UiPrefs::load();
+        if !launch.new_window && !launch.popup && initial_prefs.mcp_enabled {
+            let mcp_bus = bus.clone();
+            crate::mcp::start(move |tool, args, reply| {
+                mcp_bus.send(AppEvent::McpCall { tool, args, reply });
             });
         }
         let shared_font_ctx = FontContext::default();
@@ -1642,6 +1655,7 @@ impl BrowserApp {
             abort.abort();
         }
         crate::chat::shutdown_cli_workers();
+        crate::mcp::stop();
         crate::single::cleanup();
         self.renderer.suspend();
         self.window = None;

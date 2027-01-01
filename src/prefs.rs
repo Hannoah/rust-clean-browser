@@ -119,6 +119,8 @@ pub struct UiPrefs {
     pub popup_hosts: BTreeSet<String>,
     /// Most recently executed Command Palette actions (newest first, capped).
     pub palette_recent: Vec<String>,
+    /// Enable the local loopback MCP bridge for external AI agents (default OFF).
+    pub mcp_enabled: bool,
 }
 
 pub const DEFAULT_CHAT_FONT: u32 = 13;
@@ -140,6 +142,7 @@ impl Default for UiPrefs {
             language: None,
             popup_hosts: BTreeSet::new(),
             palette_recent: Vec::new(),
+            mcp_enabled: false,
         }
     }
 }
