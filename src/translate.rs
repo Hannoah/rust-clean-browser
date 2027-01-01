@@ -4,18 +4,34 @@
 
 use crate::i18n::Lang;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 /// Elements whose text is code/data, never prose (or hidden templates).
-const SKIP: [&str; 8] = [
-    "script", "style", "pre", "code", "textarea", "svg", "noscript", "template",
+const SKIP: [&str; 11] = [
+    "script", "style", "pre", "code", "textarea", "svg", "noscript", "template", "kbd", "samp", "var",
 ];
 const CHUNK_CHARS: usize = 4500;
-// ponytail: ~72k chars per page; longer pages stay partly original. Raise or paginate if needed.
+// ponytail: ~72k unique chars per page; longer pages stay partly original. Raise or paginate if needed.
 const MAX_CHUNKS: usize = 16;
 const MAX_RESP_BYTES: usize = 2 * 1024 * 1024;
+const MAX_CACHE_ENTRIES: usize = 2000;
+
+fn should_skip_text(t: &str) -> bool {
+    let trimmed = t.trim();
+    if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("www.") || trimmed.contains('@')
+}
+
+fn cache() -> &'static Mutex<HashMap<(&'static str, String), String>> {
+    static CACHE: OnceLock<Mutex<HashMap<(&'static str, String), String>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 pub struct Seg {
     pub range: Range<usize>,
@@ -153,10 +169,13 @@ pub const WEB_TOGGLE_JS: &str = r#"(function () {
     window.__rbTr = null;
     return 'restored';
   }
-  var skip = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, CODE: 1, PRE: 1, SVG: 1, TEMPLATE: 1 };
+  var skip = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, CODE: 1, PRE: 1, SVG: 1, TEMPLATE: 1, KBD: 1, SAMP: 1, VAR: 1 };
   var w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, {
     acceptNode: function (n) {
-      if (!/\p{L}/u.test(n.nodeValue)) return NodeFilter.FILTER_REJECT;
+      var v = n.nodeValue;
+      if (!/\p{L}/u.test(v)) return NodeFilter.FILTER_REJECT;
+      var tr = v.trim();
+      if (!/\s/.test(tr) && (/^(https?:\/\/|www\.)/i.test(tr) || tr.indexOf('@') !== -1)) return NodeFilter.FILTER_REJECT;
       for (var p = n.parentElement; p; p = p.parentElement) {
         if (skip[p.tagName.toUpperCase()] || p.isContentEditable) return NodeFilter.FILTER_REJECT;
       }
@@ -316,34 +335,80 @@ async fn post(client: reqwest::Client, texts: Vec<String>, tl: &str) -> Result<V
     parse_chunk(&json, texts.len())
 }
 
-/// Translate every text; texts whose batch failed stay original. Err only if all batches failed.
+/// Translate every text (deduplicated + cached in memory); texts whose batch failed stay
+/// original. Err only if no text was cached and all network batches failed.
 pub async fn translate(texts: Vec<String>, tl: &'static str) -> Result<Vec<String>, String> {
     if texts.is_empty() {
         return Ok(texts);
     }
+    let mut out = texts;
+    let mut hits = 0usize;
+    let mut unique: Vec<String> = Vec::new();
+    let mut unique_positions: Vec<Vec<usize>> = Vec::new();
+    let mut index_of: HashMap<String, usize> = HashMap::new();
+    {
+        let guard = cache().lock().ok();
+        for (i, slot) in out.iter_mut().enumerate() {
+            if should_skip_text(slot) {
+                continue;
+            }
+            if let Some(hit) = guard.as_ref().and_then(|c| c.get(&(tl, slot.clone()))) {
+                *slot = hit.clone();
+                hits += 1;
+                continue;
+            }
+            if let Some(&uidx) = index_of.get(slot.as_str()) {
+                unique_positions[uidx].push(i);
+            } else {
+                let uidx = unique.len();
+                index_of.insert(slot.clone(), uidx);
+                unique.push(slot.clone());
+                unique_positions.push(vec![i]);
+            }
+        }
+    }
+    if unique.is_empty() {
+        return Ok(out);
+    }
+
     let client = translate_client()?.clone();
-    let jobs: Vec<_> = chunk(&texts)
+    let jobs: Vec<_> = chunk(&unique)
         .into_iter()
         .take(MAX_CHUNKS)
         .map(|range| {
-            let (c, batch) = (client.clone(), texts[range.clone()].to_vec());
+            let (c, batch) = (client.clone(), unique[range.clone()].to_vec());
             tokio::spawn(async move { (range, post(c, batch, tl).await) })
         })
         .collect();
-    let (mut out, mut ok, mut last_err) = (texts, 0, String::new());
+    let (mut ok, mut last_err) = (0, String::new());
+    let mut new_entries: Vec<(String, String)> = Vec::new();
     for job in jobs {
         match job.await {
             Ok((range, Ok(tr))) => {
                 ok += 1;
-                for (i, t) in range.zip(tr).filter(|(_, t)| !t.is_empty()) {
-                    out[i] = t;
+                for (uidx, t) in range.zip(tr).filter(|(_, t)| !t.is_empty()) {
+                    let src = unique[uidx].clone();
+                    for &pos in &unique_positions[uidx] {
+                        out[pos] = t.clone();
+                    }
+                    new_entries.push((src, t));
                 }
             }
             Ok((_, Err(e))) => last_err = e,
             Err(e) => last_err = e.to_string(),
         }
     }
-    if ok == 0 {
+    if !new_entries.is_empty()
+        && let Ok(mut guard) = cache().lock()
+    {
+        if guard.len() + new_entries.len() > MAX_CACHE_ENTRIES {
+            guard.clear();
+        }
+        for (src, dst) in new_entries {
+            guard.insert((tl, src), dst);
+        }
+    }
+    if ok == 0 && hits == 0 {
         Err(tr!("번역 실패: {last_err}", last_err = last_err))
     } else {
         Ok(out)
@@ -401,10 +466,23 @@ mod tests {
         let flat: Value = serde_json::from_str(r#"["하나","둘"]"#).unwrap();
         assert!(parse_chunk(&flat, 2).is_err());
 
-        let lone = r#"<p>a < b < c</p><pre-formatted>Keep me</pre-formatted><template>Hidden</template>"#;
+        let lone = r#"<p>a < b < c</p><pre-formatted>Keep me</pre-formatted><template>Hidden</template><kbd>Ctrl+K</kbd><samp>ok</samp><var>x</var>"#;
         let segs = segments(lone);
         let texts: Vec<_> = segs.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(texts, ["a < b < c", "Keep me"]);
+        assert!(should_skip_text("https://example.com/path"));
+        assert!(should_skip_text("user@example.com"));
+        assert!(!should_skip_text("Visit https://example.com today"));
+        // Verify cache hit skips network cleanly.
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        cache()
+            .lock()
+            .unwrap()
+            .insert(("ko", "CachedHi".into()), "캐시안녕".into());
+        let res = rt
+            .block_on(translate(vec!["CachedHi".into(), "https://example.com".into()], "ko"))
+            .unwrap();
+        assert_eq!(res, ["캐시안녕", "https://example.com"]);
     }
 
     /// Hits the real endpoint: `cargo test live_translate -- --ignored`.

@@ -407,8 +407,19 @@ impl NetProvider for CleanNetProvider {
         // Subresource `file://` reads are confined to our own app-data dir (cached
         // favicons). Anything else is a local-file inclusion attempt by page markup.
         // Top-level `file://` navigation still goes through `fetch_document`.
-        if request.url.scheme() == "file" && !is_app_data_file_url(&request.url) {
-            handler.bytes(url_str, Bytes::new());
+        if request.url.scheme() == "file" {
+            let bytes = if is_app_data_file_url(&request.url) {
+                request
+                    .url
+                    .to_file_path()
+                    .ok()
+                    .and_then(|p| crate::favicon::read_cached_bytes(&p))
+                    .map(Bytes::from)
+                    .unwrap_or_default()
+            } else {
+                Bytes::new()
+            };
+            handler.bytes(url_str, bytes);
             return;
         }
         if self.is_filter_enabled() && is_blocked_url(&request.url) {

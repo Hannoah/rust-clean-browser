@@ -339,7 +339,7 @@ pub(super) fn wait_for_images(doc: &mut HtmlDocument) {
     static BROKEN_SRCS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     let broken = BROKEN_SRCS.get_or_init(|| Mutex::new(HashSet::new()));
 
-    let deadline = Instant::now() + std::time::Duration::from_millis(25);
+    let deadline = Instant::now() + std::time::Duration::from_millis(60);
     loop {
         doc.handle_messages();
         let pending_srcs: Vec<String> = {

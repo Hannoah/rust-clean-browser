@@ -91,6 +91,8 @@ struct State {
     failed: HashSet<String>,
     /// Keys (or `key icon-url` pairs) already fetched this session; avoids retry storms.
     attempted: HashSet<String>,
+    /// In-memory bytes for cached icon files so chrome rebuilds never re-read or flicker.
+    bytes: HashMap<PathBuf, Vec<u8>>,
 }
 
 fn state() -> &'static Mutex<State> {
@@ -141,6 +143,7 @@ fn state() -> &'static Mutex<State> {
             ready,
             failed,
             attempted: HashSet::new(),
+            bytes: HashMap::new(),
         })
     })
 }
@@ -222,6 +225,27 @@ pub fn cached_icon_url(page_url: &str) -> Option<String> {
     let ext = st.ready.get(&key)?;
     let path = st.dir.as_ref()?.join(format!("{key}.{ext}"));
     Url::from_file_path(path).ok().map(String::from)
+}
+
+/// Reads a cached favicon file with an in-memory cache so chrome rebuilds serve bytes
+/// immediately without async disk fetches (which made bookmark bar favicons blink).
+pub(crate) fn read_cached_bytes(path: &std::path::Path) -> Option<Vec<u8>> {
+    if let Ok(st) = state().lock()
+        && let Some(cached) = st.bytes.get(path)
+    {
+        return Some(cached.clone());
+    }
+    let data = std::fs::read(path).ok()?;
+    if data.len() > MAX_ICON_BYTES {
+        return None;
+    }
+    if let Ok(mut st) = state().lock() {
+        if st.bytes.len() > 1024 {
+            st.bytes.clear();
+        }
+        st.bytes.insert(path.to_path_buf(), data.clone());
+    }
+    Some(data)
 }
 
 /// For a URL whose content we don't have (e.g. a bookmark): the first time a key without a
@@ -671,11 +695,14 @@ fn store(key: &str, bytes: &[u8]) -> Option<bool> {
     }
     crate::net::atomic_write_private(&path, &data).ok()?;
     let other = if ext == "svg" { "png" } else { "svg" };
-    let _ = std::fs::remove_file(dir.join(format!("{key}.{other}")));
+    let other_path = dir.join(format!("{key}.{other}"));
+    let _ = std::fs::remove_file(&other_path);
     let _ = std::fs::remove_file(dir.join(format!("{key}.none")));
     if let Ok(mut st) = state().lock() {
         st.failed.remove(key);
         st.ready.insert(key.to_string(), ext);
+        st.bytes.remove(&other_path);
+        st.bytes.insert(path, data);
     }
     Some(true)
 }
