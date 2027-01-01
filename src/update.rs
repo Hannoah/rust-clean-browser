@@ -2,8 +2,7 @@
 //! once a day the app asks for the latest release, compares it with the
 //! built-in `CARGO_PKG_VERSION`, and offers a one-click installer download.
 //! Only official `github.com` / `*.githubusercontent.com` asset URLs are ever
-//! fetched, and the installer itself (Inno Setup, `CloseApplications=yes`)
-//! performs the actual replace.
+//! fetched. macOS stages the verified bundle beside the running app.
 
 use serde_json::Value;
 use std::path::PathBuf;
@@ -141,6 +140,7 @@ pub async fn fetch_latest(current_version: &str) -> Result<Option<UpdateInfo>, S
     }))
 }
 
+#[cfg(not(target_os = "macos"))]
 fn downloads_dir() -> PathBuf {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(|p| PathBuf::from(p).join("Downloads"))
@@ -176,11 +176,19 @@ pub async fn download_setup(info: &UpdateInfo) -> Result<PathBuf, String> {
     if sha256_hex(&bytes) != info.sha256 {
         return Err(tr!("업데이트 파일이 손상되었거나 변조되었습니다.").to_string());
     }
-    let dest = downloads_dir().join(&info.setup_name);
-    tokio::task::spawn_blocking(move || std::fs::write(&dest, &bytes).map(|_| dest))
-        .await
-        .map_err(|e| tr!("업데이트 저장 실패: {e}", e = e))?
-        .map_err(|e| tr!("업데이트 저장 실패: {e}", e = e))
+    let info = info.clone();
+    tokio::task::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        return stage_mac_update(&bytes, &info.version);
+        #[cfg(not(target_os = "macos"))]
+        {
+            let dest = downloads_dir().join(&info.setup_name);
+            std::fs::write(&dest, &bytes).map(|_| dest)
+        }
+    })
+    .await
+    .map_err(|e| tr!("업데이트 저장 실패: {e}", e = e))?
+    .map_err(|e| tr!("업데이트 저장 실패: {e}", e = e))
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -196,13 +204,54 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// Hands the downloaded installer to the OS; Inno Setup closes the browser itself.
-/// On macOS the dmg is opened in Finder for the usual drag-to-Applications.
+#[cfg(target_os = "macos")]
+fn mac_bundle() -> std::io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    let app = exe
+        .ancestors()
+        .nth(3)
+        .filter(|p| exe == p.join("Contents/MacOS/rust-browser") && p.extension().is_some_and(|e| e == "app"))
+        .ok_or_else(|| std::io::Error::other("Run Rust Clean Browser from an installed .app"))?;
+    Ok(app.to_owned())
+}
+
+#[cfg(target_os = "macos")]
+fn stage_mac_update(bytes: &[u8], version: &str) -> std::io::Result<PathBuf> {
+    use std::io::Write;
+    use std::os::unix::ffi::OsStringExt;
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new("/bin/bash")
+        .args(["-c", include_str!("../scripts/macos-stage.sh"), "stage"])
+        .arg(mac_bundle()?)
+        .arg(version)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let written = child.stdin.take().unwrap().write_all(bytes);
+    let output = child.wait_with_output()?;
+    if !output.status.success() || output.stdout.is_empty() {
+        return Err(std::io::Error::other(
+            "Cannot stage update. Check app permissions and disk space.",
+        ));
+    }
+    written?;
+    Ok(std::ffi::OsString::from_vec(output.stdout).into())
+}
+
+/// On macOS the helper waits for normal session shutdown before replacing the app.
 pub fn launch_installer(path: &std::path::Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let mut cmd = {
-        let mut c = std::process::Command::new("open");
-        c.arg(path);
+        let app = mac_bundle().map_err(|e| e.to_string())?;
+        if path.parent() != app.parent() || !path.join("new.app").is_dir() {
+            return Err("Invalid update directory".into());
+        }
+        let mut c = std::process::Command::new("/bin/bash");
+        c.args(["-c", include_str!("../scripts/macos-replace.sh"), "replace"])
+            .arg(std::process::id().to_string())
+            .arg(app)
+            .arg(path);
         c
     };
     #[cfg(not(target_os = "macos"))]

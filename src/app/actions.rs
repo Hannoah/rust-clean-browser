@@ -131,7 +131,7 @@ impl BrowserApp {
         }
     }
 
-    /// Downloads the pending Setup exe, then hands it to the OS installer.
+    /// Download and prepare the update off the UI thread.
     pub(super) fn apply_update(&mut self) {
         let Some(info) = self.update_info.clone() else {
             self.set_status_note(tr!("설치할 업데이트가 없습니다"));
@@ -145,18 +145,20 @@ impl BrowserApp {
         self.rebuild_chrome();
         let bus = self.bus.clone();
         tokio::spawn(async move {
-            let result = match crate::update::download_setup(&info).await {
-                Ok(path) => Ok(path.to_string_lossy().into_owned()),
-                Err(e) => Err(e),
-            };
+            let result = crate::update::download_setup(&info).await;
             bus.send(AppEvent::UpdateDownloadDone(result));
         });
     }
 
-    pub(super) fn on_update_download_done(&mut self, result: Result<String, String>) {
+    fn on_update_download_done(
+        &mut self,
+        result: Result<std::path::PathBuf, String>,
+        event_loop: &dyn ActiveEventLoop,
+    ) {
         self.update_busy = false;
         match result {
-            Ok(path) => match crate::update::launch_installer(std::path::Path::new(&path)) {
+            Ok(path) => match crate::update::launch_installer(&path) {
+                Ok(()) if cfg!(target_os = "macos") => return self.exit_app(event_loop),
                 Ok(()) => self.set_status_note(tr!("설치 프로그램을 실행했습니다")),
                 Err(e) => self.set_status_note(&e),
             },
@@ -952,7 +954,7 @@ impl BrowserApp {
                     delta,
                 } => self.on_chat_stream_chunk(req_id, provider_label, delta),
                 AppEvent::UpdateCheckDone { manual, outcome } => self.on_update_check_done(manual, outcome),
-                AppEvent::UpdateDownloadDone(result) => self.on_update_download_done(result),
+                AppEvent::UpdateDownloadDone(result) => self.on_update_download_done(result, event_loop),
                 AppEvent::ApiTestDone { provider, ok, detail } => self.on_api_test_done(provider, ok, detail),
                 AppEvent::AgentStepReady { req_id } => self.on_agent_step_ready(req_id),
                 AppEvent::AgentLoadSettled { req_id, wait_gen } => self.on_agent_load_settled(req_id, wait_gen),

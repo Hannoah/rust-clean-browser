@@ -269,6 +269,10 @@ mod tests {
                     }
                 }
                 for (pos, _) in src.match_indices("tr!(\"") {
+                    // Ignore longer macro names such as include_str!.
+                    if src[..pos].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                        continue;
+                    }
                     let lit = &src[pos + 5..];
                     let mut end = 0;
                     let bytes = lit.as_bytes();

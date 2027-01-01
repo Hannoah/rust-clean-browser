@@ -234,8 +234,8 @@ pub enum AppEvent {
         manual: bool,
         outcome: Result<Option<crate::update::UpdateInfo>, String>,
     },
-    /// Setup-exe download finished: `Ok(path)` is ready to launch, `Err` failed.
-    UpdateDownloadDone(Result<String, String>),
+    /// Update preparation finished: `Ok(path)` is ready to launch, `Err` failed.
+    UpdateDownloadDone(Result<std::path::PathBuf, String>),
     /// API connection test finished for `provider`: live end-to-end result.
     ApiTestDone {
         provider: String,
