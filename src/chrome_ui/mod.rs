@@ -1731,8 +1731,9 @@ mod tests {
             motion: Default::default(),
         });
         assert!(loading_html.contains(r#"id="act-live-txt""#) && loading_html.contains("@click 실행 중"));
-        assert!(loading_html.contains("이동 완료") && loading_html.contains("완료 · 1.2초"));
-        assert!(loading_html.contains("act-st err") && loading_html.contains("act-st run"));
+        // GPT-style compact live mode: only one active line while running (no full card list dump).
+        assert!(loading_html.contains("act-count") && loading_html.contains("3단계"));
+        assert!(!loading_html.contains("이동 완료") && !loading_html.contains("act-st err"));
         assert!(loading_html.contains("agent-confirm:allow") && loading_html.contains("evil.test"));
 
         // ChatRole::Error provider_label and bookmarks folder query must be HTML-escaped / canonicalized.

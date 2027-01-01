@@ -183,6 +183,12 @@ impl BrowserApp {
             }
             return;
         }
+        if let Some(idx_str) = action.strip_prefix("chat-save-skill:") {
+            if let Ok(idx) = idx_str.parse::<usize>() {
+                self.save_turn_as_skill(idx);
+            }
+            return;
+        }
         if let Some(idx) = action
             .strip_prefix("chat-activity:")
             .and_then(|v| v.parse::<usize>().ok())
@@ -402,6 +408,40 @@ impl BrowserApp {
         self.chat_config.custom_presets.push(AgentPreset { title, prompt });
         self.chat_config.save();
         self.set_status_note(tr!("제어 프리셋 추가됨"));
+        self.last_sidebar_html.clear();
+        self.rebuild_chrome();
+        self.rebuild_sidebar_now(false);
+    }
+
+    /// Saves the user task preceding message `msg_idx` as a reusable one-click skill (preset).
+    pub(in crate::app) fn save_turn_as_skill(&mut self, msg_idx: usize) {
+        let Some(goal) = self
+            .chat_messages
+            .get(..=msg_idx.min(self.chat_messages.len().saturating_sub(1)))
+            .and_then(|slice| slice.iter().rev().find(|m| m.role == ChatRole::User))
+            .map(|m| crate::chat::split_attachments(&m.text).0.trim().to_string())
+            .filter(|s| !s.is_empty())
+        else {
+            self.set_status_note(tr!("저장할 이전 작업이 없습니다"));
+            self.rebuild_chrome();
+            return;
+        };
+        if self.chat_config.custom_presets.iter().any(|p| p.prompt == goal) {
+            self.set_status_note(tr!("이미 저장된 스킬입니다"));
+            self.rebuild_chrome();
+            return;
+        }
+        if self.chat_config.custom_presets.len() >= 12 {
+            self.set_status_note(tr!("프리셋은 최대 12개까지 저장할 수 있습니다"));
+            self.rebuild_chrome();
+            return;
+        }
+        let title = crate::chrome_ui::truncate_chars(&goal.replace('\n', " "), 22);
+        self.chat_config
+            .custom_presets
+            .push(AgentPreset { title, prompt: goal });
+        self.chat_config.save();
+        self.set_status_note(tr!("스킬로 저장됨"));
         self.last_sidebar_html.clear();
         self.rebuild_chrome();
         self.rebuild_sidebar_now(false);
@@ -657,6 +697,29 @@ impl BrowserApp {
         self.cancel_chat_inflight(false);
         self.chat_show_history = false;
         self.ensure_active_valid();
+
+        // Natural-language shortcut: "이거 스킬로 만들어줘" / "스킬로 저장" saves the previous task directly.
+        if is_save_skill_request(&user_text) {
+            let last_idx = self.chat_messages.len().saturating_sub(1);
+            self.save_turn_as_skill(last_idx);
+            let reply = if self.chat_messages.iter().any(|m| m.role == ChatRole::User) {
+                tr!("이전 작업을 원클릭 스킬(프리셋)로 저장했습니다. 새 대화 화면에서 바로 실행할 수 있습니다.")
+            } else {
+                tr!("저장할 이전 작업이 없습니다")
+            };
+            self.chat_messages.push(ChatMessage {
+                role: ChatRole::Assistant,
+                text: reply.to_string(),
+                page_title: None,
+                provider_label: Some("Browser".into()),
+                activity: Vec::new(),
+                elapsed_ms: Some(0),
+            });
+            self.persist_chat();
+            self.last_sidebar_html.clear();
+            self.rebuild_sidebar_now(true);
+            return;
+        }
 
         let use_page = force_page || self.chat_config.include_page;
         let active = &self.tabs[self.active_tab];
@@ -1210,5 +1273,33 @@ impl BrowserApp {
         self.persist_chat();
         self.last_sidebar_html.clear();
         self.rebuild_sidebar(true);
+    }
+}
+
+/// Detects short natural-language requests asking to save the previous task as a reusable skill.
+fn is_save_skill_request(text: &str) -> bool {
+    let t = text.trim().to_lowercase();
+    if t.chars().count() > 40 {
+        return false;
+    }
+    t.contains("스킬로 만들어")
+        || t.contains("스킬로 저장")
+        || t.contains("스킬 만들어")
+        || t.contains("프리셋으로 저장")
+        || t.contains("save as skill")
+        || t.contains("save this as a skill")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_save_skill_request;
+
+    #[test]
+    fn detects_save_skill_phrases() {
+        assert!(is_save_skill_request("이거 스킬로 만들어줘"));
+        assert!(is_save_skill_request("스킬로 저장"));
+        assert!(is_save_skill_request("save as skill"));
+        assert!(!is_save_skill_request("네이버 메일함 들어가서 요약해줘"));
+        assert!(!is_save_skill_request(&"긴 질문 ".repeat(20)));
     }
 }

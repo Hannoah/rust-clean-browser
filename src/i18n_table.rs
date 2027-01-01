@@ -803,5 +803,13 @@ pub static ROWS: &[(&str, &str, &str, &str)] = &[
     ("MCP 브리지 켜짐 (로컬 전용)", "MCP bridge enabled (local only)", "MCP 桥接已开启（仅本地）", "MCP ブリッジを有効化（ローカル専用）"),
     ("MCP 브리지 꺼짐", "MCP bridge disabled", "MCP 桥接已关闭", "MCP ブリッジを無効化"),
     ("MCP 브리지를 시작하지 못했습니다", "Failed to start MCP bridge", "无法启动 MCP 桥接", "MCP ブリッジを起動できませんでした"),
+    ("스킬 저장", "Save skill", "保存技能", "スキル保存"),
+    ("스킬(프리셋)로 저장", "Save as reusable skill (preset)", "保存为可复用技能（预设）", "再利用可能なスキル（プリセット）として保存"),
+    ("스킬로 저장됨", "Saved as skill", "已保存为技能", "スキルとして保存しました"),
+    ("저장할 이전 작업이 없습니다", "No previous task to save", "没有可保存的上一步任务", "保存する前のタスクがありません"),
+    ("이미 저장된 스킬입니다", "Skill already saved", "该技能已保存", "このスキルはすでに保存済みです"),
+    ("이전 작업을 원클릭 스킬(프리셋)로 저장했습니다. 새 대화 화면에서 바로 실행할 수 있습니다.", "Saved the previous task as a one-click skill (preset). You can run it from a new chat.", "已将上一项任务保存为一键技能（预设），可在新对话中直接运行。", "前のタスクをワンクリックスキル（プリセット）として保存しました。新しいチャットからすぐ実行できます。"),
+    ("{n}단계", "{n} steps", "{n} 步", "{n} ステップ"),
+    ("{desc} (현재 macOS에서는 지원되지 않음 · extract 사용)", "{desc} (not supported on macOS yet; use extract)", "{desc}（macOS 暂不支持，请使用 extract）", "{desc}（macOS では未対応のため extract を使用）"),
     // @@END
 ];

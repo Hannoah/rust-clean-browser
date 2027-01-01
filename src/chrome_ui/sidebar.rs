@@ -95,20 +95,21 @@ pub fn chat_input_height(lines: usize) -> u32 {
 // when the pressed element computes `auto` AND its parent isn't `none`. So message text (and its
 // wrappers, for the parent check) opts back in; buttons inside replies stay `none`.
 const SIDEBAR_CSS: &str = r#"
-html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface-2); user-select: none; }
 .msg-u-wrap, .msg-u, .msg-a, .msg-body, .msg-body *, .msg-a.err > div { user-select: auto; }
 .msg-body .chat-code-hdr, .msg-body .chat-code-hdr *, .msg-a-hdr, .msg-a-hdr *, .msg-a-ftr, .msg-a-ftr *,
 .msg-u-ctx, .msg-u-ctx *, .err-acts, .err-acts *, [data-action], [data-action] * { user-select: none; }
 [data-action] { cursor: pointer; }
 .sb-shell {
   display: flex; flex-direction: column; width: 100%; height: 100%;
-  border-left: 1px solid var(--border); background: var(--surface);
+  border-left: 1px solid var(--border); background: var(--surface-2);
 }
 .sb-hdr {
   display: flex; align-items: center; justify-content: space-between;
   height: 46px; padding: 0 8px 0 14px;
   border-bottom: 1px solid var(--divider);
   background: var(--surface); flex-shrink: 0;
+  box-shadow: inset 0 1px 0 var(--tab-specular), var(--shadow-xs);
   /* Own stacking layer: Blitz hit-tests don't clip to scroll containers, so without this the
      scrolled-away messages/settings content above the list swallowed header clicks. */
   position: relative; z-index: 2;
@@ -116,7 +117,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .sb-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--text); letter-spacing: -0.015em; min-width: 0; }
 .sb-title-ico {
   width: 24px; height: 24px; border-radius: 8px;
-  background: var(--ink); color: var(--ink-fg);
+  background: var(--accent-bg); color: var(--accent-text);
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
 .sb-title-txt { white-space: nowrap; overflow: hidden; }
@@ -148,7 +149,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 /* ── Settings tab (fills the sidebar body) ── */
 .sb-settings {
   flex: 1; min-height: 0; overflow-y: auto;
-  padding: 2px 16px 20px; background: var(--surface);
+  padding: 2px 16px 20px; background: var(--surface-2);
   display: flex; flex-direction: column;
 }
 .key-wrap { position: relative; }
@@ -189,7 +190,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
   font-size: 11px; font-weight: 500; color: var(--text-2); white-space: nowrap;
 }
 .set-chip:hover { background: var(--hover); color: var(--text); border-color: var(--border-strong); }
-.set-chip.active { background: var(--ink); border-color: var(--ink); color: var(--ink-fg); font-weight: 600; }
+.set-chip.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .set-chip.dim { opacity: 0.55; }
 .set-inp {
   width: 100%; height: 32px; padding: 0 10px; border-radius: 9px;
@@ -218,15 +219,15 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
   font-size: 11px; font-weight: 600; color: var(--text);
 }
 .sbtn:hover { background: var(--hover); }
-.sbtn.primary { background: var(--ink); border-color: var(--ink); color: var(--ink-fg); }
+.sbtn.primary { background: var(--accent-grad); border-color: var(--accent); color: #ffffff; box-shadow: var(--shadow-xs); }
 .sbtn.primary:hover { opacity: 0.88; }
 .sbtn.danger { color: var(--danger); }
 
 /* ── Conversation ── */
 .sb-msgs {
-  flex: 1; min-height: 0; overflow-y: auto; padding: 16px 16px 18px;
-  background: var(--surface);
-  display: flex; flex-direction: column; gap: 20px;
+  flex: 1; min-height: 0; overflow-y: auto; padding: 16px 14px 18px;
+  background: var(--surface-2);
+  display: flex; flex-direction: column; gap: 18px;
 }
 .sb-empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -235,7 +236,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .sb-emblem {
   width: 44px; height: 44px; border-radius: 14px;
   display: flex; align-items: center; justify-content: center;
-  background: var(--ink); color: var(--ink-fg);
+  background: var(--accent-grad); color: #ffffff;
   box-shadow: var(--shadow-sm); margin-bottom: 2px;
 }
 .sb-empty-t { font-size: 17px; font-weight: 700; color: var(--text); letter-spacing: -0.025em; }
@@ -257,7 +258,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
   border: 1px solid var(--border); background: var(--surface);
   box-shadow: var(--shadow-xs);
 }
-.qcard:hover { background: var(--surface-2); border-color: var(--border-strong); }
+.qcard:hover { background: var(--surface); border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
 .qcard:active { background: var(--press); }
 .qcard-top { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text); }
 .qcard-ico { color: var(--text-2); display: inline-flex; flex-shrink: 0; }
@@ -279,7 +280,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .msg-a-hdr { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .msg-a-ico {
   width: 22px; height: 22px; border-radius: 7px;
-  background: var(--ink); color: var(--ink-fg);
+  background: var(--accent-bg); color: var(--accent-text);
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
 .msg-a-tag { font-size: 11.5px; font-weight: 600; color: var(--text-2); letter-spacing: -0.01em; }
@@ -449,12 +450,12 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .sheet-ftr:hover { background: var(--hover); color: var(--text); }
 
 /* ── Composer ── */
-.sb-comp { padding: 6px 12px 10px; background: var(--surface); flex-shrink: 0; position: relative; z-index: 2; }
+.sb-comp { padding: 6px 12px 10px; background: var(--surface-2); flex-shrink: 0; position: relative; z-index: 2; }
 .composer {
   display: flex; flex-direction: column; gap: 8px;
-  padding: 10px 10px 9px 14px; border-radius: 18px;
-  border: 1px solid var(--border-strong); background: var(--surface-2);
-  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--divider);
+  padding: 10px 10px 9px 14px; border-radius: 16px;
+  border: 1px solid var(--border); background: var(--surface);
+  box-shadow: var(--shadow-xs);
 }
 .composer:focus-within {
   border-color: var(--accent); background: var(--surface);
@@ -503,9 +504,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .send-btn {
   display: flex; align-items: center; justify-content: center;
   width: 30px; height: 30px; border-radius: 999px;
-  background: var(--ink); color: var(--ink-fg); flex-shrink: 0;
+  background: var(--accent-grad); color: #ffffff; flex-shrink: 0;
+  box-shadow: var(--shadow-xs);
 }
-.send-btn:hover { opacity: 0.85; }
+.send-btn:hover { background: var(--accent-hover); }
 .send-btn.stop { background: var(--danger); color: #ffffff; }
 .comp-hint { padding: 5px 6px 0; font-size: 10px; color: var(--text-3); text-align: center; }
 .ctx-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
@@ -537,8 +539,9 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .qcard:hover { transform: translateY(-1px); }
 
 /* ── Agent activity: live status line + tool cards ── */
-.act-live { padding-left: 30px; font-size: 12.5px; color: var(--text-3); margin-bottom: 8px; }
-.act-live-txt { animation: rb-pulse 1.4s ease-in-out infinite; }
+.act-live { display: flex; align-items: center; gap: 5px; padding-left: 30px; font-size: 12.5px; color: var(--text-3); margin-bottom: 8px; white-space: nowrap; overflow: hidden; }
+.act-live-txt { animation: rb-pulse 1.4s ease-in-out infinite; overflow: hidden; }
+.act-count { flex-shrink: 0; font-size: 11px; color: var(--text-3); opacity: 0.85; }
 .act-sum {
   display: inline-flex; align-items: center; gap: 4px; margin: 0 0 8px 30px;
   font-size: 12px; font-weight: 500; color: var(--text-3);
@@ -1168,8 +1171,9 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
                             .elapsed_ms
                             .map(|ms| format!(r#"<span class="ftr-time">{}</span>"#, fmt_secs(ms)))
                             .unwrap_or_default();
+                        let skill_svg = svg(Icon::Bookmark, 11);
                         format!(
-                            r#"<div class="msg-a-ftr"><span class="chat-copy" data-action="chat-copy-msg:{idx}" title="⟦답변 전체 복사⟧">{copy_svg}<span>⟦복사⟧</span></span>{regen}{time}</div>"#
+                            r#"<div class="msg-a-ftr"><span class="chat-copy" data-action="chat-copy-msg:{idx}" title="⟦답변 전체 복사⟧">{copy_svg}<span>⟦복사⟧</span></span><span class="chat-copy" data-action="chat-save-skill:{idx}" title="⟦스킬(프리셋)로 저장⟧">{skill_svg}<span>⟦스킬 저장⟧</span></span>{regen}{time}</div>"#
                         )
                     };
                     let activity = if msg.activity.is_empty() {
@@ -1254,17 +1258,37 @@ pub fn render_sidebar_html(state: &SidebarRenderState<'_>) -> (String, Vec<Strin
         } else {
             ""
         };
-        let cards = if steps.is_empty() {
-            String::new()
+        // GPT-style compact live status: show one line for the active tool instead of a growing list.
+        // Full step cards stay available after completion by clicking the collapsed `도구 N개 사용` row.
+        let count_pill = if steps.len() > 1 {
+            format!(
+                r#"<span class="act-count">· {}</span>"#,
+                tr!("{n}단계", n = steps.len())
+            )
         } else {
-            activity_cards(steps)
+            String::new()
         };
+        let active_lbl = steps
+            .iter()
+            .rev()
+            .find(|s| s.running)
+            .or_else(|| steps.last())
+            .filter(|s| !s.name.trim().is_empty() && !live_lbl.contains(s.name.trim()))
+            .map(|s| {
+                let d = s.detail.trim();
+                if d.is_empty() {
+                    s.name.clone()
+                } else {
+                    format!("{} · {d}", s.name)
+                }
+            })
+            .unwrap_or_else(|| live_lbl.clone());
         let _ = write!(
             h,
-            r#"<div class="msg-a rb-in"><div class="msg-a-hdr"><span class="msg-a-ico">{spark}</span><span class="msg-a-tag">{prov}</span><span class="chat-copy sk-stop" data-action="chat-stop">⟦중지⟧</span></div><div class="act-live"><span id="act-live-txt" class="act-live-txt">{lbl}</span></div>{cards}{skeleton}</div>"#,
+            r#"<div class="msg-a rb-in"><div class="msg-a-hdr"><span class="msg-a-ico">{spark}</span><span class="msg-a-tag">{prov}</span><span class="chat-copy sk-stop" data-action="chat-stop">⟦중지⟧</span></div><div class="act-live"><span id="act-live-txt" class="act-live-txt">{lbl}</span>{count_pill}</div>{skeleton}</div>"#,
             spark = svg(Icon::Sparkles, 11),
             prov = html_escape(state.provider.short_label()),
-            lbl = html_escape(&live_lbl),
+            lbl = html_escape(&active_lbl),
         );
         if let Some((desc, host)) = state.agent_confirm {
             let _ = write!(

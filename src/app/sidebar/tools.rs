@@ -257,6 +257,15 @@ impl BrowserApp {
 
     /// Captures the visible page area; the next round's model call carries it as an image.
     fn agent_screenshot(&mut self, req_id: u64, desc: String) {
+        if !cfg!(target_os = "windows") {
+            self.on_agent_action_done(
+                req_id,
+                false,
+                tr!("{desc} (현재 macOS에서는 지원되지 않음 · extract 사용)", desc = desc),
+                0,
+            );
+            return;
+        }
         let Some(hwnd) = self
             .window
             .as_ref()
