@@ -1,7 +1,12 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.46)
+## 이번 버전 (v0.5.47)
+
+- macOS와 Windows의 Rust Clean Browser 간 북마크 동기화를 추가했습니다. Google OAuth 테스트 사용자로 연결할 수 있습니다.
+- 새 북마크는 북마크바 맨 뒤에 추가됩니다.
+
+## v0.5.46
 
 - macOS에서 앱 내 업데이트를 실행하면 현재 설치 위치에서 앱을 교체하고 다시 엽니다. 새 앱의 실행 요청이 실패하면 이전 버전을 복원합니다.
 - v0.5.45 이하에서 이번 버전으로 올릴 때는 기존 앱이 있는 폴더에 덮어써 주세요. 새 방식은 v0.5.46에서 다음 버전으로 업데이트할 때부터 적용됩니다.

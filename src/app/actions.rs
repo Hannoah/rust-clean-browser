@@ -12,6 +12,160 @@ use url::Url;
 use winit::event_loop::ActiveEventLoop;
 
 impl BrowserApp {
+    fn start_bookmark_login(&mut self) {
+        let Some(lock) = crate::bookmark_sync::lock().filter(|_| self.bookmark_sync_lock.is_none()) else {
+            self.bookmark_sync_note(tr!("북마크 동기화 작업이 진행 중입니다"));
+            return;
+        };
+        self.bookmark_sync_lock = Some(lock);
+        self.bookmark_sync_due = None;
+        let bus = self.bus.clone();
+        tokio::spawn(async move {
+            bus.send(AppEvent::BookmarkLoginDone(crate::bookmark_sync::login().await));
+        });
+        self.bookmark_sync_note(tr!("시스템 브라우저에서 Google 로그인을 완료하세요"));
+    }
+
+    fn finish_bookmark_login(&mut self, result: Result<crate::bookmark_sync::Session, String>) {
+        let lock = self.bookmark_sync_lock.take();
+        let result = result.and_then(|mut session| {
+            let mut previous_token = None;
+            if let Some(old) = crate::bookmark_sync::load() {
+                if old.account != session.account {
+                    tokio::spawn(crate::bookmark_sync::revoke(session.token));
+                    return Err(tr!("이 프로필에 처음 연결한 Google 계정으로 로그인하세요").into());
+                }
+                session.base = old.base;
+                if !old.token.is_empty() {
+                    previous_token = Some(old.token);
+                }
+            }
+            crate::bookmark_sync::save(&session)?;
+            if let Some(token) = previous_token {
+                tokio::spawn(crate::bookmark_sync::revoke(token));
+            }
+            Ok(())
+        });
+        drop(lock);
+        match result {
+            Ok(()) => self.sync_bookmarks(true, false),
+            Err(err) => {
+                self.bookmark_sync_note(&err);
+                self.bookmark_sync_due = crate::bookmark_sync::load()
+                    .filter(|s| !s.token.is_empty())
+                    .map(|_| std::time::Instant::now() + std::time::Duration::from_secs(45));
+            }
+        }
+    }
+
+    pub(super) fn sync_bookmarks(&mut self, manual: bool, merge: bool) {
+        self.bookmark_sync_due = None;
+        let Some(lock) = crate::bookmark_sync::lock().filter(|_| self.bookmark_sync_lock.is_none()) else {
+            if self.bookmark_sync_lock.is_none() {
+                self.bookmark_sync_due = Some(std::time::Instant::now() + std::time::Duration::from_secs(45));
+            }
+            if manual {
+                self.bookmark_sync_note(tr!("북마크 동기화 작업이 진행 중입니다"));
+            }
+            return;
+        };
+        let Some(session) = crate::bookmark_sync::load().filter(|s| !s.token.is_empty()) else {
+            if manual {
+                self.bookmark_sync_note(tr!("먼저 Google 계정으로 로그인하세요"));
+            }
+            return;
+        };
+        match crate::bookmarks::BookmarkStore::read_for_sync() {
+            Ok(Some(stored)) if stored.snapshot() != self.bookmarks.snapshot() => {
+                self.bookmarks = stored;
+                self.rebuild_chrome();
+            }
+            Err(err) => {
+                self.bookmark_sync_note(&err);
+                return;
+            }
+            _ => {}
+        }
+        self.bookmark_sync_lock = Some(lock);
+        let bus = self.bus.clone();
+        let sent = self.bookmarks.snapshot();
+        tokio::spawn(async move {
+            let result = crate::bookmark_sync::sync(session, &sent, merge).await;
+            bus.send(AppEvent::BookmarkSyncDone { sent, result, manual });
+        });
+    }
+
+    fn finish_bookmark_sync(
+        &mut self,
+        sent: serde_json::Value,
+        result: Result<crate::bookmark_sync::Outcome, String>,
+        manual: bool,
+    ) {
+        use crate::bookmark_sync::{self, Outcome};
+        let _lock = self.bookmark_sync_lock.take();
+        self.bookmark_sync_due = Some(std::time::Instant::now() + std::time::Duration::from_secs(45));
+        let result = result.and_then(|outcome| match outcome {
+            Outcome::Conflict => Err(tr!("북마크 충돌 · 명령 팔레트에서 양쪽 북마크 합치기를 선택하세요").into()),
+            Outcome::Synced(doc) => {
+                let mut session = bookmark_sync::load().ok_or("Bookmark sync session unavailable")?;
+                if sent != self.bookmarks.snapshot() && doc != sent {
+                    return Err(tr!("동기화 중 북마크가 변경되었습니다. 다시 동기화하세요").into());
+                }
+                if doc != sent {
+                    self.bookmarks.apply_synced(&doc)?;
+                    if self.tabs[self.active_tab].url.starts_with("rust://bookmarks") {
+                        self.reload_active_tab();
+                    }
+                    self.rebuild_chrome();
+                }
+                if session.base.as_ref() != Some(&doc) {
+                    session.base = Some(doc);
+                    bookmark_sync::save(&session)?;
+                }
+                Ok(())
+            }
+        });
+        match result {
+            Ok(()) if manual => self.bookmark_sync_note(tr!("북마크 동기화 완료")),
+            Err(err) if err == bookmark_sync::SIGN_IN_AGAIN => {
+                self.bookmark_sync_note(&err);
+                self.bookmark_sync_due = None;
+            }
+            Err(err) if manual || err == tr!("북마크 충돌 · 명령 팔레트에서 양쪽 북마크 합치기를 선택하세요") =>
+            {
+                self.bookmark_sync_note(&err);
+                if !manual {
+                    self.bookmark_sync_due = None;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn logout_bookmark_sync(&mut self) {
+        let Some(_lock) = crate::bookmark_sync::lock().filter(|_| self.bookmark_sync_lock.is_none()) else {
+            self.bookmark_sync_note(tr!("북마크 동기화 작업이 진행 중입니다"));
+            return;
+        };
+        if let Some(mut session) = crate::bookmark_sync::load() {
+            let token = std::mem::take(&mut session.token);
+            if let Err(err) = crate::bookmark_sync::save(&session) {
+                self.bookmark_sync_note(&err);
+                return;
+            }
+            if !token.is_empty() {
+                tokio::spawn(crate::bookmark_sync::revoke(token));
+            }
+        }
+        self.bookmark_sync_due = None;
+        self.bookmark_sync_note(tr!("북마크 동기화 연결 해제됨"));
+    }
+
+    fn bookmark_sync_note(&mut self, message: &str) {
+        self.set_status_note(message);
+        self.rebuild_chrome();
+    }
+
     /// Translate the page (Korean <-> English, direction auto-detected) or restore the original.
     pub(super) fn toggle_translate(&mut self) {
         self.ensure_active_valid();
@@ -317,6 +471,10 @@ impl BrowserApp {
                     self.rebuild_chrome();
                 }
                 "check-updates" => self.maybe_check_for_updates(true),
+                "bookmark-sync-login" => self.start_bookmark_login(),
+                "bookmark-sync-now" => self.sync_bookmarks(true, false),
+                "bookmark-sync-merge" => self.sync_bookmarks(true, true),
+                "bookmark-sync-logout" => self.logout_bookmark_sync(),
                 "skip-update" => self.skip_update(),
                 "chat-test-connection" => self.test_api_connection(),
                 "toggle-js" => self.toggle_js_mode(),
@@ -955,6 +1113,8 @@ impl BrowserApp {
                 } => self.on_chat_stream_chunk(req_id, provider_label, delta),
                 AppEvent::UpdateCheckDone { manual, outcome } => self.on_update_check_done(manual, outcome),
                 AppEvent::UpdateDownloadDone(result) => self.on_update_download_done(result, event_loop),
+                AppEvent::BookmarkLoginDone(result) => self.finish_bookmark_login(result),
+                AppEvent::BookmarkSyncDone { sent, result, manual } => self.finish_bookmark_sync(sent, result, manual),
                 AppEvent::ApiTestDone { provider, ok, detail } => self.on_api_test_done(provider, ok, detail),
                 AppEvent::AgentStepReady { req_id } => self.on_agent_step_ready(req_id),
                 AppEvent::AgentLoadSettled { req_id, wait_gen } => self.on_agent_load_settled(req_id, wait_gen),

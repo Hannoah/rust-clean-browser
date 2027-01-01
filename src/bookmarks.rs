@@ -29,7 +29,7 @@ pub enum BookmarkRootKind {
     Custom,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct BookmarkStore {
     pub source_label: String,
     pub bar: Vec<BookmarkNode>,
@@ -95,7 +95,7 @@ impl BookmarkStore {
                     bar,
                     other,
                     custom,
-                } if !bar.is_empty() || !other.is_empty() => {
+                } if !bar.is_empty() || !other.is_empty() || crate::bookmark_sync::load().is_some() => {
                     return Self {
                         source_label: if source_label.is_empty() {
                             "Chrome".to_string()
@@ -114,7 +114,7 @@ impl BookmarkStore {
                         other: Vec::new(),
                         custom,
                     };
-                    if auto_import {
+                    if auto_import && crate::bookmark_sync::load().is_none() {
                         let _ = store.import_from_chrome();
                     }
                     return store;
@@ -368,28 +368,32 @@ impl BookmarkStore {
     }
 
     pub fn toggle_custom(&mut self, title: &str, url: &str) -> Result<bool, String> {
-        self.commit(|next| {
-            Ok(if let Some(pos) = next.custom.iter().position(|b| b.url == url) {
-                next.custom.remove(pos);
-                false
-            } else if remove_url_from_tree(&mut next.bar, url) | remove_url_from_tree(&mut next.other, url) {
-                false
+        self.commit(|next| Ok(next.toggle_custom_in_memory(title, url)))
+    }
+
+    fn toggle_custom_in_memory(&mut self, title: &str, url: &str) -> bool {
+        if let Some(pos) = self.custom.iter().position(|b| b.url == url) {
+            self.custom.remove(pos);
+            false
+        } else if remove_url_from_tree(&mut self.bar, url) | remove_url_from_tree(&mut self.other, url) {
+            false
+        } else {
+            let clean_title = if title.trim().is_empty() {
+                url.to_string()
             } else {
-                let clean_title = if title.trim().is_empty() {
-                    url.to_string()
-                } else {
-                    title.trim().to_string()
-                };
-                next.custom.insert(
-                    0,
-                    BookmarkItem {
-                        title: clean_title,
-                        url: url.to_string(),
-                    },
-                );
-                true
-            })
-        })
+                title.trim().to_string()
+            };
+            let item = BookmarkItem {
+                title: clean_title,
+                url: url.to_string(),
+            };
+            if self.bar.is_empty() {
+                self.custom.push(item);
+            } else {
+                self.bar.push(BookmarkNode::Url(item));
+            }
+            true
+        }
     }
 
     /// Moves or registers a bookmark (`src_spec`: `"custom-0"`, `"bar-0-1"`, or `"url:<url>"`)
@@ -581,12 +585,74 @@ impl BookmarkStore {
         match kind {
             BookmarkRootKind::Custom => {
                 self.custom.retain(|b| b.url != item.url);
-                self.custom.insert(0, item);
+                self.custom.push(item);
                 Ok(())
             }
             BookmarkRootKind::Bar => insert_node_at(&mut self.bar, path, item),
             BookmarkRootKind::Other => insert_node_at(&mut self.other, path, item),
         }
+    }
+
+    pub(crate) fn snapshot(&self) -> serde_json::Value {
+        serde_json::to_value(self).expect("bookmark tree is serializable")
+    }
+
+    pub(crate) fn from_sync(doc: &serde_json::Value) -> Result<Self, String> {
+        fn valid(nodes: &[BookmarkNode], depth: u8) -> bool {
+            depth <= 32
+                && nodes.iter().all(|node| match node {
+                    BookmarkNode::Url(item) => is_allowed_bookmark_url(&item.url),
+                    BookmarkNode::Folder(folder) => valid(&folder.children, depth + 1),
+                })
+        }
+        let store: Self = serde_json::from_value(doc.clone()).map_err(|_| "Invalid synced bookmark data")?;
+        if !valid(&store.bar, 0)
+            || !valid(&store.other, 0)
+            || !store.custom.iter().all(|item| is_allowed_bookmark_url(&item.url))
+        {
+            return Err("Invalid synced bookmark data".into());
+        }
+        Ok(store)
+    }
+
+    pub(crate) fn apply_synced(&mut self, doc: &serde_json::Value) -> Result<(), String> {
+        let next = Self::from_sync(doc)?;
+        self.commit(|bookmarks| {
+            *bookmarks = next;
+            Ok(())
+        })
+    }
+
+    pub(crate) fn read_for_sync() -> Result<Option<Self>, String> {
+        let path = Self::custom_file_path().ok_or("Bookmark storage unavailable")?;
+        let raw = match fs::read_to_string(path) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
+        let stored: PersistedBookmarks = serde_json::from_str(&raw).map_err(|_| "Could not read local bookmarks")?;
+        Ok(Some(match stored {
+            PersistedBookmarks::Tree {
+                source_label,
+                bar,
+                other,
+                custom,
+            } => Self {
+                source_label: if source_label.is_empty() {
+                    "Chrome".into()
+                } else {
+                    source_label
+                },
+                bar,
+                other,
+                custom,
+            },
+            PersistedBookmarks::LegacyCustom(custom) => Self {
+                source_label: "Empty".into(),
+                custom,
+                ..Self::default()
+            },
+        }))
     }
 
     fn custom_file_path() -> Option<PathBuf> {
@@ -601,6 +667,24 @@ impl BookmarkStore {
 
     fn commit<T>(&mut self, edit: impl FnOnce(&mut Self) -> Result<T, String>) -> Result<T, String> {
         let path = Self::custom_file_path().ok_or_else(|| tr!("북마크 저장 실패").to_string())?;
+        if crate::bookmark_sync::load().is_none() {
+            return self.commit_at(&path, edit);
+        }
+        let failed = |e: std::io::Error| format!("{}: {e}", tr!("북마크 저장 실패"));
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(failed)?;
+        }
+        let lock = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path.with_extension("lock"))
+            .map_err(failed)?;
+        lock.lock().map_err(failed)?;
+        if let Some(stored) = Self::read_for_sync()?.filter(|store| store.snapshot() != self.snapshot()) {
+            *self = stored;
+            return Err(tr!("다른 창에서 북마크를 변경했습니다. 다시 시도하세요").to_string());
+        }
         self.commit_at(&path, edit)
     }
 
@@ -984,6 +1068,21 @@ fn collect_matching(nodes: &[BookmarkNode], q_lower: &str, out: &mut Vec<Bookmar
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_bookmarks_follow_existing_items_and_folders() {
+        let mut store = BookmarkStore::default();
+        let url = "https://example.com/";
+        assert!(store.toggle_custom_in_memory("First", url));
+        assert!(store.toggle_custom_in_memory("Second", "https://second.example/"));
+        assert_eq!(store.custom[0].title, "First");
+
+        store.add_folder_in_memory("bar", "Folder").unwrap();
+        assert!(store.toggle_custom_in_memory("Last", "https://last.example/"));
+        assert!(matches!(store.bar.last(), Some(BookmarkNode::Url(item)) if item.title == "Last"));
+        assert!(!store.toggle_custom_in_memory("Last", "https://last.example/"));
+        assert_eq!(store.bar.len(), 1);
+    }
 
     #[test]
     fn failed_write_keeps_original_bookmarks() {

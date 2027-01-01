@@ -242,6 +242,10 @@ pub(super) fn open_downloaded_file(path: &std::path::Path) -> bool {
     {
         return false;
     }
+    open_default(path)
+}
+
+pub(super) fn open_default(path: &std::path::Path) -> bool {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::ffi::OsStrExt;

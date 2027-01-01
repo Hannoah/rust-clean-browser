@@ -488,6 +488,44 @@ impl BrowserApp {
                 "zoom reset",
             ),
         ];
+        if crate::bookmark_sync::configured() {
+            commands.push((
+                "bookmark-sync-login".into(),
+                tr!("북마크 동기화 로그인"),
+                tr!("Google 계정으로 기기 연결"),
+                "",
+                PaletteIcon::Command,
+                "bookmark sync google sign in",
+            ));
+            if crate::bookmark_sync::load().is_some_and(|s| !s.token.is_empty()) {
+                commands.extend([
+                    (
+                        "bookmark-sync-now".into(),
+                        tr!("지금 북마크 동기화"),
+                        "",
+                        "",
+                        PaletteIcon::Command,
+                        "bookmark sync",
+                    ),
+                    (
+                        "bookmark-sync-merge".into(),
+                        tr!("양쪽 북마크 합치기"),
+                        tr!("충돌 시 양쪽에 남은 북마크 보존"),
+                        "",
+                        PaletteIcon::Command,
+                        "bookmark sync merge conflict",
+                    ),
+                    (
+                        "bookmark-sync-logout".into(),
+                        tr!("북마크 동기화 로그아웃"),
+                        "",
+                        "",
+                        PaletteIcon::Command,
+                        "bookmark sync logout",
+                    ),
+                ]);
+            }
+        }
         for lang in crate::i18n::Lang::ALL {
             if lang != crate::i18n::current() {
                 commands.push((

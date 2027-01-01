@@ -1,0 +1,8 @@
+name = "rust-clean-browser-sync"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rust-clean-browser-sync"
+database_id = "e447c0d3-f9c0-484a-9645-c757e9d080c7"

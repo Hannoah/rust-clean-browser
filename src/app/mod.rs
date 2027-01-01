@@ -21,6 +21,22 @@ mod popup;
 mod sidebar;
 mod suggest;
 
+pub(crate) fn open_system_url(url: &url::Url) -> bool {
+    if url.scheme() != "https" {
+        return false;
+    }
+    // The app can itself be the default browser. Google sign-in uses an external browser.
+    #[cfg(target_os = "macos")]
+    return std::process::Command::new("/usr/bin/open")
+        .args(["-a", "Safari", url.as_str()])
+        .spawn()
+        .is_ok();
+    #[cfg(target_os = "windows")]
+    return helpers::open_default(std::path::Path::new(&format!("microsoft-edge:{}", url.as_str())));
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    helpers::open_default(std::path::Path::new(url.as_str()))
+}
+
 use crate::bookmarks::{BookmarkNode, BookmarkRootKind, BookmarkStore};
 use crate::chrome_ui::{
     ChromeRenderState, DownloadItem, DownloadStatus, chrome_height, render_chrome_html, render_link_preview_html,
@@ -236,6 +252,12 @@ pub enum AppEvent {
     },
     /// Update preparation finished: `Ok(path)` is ready to launch, `Err` failed.
     UpdateDownloadDone(Result<std::path::PathBuf, String>),
+    BookmarkLoginDone(Result<crate::bookmark_sync::Session, String>),
+    BookmarkSyncDone {
+        sent: serde_json::Value,
+        result: Result<crate::bookmark_sync::Outcome, String>,
+        manual: bool,
+    },
     /// API connection test finished for `provider`: live end-to-end result.
     ApiTestDone {
         provider: String,
@@ -385,6 +407,8 @@ pub struct BrowserApp {
     active_tab: usize,
     next_tab_id: u64,
     bookmarks: BookmarkStore,
+    bookmark_sync_lock: Option<std::fs::File>,
+    bookmark_sync_due: Option<Instant>,
     history: History,
     /// Last URL-bar text the suggestion dropdown was built for.
     suggest_query: String,
@@ -715,6 +739,10 @@ impl BrowserApp {
             active_tab: initial_active_tab,
             next_tab_id,
             bookmarks,
+            bookmark_sync_lock: None,
+            bookmark_sync_due: crate::bookmark_sync::load()
+                .filter(|s| !s.token.is_empty())
+                .map(|_| Instant::now()),
             history: History::load(crate::bookmarks::app_data_dir().map(|p| p.join("history.json"))),
             suggest_query: String::new(),
             html_cache: HtmlCache::new(8, 2 * 1024 * 1024),
@@ -2054,7 +2082,11 @@ impl ApplicationHandler for BrowserApp {
             self.geometry_save_due = None;
             self.save_session(false);
         }
+        if self.bookmark_sync_due.is_some_and(|due| now >= due) {
+            self.sync_bookmarks(false, false);
+        }
         let next_wakeup = [
+            self.bookmark_sync_due,
             self.geometry_save_due,
             self.next_anim_frame,
             self.status_note_until,

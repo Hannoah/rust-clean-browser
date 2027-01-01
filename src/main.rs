@@ -5,6 +5,7 @@ mod i18n;
 mod i18n_table;
 
 mod app;
+mod bookmark_sync;
 mod bookmarks;
 mod chat;
 mod chrome_ui;
