@@ -1006,11 +1006,22 @@ impl BrowserApp {
     /// Used for `window.open` / `target="_blank"` inside a JS-mode WebView so authenticated
     /// links keep using WebView2.
     pub(super) fn open_new_tab_inheriting_js(&mut self, url: &str) {
+        let opener_tab_id = self.tabs.get(self.active_tab).map(|t| t.id);
         let inherit_js = self.tabs.get(self.active_tab).is_some_and(|t| t.js_mode) && !url.starts_with("rust://");
-        self.open_new_tab_with_js(url, inherit_js);
+        // If an agent-controlled tab clicks a `target="_blank"` link (e.g. Naver Mail),
+        // carry the sidebar and active run onto the new tab instead of closing the sidebar.
+        let follow_agent = self
+            .agent_run
+            .as_ref()
+            .is_some_and(|r| Some(r.target_tab_id) == opener_tab_id);
+        self.open_new_tab_with_js_inner(url, inherit_js, follow_agent);
     }
 
     pub(super) fn open_new_tab_with_js(&mut self, url: &str, js_mode: bool) {
+        self.open_new_tab_with_js_inner(url, js_mode, false);
+    }
+
+    fn open_new_tab_with_js_inner(&mut self, url: &str, js_mode: bool, follow_agent: bool) {
         self.focus_region = super::UiRegion::Content;
         self.chrome_doc.clear_focus();
         self.unload_active();
@@ -1020,6 +1031,15 @@ impl BrowserApp {
         tab.js_mode = js_mode && !url.starts_with("rust://");
         self.tabs.push(tab);
         self.active_tab = self.tabs.len() - 1;
+        if follow_agent {
+            self.sidebar_tabs.insert(id);
+            if let Some(run) = self.agent_run.as_mut() {
+                run.target_tab_id = id;
+                if let Some(wait) = run.awaiting_load.as_mut() {
+                    wait.tab_id = id;
+                }
+            }
+        }
         self.load_active_tab(false, None);
         self.rebuild_sidebar(true);
     }

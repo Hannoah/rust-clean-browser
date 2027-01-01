@@ -1,7 +1,11 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.63)
+## 이번 버전 (v0.5.64)
+
+- **AI 제어 중 새 탭(`target="_blank"`) 이동 시 사이드바/작업이 사라지던 버그 수정**: 네이버 메일처럼 링크가 새 탭으로 열릴 때, 기존 탭에 남아 있던 `agent_run.target_tab_id`·`awaiting_load`와 사이드바 표시 상태(`sidebar_tabs`)를 새 탭으로 함께 넘겨 에이전트가 끊기지 않고 이어서 분석하도록 고쳤습니다.
+
+## v0.5.63
 
 - **Codex 등 CLI 오류 메시지 잘림 수정**: `stderr` 앞 400자 대신 마지막 `ERROR:`/`error:` 줄(없으면 끝 400자)을 표시해, Codex 시작 경고(`skill`·`approval`)에 실제 실패 원인이 가려지지 않도록 개선했습니다.
 
