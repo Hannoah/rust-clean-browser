@@ -21,29 +21,31 @@ const POPUP_CSS: &str = r#"
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
 .shell { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-strong); background: var(--surface); }
 .hdr { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; border-bottom: 1px solid var(--divider); background: var(--surface-2); flex-shrink: 0; }
-.back { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; color: var(--text-2); }
+.back { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; color: var(--text-2); transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
 .back:hover { background: var(--hover); color: var(--text); }
+.back:active { transform: scale(0.9); }
 .hdr-ico { color: var(--text-2); display: inline-flex; }
 .hdr-title { flex: 1; font-size: 12px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; }
 .hdr-cnt { font-size: 11px; color: var(--text-2); padding: 1px 7px; border-radius: 999px; background: var(--surface-3); }
-.hdr-btn { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; color: var(--text-2); flex-shrink: 0; }
+.hdr-btn { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; color: var(--text-2); flex-shrink: 0; transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
 .hdr-btn:hover { background: var(--hover); color: var(--text); }
-.hdr-btn:active { background: var(--press); }
+.hdr-btn:active { background: var(--press); transform: scale(0.92); }
 .list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
-.row { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--text); }
+.row { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--text); transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
 .row:hover { background: var(--hover); }
-.row:active { background: var(--press); }
-.row.sel { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.row:active { background: var(--press); transform: scale(0.985); }
+.row.sel { background: var(--surface-3); color: var(--text); font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
 .fico { color: var(--amber); opacity: 0.85; display: inline-flex; flex-shrink: 0; }
 .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
 .row-acts { display: none; align-items: center; gap: 2px; flex-shrink: 0; }
 .row:hover .row-acts, .row.sel .row-acts { display: flex; }
-.ract { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--text-3); flex-shrink: 0; }
+.ract { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--text-3); flex-shrink: 0; transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
 .ract:hover { background: var(--press); color: var(--text); }
+.ract:active { transform: scale(0.9); }
 .ract.danger:hover { background: var(--danger-bg); color: var(--danger); }
 .arrow { color: var(--text-3); display: inline-flex; flex-shrink: 0; }
 .empty { padding: 18px; text-align: center; color: var(--text-3); font-size: 12px; }
-.ftr { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 12px; border-top: 1px solid var(--divider); background: var(--surface-2); font-size: 11.5px; color: var(--text-2); flex-shrink: 0; }
+.ftr { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 12px; border-top: 1px solid var(--divider); background: var(--surface-2); font-size: 11.5px; color: var(--text-2); flex-shrink: 0; transition: background 70ms ease, color 70ms ease; }
 .ftr:hover { background: var(--hover); color: var(--text); }
 "#;
 
@@ -105,7 +107,7 @@ pub fn render_bookmark_menu_html(kind: BookmarkMenuKind) -> String {
         r#"
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
 .menu { width: 100%; height: 100%; padding: 5px; border: 1px solid var(--border-strong); border-radius: 0; background: var(--surface); }
-.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; color: var(--text); }
+.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; color: var(--text); transition: background 60ms ease, color 60ms ease; }
 .mi:hover { background: var(--hover); }
 .mi:active { background: var(--press); }
 .mi .ico { color: var(--text-2); display: inline-flex; }
@@ -478,6 +480,62 @@ pub fn render_suggest_popup_html(rows: &[Suggestion], selected: usize, query: &s
 
 // ── Command Palette (`Ctrl+K`) ──
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PaletteFilter {
+    #[default]
+    All,
+    Commands,
+    Tabs,
+    Bookmarks,
+    History,
+}
+
+impl PaletteFilter {
+    pub const ALL: [Self; 5] = [Self::All, Self::Commands, Self::Tabs, Self::Bookmarks, Self::History];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Commands => "cmd",
+            Self::Tabs => "tabs",
+            Self::Bookmarks => "bm",
+            Self::History => "hist",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "all" => Some(Self::All),
+            "cmd" => Some(Self::Commands),
+            "tabs" => Some(Self::Tabs),
+            "bm" => Some(Self::Bookmarks),
+            "hist" => Some(Self::History),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => tr!("전체"),
+            Self::Commands => tr!("명령"),
+            Self::Tabs => tr!("탭"),
+            Self::Bookmarks => tr!("북마크"),
+            Self::History => tr!("기록"),
+        }
+    }
+
+    pub fn step(self, forward: bool) -> Self {
+        let len = Self::ALL.len();
+        let idx = Self::ALL.iter().position(|&f| f == self).unwrap_or(0);
+        let next = if forward {
+            (idx + 1) % len
+        } else {
+            (idx + len - 1) % len
+        };
+        Self::ALL[next]
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PaletteEntry {
     pub action: String,
@@ -485,6 +543,7 @@ pub struct PaletteEntry {
     pub title: String,
     pub subtitle: String,
     pub shortcut: &'static str,
+    pub badge: String,
     pub icon_kind: PaletteIcon,
 }
 
@@ -509,30 +568,56 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
   display: flex; align-items: center; gap: 10px; height: 50px;
   padding: 0 14px; border-bottom: 1px solid var(--divider); background: var(--surface); flex-shrink: 0;
 }
-.search-ico { color: var(--text-2); display: inline-flex; flex-shrink: 0; }
+.search-ico { color: var(--accent); display: inline-flex; flex-shrink: 0; }
 #palette-input {
   flex: 1; height: 34px; border: none; background: transparent;
   color: var(--text); font-size: 14px; outline: none;
 }
+.pfilters {
+  display: flex; align-items: center; gap: 5px; height: 36px;
+  padding: 0 12px; border-bottom: 1px solid var(--divider);
+  background: var(--surface-2); flex-shrink: 0;
+}
+.pchip {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px;
+  border-radius: 999px; border: 1px solid transparent; background: transparent;
+  font-size: 11.5px; font-weight: 600; color: var(--text-2); cursor: pointer;
+  transition: background 80ms ease, color 80ms ease, border-color 80ms ease, transform 70ms var(--ease-out);
+}
+.pchip:hover { background: var(--hover); color: var(--text); }
+.pchip:active { transform: scale(0.94); }
+.pchip.on { background: var(--ink); color: var(--ink-fg); box-shadow: var(--shadow-xs); }
+.pcount { margin-left: auto; font-size: 11px; color: var(--text-3); padding-right: 2px; }
 .list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
 .cat { padding: 7px 10px 4px; font-size: 11px; font-weight: 600; color: var(--text-3); letter-spacing: 0.03em; }
 .row {
   display: flex; align-items: center; gap: 10px; height: 38px;
   padding: 0 10px; border-radius: 9px; font-size: 13px; color: var(--text);
+  transition: background 70ms ease, color 70ms ease, box-shadow 70ms ease, transform 70ms var(--ease-out);
 }
 .row:hover { background: var(--hover); }
-.row:active { background: var(--press); }
-.row.sel { background: var(--surface-3); color: var(--text); }
+.row:active { background: var(--press); transform: scale(0.99); }
+.row.sel {
+  background: var(--surface-3); color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
 .pico {
   width: 24px; height: 24px; border-radius: 7px;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--surface-2); color: var(--text-2); flex-shrink: 0;
+  transition: background 80ms ease, color 80ms ease;
 }
 .row.sel .pico { background: var(--ink); color: var(--ink-fg); }
 .pmain { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; overflow: hidden; }
 .ptitle { font-weight: 500; white-space: nowrap; overflow: hidden; flex-shrink: 0; max-width: 58%; }
 .psub { font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; flex: 1; }
 .row.sel .psub { color: var(--text-2); }
+.pbadge {
+  font-size: 10.5px; font-weight: 600; padding: 2px 7px;
+  border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border);
+  color: var(--text-2); flex-shrink: 0; white-space: nowrap;
+}
+.row.sel .pbadge { background: var(--surface); border-color: var(--border-strong); color: var(--accent-text); }
 .hl { font-weight: 700; color: var(--accent); }
 .empty { padding: 28px; text-align: center; font-size: 13px; color: var(--text-3); }
 .ftr {
@@ -545,20 +630,42 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 pub fn palette_popup_height(item_count: usize, category_count: usize) -> u32 {
     let rows = (item_count.max(1) as u32) * 38;
     let cats = (category_count as u32) * 26;
-    (50 + rows + cats + 14 + 32).clamp(160, PALETTE_MAX_HEIGHT)
+    (50 + 36 + rows + cats + 14 + 32).clamp(196, PALETTE_MAX_HEIGHT)
 }
 
-pub fn render_command_palette_shell_html(query: &str, list_html: &str) -> String {
+pub fn render_command_palette_filters_html(active: PaletteFilter, item_count: usize) -> String {
+    let mut h = String::with_capacity(512);
+    for f in PaletteFilter::ALL {
+        let cls = if f == active { "pchip on" } else { "pchip" };
+        let _ = write!(
+            h,
+            r#"<div class="{cls}" data-action="palette-filter:{}">{}</div>"#,
+            f.id(),
+            html_escape(f.label()),
+        );
+    }
+    let _ = write!(h, r#"<span class="pcount num">{item_count}</span>"#);
+    h
+}
+
+pub fn render_command_palette_shell_html(
+    query: &str,
+    filter: PaletteFilter,
+    item_count: usize,
+    list_html: &str,
+) -> String {
     let mut h = String::with_capacity(4096 + list_html.len());
     h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
     h.push_str(THEME_CSS);
     h.push_str(PALETTE_CSS);
+    let filters_html = render_command_palette_filters_html(filter, item_count);
     let _ = write!(
         h,
         r#"</style></head><body><div class="shell">
 <div class="search-row"><span class="search-ico">{search}</span><input id="palette-input" type="text" value="{q}" placeholder="⟦열린 탭, 명령, 북마크, 방문 기록 검색...⟧" /><kbd>Esc</kbd></div>
+<div id="palette-filters" class="pfilters">{filters_html}</div>
 <div id="palette-list" class="list">{list_html}</div>
-<div class="ftr"><span><kbd>↑</kbd> <kbd>↓</kbd> ⟦이동 ·⟧ <kbd>Enter</kbd> ⟦실행⟧</span><span>⟦명령 팔레트⟧</span></div>
+<div class="ftr"><span><kbd>Tab</kbd> ⟦필터 ·⟧ <kbd>↑</kbd> <kbd>↓</kbd> ⟦이동 ·⟧ <kbd>Enter</kbd> ⟦실행⟧</span><span>⟦명령 팔레트⟧</span></div>
 </div></body></html>"#,
         search = svg(Icon::Command, 16),
         q = html_escape(query),
@@ -570,7 +677,7 @@ pub fn render_command_palette_list_html(items: &[PaletteEntry], selected: usize,
     if items.is_empty() {
         return crate::i18n::localize(r#"<div class="empty">⟦일치하는 탭, 명령 또는 북마크가 없습니다.⟧</div>"#);
     }
-    let mut h = String::with_capacity(items.len() * 320);
+    let mut h = String::with_capacity(items.len() * 360);
     let mut last_cat = "";
     for (idx, item) in items.iter().enumerate() {
         if item.category != last_cat {
@@ -590,6 +697,11 @@ pub fn render_command_palette_list_html(items: &[PaletteEntry], selected: usize,
             PaletteIcon::Book => svg(Icon::BookOpen, 13),
             PaletteIcon::Memory => svg(Icon::Cpu, 13),
         };
+        let badge = if item.badge.is_empty() {
+            String::new()
+        } else {
+            format!(r#"<span class="pbadge num">{}</span>"#, html_escape(&item.badge))
+        };
         let kbd = if item.shortcut.is_empty() {
             String::new()
         } else {
@@ -597,7 +709,7 @@ pub fn render_command_palette_list_html(items: &[PaletteEntry], selected: usize,
         };
         let _ = write!(
             h,
-            r#"<div class="row{sel}"{sel_id} data-action="palette-exec:{idx}"><span class="pico">{ico}</span><div class="pmain"><span class="ptitle">{title}</span><span class="psub">{sub}</span></div>{kbd}</div>"#,
+            r#"<div class="row{sel}"{sel_id} data-action="palette-exec:{idx}"><span class="pico">{ico}</span><div class="pmain"><span class="ptitle">{title}</span><span class="psub">{sub}</span></div>{badge}{kbd}</div>"#,
             sel_id = if idx == selected { r#" id="palette-sel""# } else { "" },
             title = highlight_escaped(&truncate_chars(&item.title, 38), query),
             sub = html_escape(&truncate_chars(&item.subtitle, 44)),
@@ -629,9 +741,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .fbtn {
   display: flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; border-radius: 999px; color: var(--text-2); flex-shrink: 0;
+  transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out);
 }
 .fbtn:hover { background: var(--hover); color: var(--text); }
-.fbtn:active { background: var(--press); }
+.fbtn:active { background: var(--press); transform: scale(0.9); }
 "#;
 
 pub fn render_find_bar_html(query: &str, count_label: &str, no_match: bool) -> String {
@@ -703,21 +816,24 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .dl-hbtn {
   display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px;
   border-radius: 999px; font-size: 11.5px; font-weight: 500; color: var(--text-2);
+  transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out);
 }
 .dl-hbtn:hover { background: var(--hover); color: var(--text); }
+.dl-hbtn:active { transform: scale(0.94); }
 .dl-list { flex: 1; min-height: 0; overflow-y: auto; padding: 7px; }
 .dl-row {
   display: flex; align-items: center; gap: 10px; min-height: 54px;
   padding: 8px 10px; border-radius: 9px; border: 1px solid transparent;
+  transition: background 70ms ease, border-color 70ms ease, transform 70ms var(--ease-out);
 }
 .dl-row:hover { background: var(--hover); border-color: var(--divider); }
-.dl-row:active { background: var(--press); }
+.dl-row:active { background: var(--press); transform: scale(0.99); }
 .dl-ico {
   width: 32px; height: 32px; border-radius: 8px;
   display: flex; align-items: center; justify-content: center;
   background: var(--surface-3); color: var(--text-2); flex-shrink: 0;
 }
-.dl-ico.prog { background: var(--accent-bg); color: var(--accent); }
+.dl-ico.prog { background: var(--accent-bg); color: var(--accent); animation: rb-pulse 1.2s ease-in-out infinite; }
 .dl-ico.done { background: var(--green-bg); color: var(--green); }
 .dl-ico.fail { background: var(--danger-bg); color: var(--danger); }
 .dl-ico.block { background: var(--amber-bg); color: var(--amber); }
@@ -733,9 +849,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
   height: 26px; padding: 0 10px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--surface);
   font-size: 11px; font-weight: 600; color: var(--text);
+  transition: background 70ms ease, border-color 70ms ease, color 70ms ease, transform 70ms var(--ease-out);
 }
 .dl-abtn:hover { background: var(--ink); border-color: var(--ink); color: var(--ink-fg); }
-.dl-abtn:active { background: var(--press); }
+.dl-abtn:active { background: var(--press); transform: scale(0.94); }
 .dl-abtn.icon { width: 26px; padding: 0; color: var(--text-2); }
 .dl-empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
@@ -865,6 +982,281 @@ pub fn render_downloads_popup_html(items: &[DownloadItem]) -> String {
 </div>
 </div></body></html>"#,
         folder = svg(Icon::Folder, 13),
+    );
+    crate::i18n::localize(&h)
+}
+
+// ── Settings Flyout (Titlebar Gear Button) ──
+
+pub const SETTINGS_POPUP_WIDTH: u32 = 340;
+
+pub struct SettingsPopupState<'a> {
+    pub theme: crate::prefs::ThemePreference,
+    pub lang: crate::i18n::Lang,
+    pub show_bookmarks_bar: bool,
+    pub filter_enabled: bool,
+    pub https_only: bool,
+    pub is_web_page: bool,
+    pub popup_allowed: bool,
+    pub js_mode: bool,
+    pub working_set_mb: f64,
+    pub update_version: Option<&'a str>,
+    pub sync_configured: bool,
+    pub sync_signed_in: bool,
+}
+
+pub fn settings_popup_height(sync_configured: bool, has_update: bool) -> u32 {
+    // header(44) + body_pad(20) + gaps(36) + theme(58) + lang(50) + toggles(209) + actions(134) + footer(38) + border(2)
+    let base = 592;
+    base + if sync_configured { 66 } else { 0 } + if has_update { 2 } else { 0 }
+}
+
+const SETTINGS_CSS: &str = r#"
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surface); user-select: none; }
+.set-shell {
+  display: flex; flex-direction: column; width: 100%; height: 100%;
+  border: 1px solid var(--border-strong); background: var(--surface);
+}
+.set-hdr {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 44px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--divider);
+  background: var(--surface-2); flex-shrink: 0;
+}
+.set-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; color: var(--text); }
+.set-title-ico { color: var(--accent); display: inline-flex; }
+.set-close {
+  display: flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 999px; color: var(--text-2);
+  transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out);
+}
+.set-close:hover { background: var(--hover); color: var(--text); }
+.set-close:active { transform: scale(0.92); }
+.set-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 12px; }
+.set-sec { display: flex; flex-direction: column; gap: 6px; }
+.set-lbl { font-size: 11px; font-weight: 600; color: var(--text-3); padding: 0 2px; letter-spacing: 0.02em; }
+.seg-bar {
+  display: flex; gap: 3px; padding: 3px; border-radius: 10px;
+  background: var(--surface-3); border: 1px solid var(--divider);
+}
+.seg-opt {
+  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 28px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--text-2);
+  transition: background 80ms ease, color 80ms ease, box-shadow 80ms ease, transform 70ms var(--ease-out);
+}
+.seg-opt:hover { color: var(--text); }
+.seg-opt:active { transform: scale(0.97); }
+.seg-opt.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-xs); }
+.lang-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.lang-chip {
+  flex: 1; min-width: 68px; display: inline-flex; align-items: center; justify-content: center;
+  height: 28px; padding: 0 8px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface-2);
+  font-size: 11.5px; font-weight: 500; color: var(--text-2);
+  transition: background 80ms ease, color 80ms ease, border-color 80ms ease, transform 70ms var(--ease-out);
+}
+.lang-chip:hover { background: var(--hover); color: var(--text); border-color: var(--border-strong); }
+.lang-chip:active { transform: scale(0.96); }
+.lang-chip.on { background: var(--ink); border-color: var(--ink); color: var(--ink-fg); font-weight: 600; }
+.tg-list {
+  display: flex; flex-direction: column; border-radius: 11px;
+  border: 1px solid var(--border); background: var(--surface-2); overflow: hidden;
+}
+.tg-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  height: 37px; padding: 0 11px; border-bottom: 1px solid var(--divider);
+  font-size: 12.5px; color: var(--text);
+  transition: background 70ms ease, opacity 70ms ease;
+}
+.tg-row:last-child { border-bottom: none; }
+.tg-row:hover { background: var(--hover); }
+.tg-row.off { opacity: 0.45; }
+.tg-row.off:hover { background: transparent; }
+.tg-l { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tg-ico { color: var(--text-2); display: inline-flex; flex-shrink: 0; }
+.sw {
+  position: relative; width: 32px; height: 18px; border-radius: 999px;
+  background: var(--surface-3); border: 1px solid var(--border-strong); flex-shrink: 0;
+  transition: background 100ms ease, border-color 100ms ease;
+}
+.sw-knob {
+  position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+  border-radius: 999px; background: var(--text-3);
+  transition: transform 110ms var(--ease-out), background 100ms ease;
+}
+.sw.on { background: var(--accent); border-color: var(--accent); }
+.sw.on .sw-knob { transform: translateX(14px); background: #ffffff; }
+.act-grid { display: flex; flex-direction: column; gap: 5px; }
+.act-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  height: 34px; padding: 0 11px; border-radius: 9px;
+  border: 1px solid var(--border); background: var(--surface);
+  font-size: 12px; font-weight: 500; color: var(--text);
+  transition: background 70ms ease, border-color 70ms ease, transform 70ms var(--ease-out);
+}
+.act-row:hover { background: var(--hover); border-color: var(--border-strong); }
+.act-row:active { transform: scale(0.985); }
+.act-row.primary { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.act-l { display: flex; align-items: center; gap: 7px; }
+.act-badge { font-size: 11px; color: var(--text-2); padding: 1px 7px; border-radius: 999px; background: var(--surface-3); }
+.sync-btns { display: flex; gap: 5px; }
+.sync-btn {
+  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 32px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
+  font-size: 11.5px; font-weight: 600; color: var(--text);
+  transition: background 70ms ease, border-color 70ms ease, transform 70ms var(--ease-out);
+}
+.sync-btn:hover { background: var(--hover); border-color: var(--border-strong); }
+.sync-btn:active { transform: scale(0.96); }
+.set-ftr {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 38px; padding: 0 12px; border-top: 1px solid var(--divider);
+  background: var(--surface-2); font-size: 11.5px; color: var(--text-2); flex-shrink: 0;
+  transition: background 70ms ease, color 70ms ease;
+}
+.set-ftr:hover { background: var(--hover); color: var(--text); }
+.set-flink { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+"#;
+
+pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
+    use crate::prefs::ThemePreference;
+    let mut h = String::with_capacity(6144);
+    h.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
+    h.push_str(THEME_CSS);
+    h.push_str(SETTINGS_CSS);
+
+    let toggle = |on: bool| -> &'static str {
+        if on {
+            r#"<span class="sw on"><span class="sw-knob"></span></span>"#
+        } else {
+            r#"<span class="sw"><span class="sw-knob"></span></span>"#
+        }
+    };
+    let theme_btn = |pref: ThemePreference, id: &str, icon: Icon, label: &str| {
+        let cls = if s.theme == pref { "seg-opt on" } else { "seg-opt" };
+        format!(
+            r#"<div class="{cls}" data-action="set:theme:{id}">{}<span>{label}</span></div>"#,
+            svg(icon, 13)
+        )
+    };
+    let mut langs_html = String::new();
+    for l in crate::i18n::Lang::ALL {
+        let cls = if s.lang == l { "lang-chip on" } else { "lang-chip" };
+        let _ = write!(
+            langs_html,
+            r#"<div class="{cls}" data-action="set:lang:{}">{}</div>"#,
+            l.code(),
+            l.native_name(),
+        );
+    }
+
+    let popup_row = if s.is_web_page {
+        format!(
+            r#"<div class="tg-row" data-action="set:toggle-popups"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦이 사이트 팝업 허용⟧</span></span>{}</div>"#,
+            svg(Icon::ExternalLink, 14),
+            toggle(s.popup_allowed),
+        )
+    } else {
+        format!(
+            r#"<div class="tg-row off"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦이 사이트 팝업 허용⟧</span></span>{}</div>"#,
+            svg(Icon::ExternalLink, 14),
+            toggle(false),
+        )
+    };
+    let js_row = if s.is_web_page {
+        format!(
+            r#"<div class="tg-row" data-action="set:toggle-js"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦JS 호환 모드⟧</span></span>{}</div>"#,
+            svg(Icon::Code, 14),
+            toggle(s.js_mode),
+        )
+    } else {
+        format!(
+            r#"<div class="tg-row off"><span class="tg-l"><span class="tg-ico">{}</span><span>⟦JS 호환 모드⟧</span></span>{}</div>"#,
+            svg(Icon::Code, 14),
+            toggle(false),
+        )
+    };
+
+    let update_row = match s.update_version {
+        Some(ver) => format!(
+            r#"<div class="act-row primary" data-action="set:apply-update"><span class="act-l">{}<span>⟦업데이트 설치⟧</span></span><span class="act-badge num">{}</span></div>"#,
+            svg(Icon::Download, 13),
+            html_escape(ver),
+        ),
+        None => format!(
+            r#"<div class="act-row" data-action="set:check-updates"><span class="act-l">{}<span>⟦업데이트 확인⟧</span></span></div>"#,
+            svg(Icon::Reload, 13),
+        ),
+    };
+
+    let sync_sec = if s.sync_configured {
+        let btns = if s.sync_signed_in {
+            r#"<div class="sync-btns"><div class="sync-btn" data-action="set:bookmark-sync-now">⟦동기화⟧</div><div class="sync-btn" data-action="set:bookmark-sync-merge">⟦합치기⟧</div><div class="sync-btn" data-action="set:bookmark-sync-logout">⟦로그아웃⟧</div></div>"#
+        } else {
+            r#"<div class="sync-btns"><div class="sync-btn" data-action="set:bookmark-sync-login">⟦로그인⟧</div></div>"#
+        };
+        format!(r#"<div class="set-sec"><span class="set-lbl">⟦북마크 동기화⟧</span>{btns}</div>"#)
+    } else {
+        String::new()
+    };
+
+    let palette_kbd = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" };
+
+    let _ = write!(
+        h,
+        r#"</style></head><body><div class="set-shell">
+<div class="set-hdr">
+  <div class="set-title"><span class="set-title-ico">{gear}</span><span>⟦설정⟧</span></div>
+  <div class="set-close" data-action="set:close">{close}</div>
+</div>
+<div class="set-body">
+  <div class="set-sec">
+    <span class="set-lbl">⟦테마⟧</span>
+    <div class="seg-bar">{t_sys}{t_light}{t_dark}</div>
+  </div>
+  <div class="set-sec">
+    <span class="set-lbl">⟦화면 언어⟧</span>
+    <div class="lang-row">{langs_html}</div>
+  </div>
+  <div class="set-sec">
+    <span class="set-lbl">⟦화면 및 보안⟧</span>
+    <div class="tg-list">
+      <div class="tg-row" data-action="set:toggle-bm-bar"><span class="tg-l"><span class="tg-ico">{bm_ico}</span><span>⟦북마크 바⟧</span></span>{sw_bm}</div>
+      <div class="tg-row" data-action="set:toggle-filter"><span class="tg-l"><span class="tg-ico">{sh_ico}</span><span>⟦트래커·광고 차단⟧</span></span>{sw_flt}</div>
+      <div class="tg-row" data-action="set:toggle-https-only"><span class="tg-l"><span class="tg-ico">{lk_ico}</span><span>⟦HTTPS-Only 모드⟧</span></span>{sw_https}</div>
+      {popup_row}
+      {js_row}
+    </div>
+  </div>
+  <div class="set-sec">
+    <span class="set-lbl">⟦데이터 및 관리⟧</span>
+    <div class="act-grid">
+      <div class="act-row" data-action="set:sync-chrome"><span class="act-l">{imp_ico}<span>⟦Chrome에서 가져오기⟧</span></span></div>
+      <div class="act-row" data-action="set:trim-memory"><span class="act-l">{cpu_ico}<span>⟦메모리 즉시 회수⟧</span></span><span class="act-badge num">{mb:.0} MB</span></div>
+      {update_row}
+    </div>
+  </div>
+  {sync_sec}
+</div>
+<div class="set-ftr" data-action="set:open-palette">
+  <span class="set-flink">{cmd_ico}<span>⟦빠른 명령·검색 열기⟧</span></span>
+  <kbd>{palette_kbd}</kbd>
+</div>
+</div></body></html>"#,
+        gear = svg(Icon::Settings, 14),
+        close = svg(Icon::Close, 13),
+        t_sys = theme_btn(ThemePreference::System, "system", Icon::Monitor, tr!("시스템")),
+        t_light = theme_btn(ThemePreference::Light, "light", Icon::Sun, tr!("라이트")),
+        t_dark = theme_btn(ThemePreference::Dark, "dark", Icon::Moon, tr!("다크")),
+        bm_ico = svg(Icon::PanelTop, 14),
+        sh_ico = svg(Icon::ShieldCheck, 14),
+        lk_ico = svg(Icon::Lock, 14),
+        sw_bm = toggle(s.show_bookmarks_bar),
+        sw_flt = toggle(s.filter_enabled),
+        sw_https = toggle(s.https_only),
+        imp_ico = svg(Icon::Bookmark, 13),
+        cpu_ico = svg(Icon::Cpu, 13),
+        mb = s.working_set_mb,
+        cmd_ico = svg(Icon::Command, 13),
     );
     crate::i18n::localize(&h)
 }

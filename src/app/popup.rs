@@ -8,9 +8,10 @@ use super::find::FindMatch;
 use super::helpers::{mouse_button, plain_coords, pointer_event, popup_window_style, primary_modifier, wheel_delta};
 use crate::bookmarks::{BookmarkNode, BookmarkRootKind, format_spec};
 use crate::chrome_ui::{
-    BOOKMARK_EDITOR_WIDTH, BookmarkMenuKind, DOWNLOADS_POPUP_WIDTH, POPUP_WIDTH, PaletteEntry, bookmark_editor_height,
-    downloads_popup_height, estimate_popup_height, render_bookmark_editor_html, render_bookmark_popup_html,
-    render_downloads_popup_html, render_suggest_popup_html, suggest_popup_height,
+    BOOKMARK_EDITOR_WIDTH, BookmarkMenuKind, DOWNLOADS_POPUP_WIDTH, POPUP_WIDTH, PaletteEntry, PaletteFilter,
+    SETTINGS_POPUP_WIDTH, SettingsPopupState, bookmark_editor_height, downloads_popup_height, estimate_popup_height,
+    render_bookmark_editor_html, render_bookmark_popup_html, render_downloads_popup_html, render_settings_popup_html,
+    render_suggest_popup_html, settings_popup_height, suggest_popup_height,
 };
 use crate::events::{winit_ime_to_blitz, winit_key_event_to_blitz};
 use crate::history::Suggestion;
@@ -69,6 +70,7 @@ pub(super) enum PopupKind {
     /// Searchable launcher for open tabs, commands, bookmarks, and history (`Ctrl+K`).
     CommandPalette {
         query: String,
+        filter: PaletteFilter,
         items: Vec<PaletteEntry>,
         selected: usize,
     },
@@ -80,6 +82,8 @@ pub(super) enum PopupKind {
     },
     /// Recent downloads flyout (`Ctrl+J` or auto-opened on download start/finish).
     Downloads,
+    /// Browser settings flyout (titlebar gear button).
+    Settings,
     /// Right-click menu on a Clean-mode page (back/forward/reload/translate).
     PageMenu {
         translated: bool,
@@ -157,6 +161,10 @@ impl BrowserApp {
         matches!(self.popup.as_ref().map(|p| &p.kind), Some(PopupKind::Downloads))
     }
 
+    pub(super) fn has_settings_popup(&self) -> bool {
+        matches!(self.popup.as_ref().map(|p| &p.kind), Some(PopupKind::Settings))
+    }
+
     pub(super) fn close_popup(&mut self) {
         self.close_context_popup(false);
         if let Some(mut popup) = self.popup.take() {
@@ -166,6 +174,7 @@ impl BrowserApp {
                     | PopupKind::CommandPalette { .. }
                     | PopupKind::FindBar { .. }
                     | PopupKind::Downloads
+                    | PopupKind::Settings
                     | PopupKind::BookmarkEditor { .. }
             );
             if matches!(popup.kind, PopupKind::FindBar { .. }) {
@@ -257,9 +266,12 @@ impl BrowserApp {
                 render_suggest_popup_html(rows, *selected, query),
                 suggest_popup_height(rows.len()),
             )),
-            PopupKind::CommandPalette { query, items, selected } => {
-                Some(self.render_palette_initial(query, items, *selected))
-            }
+            PopupKind::CommandPalette {
+                query,
+                filter,
+                items,
+                selected,
+            } => Some(self.render_palette_initial(query, *filter, items, *selected)),
             PopupKind::FindBar {
                 query,
                 matches,
@@ -269,6 +281,31 @@ impl BrowserApp {
                 render_downloads_popup_html(&self.downloads),
                 downloads_popup_height(self.downloads.len()),
             )),
+            PopupKind::Settings => {
+                let active = &self.tabs[self.active_tab];
+                let is_web_page = !active.url.starts_with("rust://");
+                let popup_allowed =
+                    crate::prefs::UiPrefs::host_key(&active.url).is_some_and(|h| self.prefs.popup_hosts.contains(&h));
+                let sync_configured = crate::bookmark_sync::configured();
+                let sync_signed_in =
+                    sync_configured && crate::bookmark_sync::load().is_some_and(|s| !s.token.is_empty());
+                let update_version = self.update_info.as_ref().map(|u| u.version.as_str());
+                let html = render_settings_popup_html(&SettingsPopupState {
+                    theme: self.prefs.theme,
+                    lang: crate::i18n::current(),
+                    show_bookmarks_bar: self.prefs.show_bookmarks_bar,
+                    filter_enabled: self.net_provider.is_filter_enabled(),
+                    https_only: self.prefs.https_only,
+                    is_web_page,
+                    popup_allowed,
+                    js_mode: active.js_mode,
+                    working_set_mb: self.cached_ram_mb,
+                    update_version,
+                    sync_configured,
+                    sync_signed_in,
+                });
+                Some((html, settings_popup_height(sync_configured, update_version.is_some())))
+            }
             PopupKind::PageMenu {
                 translated,
                 can_back,
@@ -403,6 +440,10 @@ impl BrowserApp {
             PopupKind::Downloads => (
                 (win_w.max(DOWNLOADS_POPUP_WIDTH as f64 + 16.0) - DOWNLOADS_POPUP_WIDTH as f64 - 14.0).max(8.0),
                 chrome_h + 2.0,
+            ),
+            PopupKind::Settings => (
+                (win_w.max(SETTINGS_POPUP_WIDTH as f64 + 16.0) - SETTINGS_POPUP_WIDTH as f64 - 10.0).max(8.0),
+                crate::chrome_ui::TITLEBAR_HEIGHT as f64 + 2.0,
             ),
             PopupKind::FindBar { .. } => (
                 (win_w.max(crate::chrome_ui::FIND_BAR_WIDTH as f64 + 16.0)
@@ -597,6 +638,37 @@ impl BrowserApp {
             return;
         }
         self.open_downloads_popup(event_loop, true);
+    }
+
+    /// Toggles the browser Settings flyout anchored under the titlebar gear button.
+    pub(super) fn toggle_settings_popup(&mut self, event_loop: &dyn ActiveEventLoop) {
+        const KEY: &str = "settings";
+        if self.has_settings_popup() {
+            self.close_popup();
+            return;
+        }
+        if self
+            .recently_closed_popup
+            .as_ref()
+            .is_some_and(|(k, t)| k == KEY && t.elapsed().as_millis() < 250)
+        {
+            self.recently_closed_popup = None;
+            return;
+        }
+        let _ = self.cached_working_set_mb();
+        let scale = self.hidpi_scale.max(1.0) as f64;
+        let win_w = (self.win_size.width as f64 / scale).max(SETTINGS_POPUP_WIDTH as f64 + 16.0);
+        let x = (win_w - SETTINGS_POPUP_WIDTH as f64 - 10.0).max(8.0);
+        let y = crate::chrome_ui::TITLEBAR_HEIGHT as f64 + 2.0;
+        self.show_popup(
+            event_loop,
+            KEY.to_string(),
+            PopupKind::Settings,
+            x,
+            y,
+            SETTINGS_POPUP_WIDTH,
+            true,
+        );
     }
 
     /// Opens the page right-click menu at main-window physical `pos` (kept inside the window).
@@ -982,9 +1054,7 @@ impl BrowserApp {
                 "delete" if self.delete_bookmark(&spec) => {
                     self.reload_bookmark_views();
                     if over_folder {
-                        if let Some(PopupKind::Bookmarks { selected, .. }) =
-                            self.popup.as_mut().map(|p| &mut p.kind)
-                        {
+                        if let Some(PopupKind::Bookmarks { selected, .. }) = self.popup.as_mut().map(|p| &mut p.kind) {
                             *selected = None;
                         }
                         self.refresh_popup();
@@ -1114,6 +1184,32 @@ impl BrowserApp {
                 return;
             }
             _ => {}
+        }
+        if let Some(cmd) = action.strip_prefix("set:") {
+            match cmd {
+                "close" => self.close_popup(),
+                "open-palette" => {
+                    self.close_popup();
+                    self.open_command_palette(event_loop);
+                }
+                "apply-update" | "sync-chrome" | "bookmark-sync-login" => {
+                    self.close_popup();
+                    self.handle_chrome_action(cmd, event_loop);
+                }
+                _ => {
+                    self.handle_chrome_action(cmd, event_loop);
+                    if self.has_settings_popup() {
+                        self.refresh_popup();
+                    }
+                }
+            }
+            return;
+        }
+        if let Some(rest) = action.strip_prefix("palette-filter:") {
+            if let Some(filter) = PaletteFilter::from_id(rest) {
+                self.set_palette_filter(filter);
+            }
+            return;
         }
         if let Some(rest) = action.strip_prefix("palette-exec:") {
             if let Ok(idx) = rest.parse::<usize>() {
@@ -1463,6 +1559,9 @@ impl BrowserApp {
                     crate::events::pointer_source_to_blitz_details(&source),
                 );
                 self.dispatch_popup_ui(UiEvent::PointerMove(ev));
+                if let Some(p) = &self.popup {
+                    p.window.request_redraw();
+                }
             }
             WindowEvent::PointerButton {
                 button,

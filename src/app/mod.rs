@@ -935,11 +935,15 @@ impl BrowserApp {
         self.apply_effective_color_scheme();
     }
 
-    pub(super) fn cycle_theme(&mut self) {
-        self.prefs.theme = self.prefs.theme.next();
+    pub(super) fn set_theme(&mut self, theme: ThemePreference) {
+        self.prefs.theme = theme;
         self.prefs.save();
         self.set_status_note(&tr!("테마: {name}", name = self.prefs.theme.label()));
         self.apply_effective_color_scheme();
+    }
+
+    pub(super) fn cycle_theme(&mut self) {
+        self.set_theme(self.prefs.theme.next());
     }
 
     pub(super) fn toggle_bookmarks_bar(&mut self) {

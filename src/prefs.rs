@@ -58,6 +58,8 @@ pub struct UiPrefs {
     pub language: Option<crate::i18n::Lang>,
     /// Hosts whose popups open as real popup windows, without the rate limit.
     pub popup_hosts: BTreeSet<String>,
+    /// Most recently executed Command Palette actions (newest first, capped).
+    pub palette_recent: Vec<String>,
 }
 
 pub const DEFAULT_CHAT_FONT: u32 = 13;
@@ -77,6 +79,7 @@ impl Default for UiPrefs {
             onboarded: false,
             language: None,
             popup_hosts: BTreeSet::new(),
+            palette_recent: Vec::new(),
         }
     }
 }
@@ -121,6 +124,14 @@ impl UiPrefs {
         };
         self.save();
         Some(allowed)
+    }
+
+    /// Moves `action` to the front of recent Command Palette actions (max 6 saved).
+    pub fn record_palette_action(&mut self, action: &str) {
+        self.palette_recent.retain(|a| a != action);
+        self.palette_recent.insert(0, action.to_string());
+        self.palette_recent.truncate(6);
+        self.save();
     }
 
     fn path() -> Option<PathBuf> {

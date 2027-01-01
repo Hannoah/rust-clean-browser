@@ -403,6 +403,16 @@ impl BrowserApp {
             if let Some(lang) = crate::i18n::Lang::from_code(code) {
                 self.set_language(lang);
             }
+        } else if let Some(mode) = action.strip_prefix("theme:") {
+            let theme = match mode {
+                "light" => Some(crate::prefs::ThemePreference::Light),
+                "dark" => Some(crate::prefs::ThemePreference::Dark),
+                "system" => Some(crate::prefs::ThemePreference::System),
+                _ => None,
+            };
+            if let Some(t) = theme {
+                self.set_theme(t);
+            }
         } else if let Some(url) = action.strip_prefix("nav-bg:") {
             self.open_background_tab(url);
         } else if let Some(url) = action.strip_prefix("nav:") {
@@ -500,6 +510,7 @@ impl BrowserApp {
                     });
                     self.rebuild_chrome();
                 }
+                "open-settings" => self.toggle_settings_popup(event_loop),
                 "open-palette" => self.open_command_palette(event_loop),
                 "open-find" => self.open_find_bar(event_loop),
                 "open-downloads" => self.toggle_downloads_popup(event_loop),

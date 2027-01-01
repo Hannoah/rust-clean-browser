@@ -10,11 +10,13 @@ pub use pages::{
     render_welcome_page,
 };
 pub use popups::{
-    BOOKMARK_EDITOR_WIDTH, BOOKMARK_MENU_WIDTH, BookmarkMenuKind, PAGE_MENU_WIDTH, PaletteEntry, PaletteIcon,
-    bookmark_editor_height, bookmark_menu_height, downloads_popup_height, estimate_popup_height, page_menu_height,
-    palette_popup_height, render_bookmark_editor_html, render_bookmark_menu_html, render_bookmark_popup_html,
+    BOOKMARK_EDITOR_WIDTH, BOOKMARK_MENU_WIDTH, BookmarkMenuKind, PAGE_MENU_WIDTH, PaletteEntry, PaletteFilter,
+    PaletteIcon, SETTINGS_POPUP_WIDTH, SettingsPopupState, bookmark_editor_height, bookmark_menu_height,
+    downloads_popup_height, estimate_popup_height, page_menu_height, palette_popup_height, render_bookmark_editor_html,
+    render_bookmark_menu_html, render_bookmark_popup_html, render_command_palette_filters_html,
     render_command_palette_list_html, render_command_palette_shell_html, render_downloads_popup_html,
-    render_find_bar_html, render_page_menu_html, render_suggest_popup_html, suggest_popup_height,
+    render_find_bar_html, render_page_menu_html, render_settings_popup_html, render_suggest_popup_html,
+    settings_popup_height, suggest_popup_height,
 };
 pub use sidebar::{SidebarMotion, SidebarPicker, SidebarRenderState, chat_input_height, render_sidebar_html};
 pub use skeleton::{page_skeleton_key, render_page_skeleton_html};
@@ -36,8 +38,8 @@ pub const BMBAR_HEIGHT: u32 = 32;
 pub const POPUP_CHROME_HEIGHT: u32 = TITLEBAR_HEIGHT + 30;
 pub const POPUP_WIDTH: u32 = 336;
 pub const POPUP_MAX_HEIGHT: u32 = 460;
-pub const PALETTE_WIDTH: u32 = 560;
-pub const PALETTE_MAX_HEIGHT: u32 = 480;
+pub const PALETTE_WIDTH: u32 = 580;
+pub const PALETTE_MAX_HEIGHT: u32 = 520;
 pub const FIND_BAR_WIDTH: u32 = 388;
 pub const FIND_BAR_HEIGHT: u32 = 48;
 pub const DOWNLOADS_POPUP_WIDTH: u32 = 388;
@@ -326,7 +328,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
   position: absolute; top: 4px; right: 4px; width: 6px; height: 6px;
   border-radius: 50%; border: 1.5px solid var(--surface);
 }
-.dl-dot.active { background: var(--accent); }
+.dl-dot.active { background: var(--accent); animation: rb-pulse 1.2s ease-in-out infinite; }
 .dl-dot.done { background: var(--green); }
 
 /* ── Pill Omnibox ── */
@@ -695,13 +697,13 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         r#"</div><div class="newtab" data-action="new-tab" title="{t_newtab}">{plus_svg}</div><div class="drag" data-drag="1"></div>
 <div class="title-tools">
   <div class="tchip icon-only" data-action="cycle-theme" title="{t_theme}">{theme_svg}</div>
-  <div class="tchip" data-action="open-palette" title="{t_palette} ({palette_label})">{cmd_svg}<span>{palette_label}</span></div>
+  <div class="tchip" data-action="open-settings" title="{t_settings}">{set_svg}<span>⟦설정⟧</span></div>
 </div>"#,
         theme_svg = svg(theme_icon, 13),
-        cmd_svg = svg(Icon::Command, 12),
+        set_svg = svg(Icon::Settings, 13),
         t_newtab = tr!("새 탭 (Ctrl+T)"),
         t_theme = tr!("테마 전환 (시스템 · 라이트 · 다크)"),
-        t_palette = tr!("명령 팔레트"),
+        t_settings = tr!("설정 ({palette})", palette = palette_label),
     );
     if CUSTOM_WINDOW_CONTROLS {
         let max_svg = svg(if state.maximized { Icon::Restore } else { Icon::Maximize }, 11);
@@ -1423,15 +1425,17 @@ mod tests {
     fn palette_find_suggest_and_error_render_and_resolve_in_blitz() {
         let entries = vec![PaletteEntry {
             action: "new-tab".into(),
-            category: "빠른 명령",
+            category: "자주 쓰는 명령",
             title: "새 탭 열기".into(),
             subtitle: "대시보드".into(),
             shortcut: "Ctrl+T",
+            badge: String::new(),
             icon_kind: PaletteIcon::Command,
         }];
         let list_html = render_command_palette_list_html(&entries, 0, "새 탭");
-        let palette_html = render_command_palette_shell_html("새 탭", &list_html);
+        let palette_html = render_command_palette_shell_html("새 탭", PaletteFilter::All, entries.len(), &list_html);
         assert!(palette_html.contains("id=\"palette-input\""));
+        assert!(palette_html.contains("id=\"palette-filters\""));
         assert!(palette_html.contains("id=\"palette-sel\""));
 
         let mut pdoc = blitz_html::HtmlDocument::from_html(
@@ -1503,6 +1507,39 @@ mod tests {
             motion: Default::default(),
         });
         assert!(chrome_html.contains("open-downloads"));
+        assert!(chrome_html.contains("open-settings"));
+        let settings_html = render_settings_popup_html(&SettingsPopupState {
+            theme: ThemePreference::Dark,
+            lang: crate::i18n::Lang::Ko,
+            show_bookmarks_bar: true,
+            filter_enabled: true,
+            https_only: false,
+            is_web_page: true,
+            popup_allowed: false,
+            js_mode: false,
+            working_set_mb: 32.0,
+            update_version: Some("v0.5.50"),
+            sync_configured: true,
+            sync_signed_in: false,
+        });
+        assert!(settings_html.contains("set:theme:dark"));
+        assert!(settings_html.contains("set:toggle-bm-bar"));
+        assert!(settings_html.contains("set:open-palette"));
+        assert!(settings_html.contains("v0.5.50"));
+        let mut sdoc = blitz_html::HtmlDocument::from_html(
+            &settings_html,
+            blitz_dom::DocumentConfig {
+                viewport: Some(blitz_traits::shell::Viewport::new(
+                    SETTINGS_POPUP_WIDTH,
+                    settings_popup_height(true, true),
+                    1.0,
+                    blitz_traits::shell::ColorScheme::Dark,
+                )),
+                style_threading: blitz_dom::StyleThreading::Sequential,
+                ..Default::default()
+            },
+        );
+        sdoc.resolve(0.0);
         let dl_html = render_downloads_popup_html(&[DownloadItem {
             id: 1,
             url: "https://example.com/report.pdf".into(),
