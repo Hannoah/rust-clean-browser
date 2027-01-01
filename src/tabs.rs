@@ -186,6 +186,12 @@ impl HtmlCache {
         }
     }
 
+    pub fn remove(&mut self, url: &str) {
+        if let Some(pos) = self.entries.iter().position(|e| e.url == url) {
+            self.entries.remove(pos);
+        }
+    }
+
     fn total_bytes(&self) -> usize {
         self.entries.iter().map(|e| e.raw_html.len() + e.url.len()).sum()
     }

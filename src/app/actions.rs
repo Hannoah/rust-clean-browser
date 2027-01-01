@@ -1016,6 +1016,10 @@ impl BrowserApp {
                     self.zoom_by_notches(-dy * zoom / 100.0);
                 }
                 AppEvent::ZoomReset => self.set_zoom(1.0),
+                AppEvent::Reload { hard } => self.reload_active_tab_mode(hard),
+                AppEvent::WebViewShortcut { code, shift } => {
+                    self.ctrl_shortcut(code, shift, event_loop);
+                }
                 AppEvent::DownloadStarted { url, path } => {
                     let filename = super::helpers::download_display_name(Some(path.as_path()), &url);
                     self.push_download(url, filename.clone(), Some(path), DownloadStatus::InProgress, None);

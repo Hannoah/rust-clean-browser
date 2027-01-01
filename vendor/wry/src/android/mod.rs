@@ -408,6 +408,10 @@ impl InnerWebView {
     Ok(())
   }
 
+  pub fn reload_from_origin(&self) -> Result<()> {
+    self.reload()
+  }
+
   pub fn go_forward(&self) -> Result<()> {
     MainPipe::send(self.activity_id, WebViewMessage::GoForward);
     Ok(())

@@ -150,6 +150,13 @@ pub enum AppEvent {
     /// Raw `deltaY` of a Ctrl+wheel in a page (CSS px: Chromium divides it by the current zoom, 100 per notch at 100%).
     ZoomWheelPx(f32),
     ZoomReset,
+    Reload {
+        hard: bool,
+    },
+    WebViewShortcut {
+        code: winit::keyboard::KeyCode,
+        shift: bool,
+    },
     /// A download started in WebView2 (recorded immediately in the Downloads UI).
     DownloadStarted {
         url: String,

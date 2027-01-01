@@ -911,6 +911,10 @@ impl InnerWebView {
     Ok(())
   }
 
+  pub fn reload_from_origin(&self) -> Result<()> {
+    self.reload()
+  }
+
   pub fn go_forward(&self) -> Result<()> {
     self.webview.go_forward();
     Ok(())

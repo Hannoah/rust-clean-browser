@@ -453,7 +453,7 @@ impl BrowserApp {
             ),
             PopupKind::Settings => (
                 (win_w.max(SETTINGS_POPUP_WIDTH as f64 + 16.0) - SETTINGS_POPUP_WIDTH as f64 - 10.0).max(8.0),
-                crate::chrome_ui::TITLEBAR_HEIGHT as f64 + 2.0,
+                chrome_h + 2.0,
             ),
             PopupKind::FindBar { .. } => (
                 (win_w.max(crate::chrome_ui::FIND_BAR_WIDTH as f64 + 16.0)
@@ -669,7 +669,7 @@ impl BrowserApp {
         let scale = self.hidpi_scale.max(1.0) as f64;
         let win_w = (self.win_size.width as f64 / scale).max(SETTINGS_POPUP_WIDTH as f64 + 16.0);
         let x = (win_w - SETTINGS_POPUP_WIDTH as f64 - 10.0).max(8.0);
-        let y = crate::chrome_ui::TITLEBAR_HEIGHT as f64 + 2.0;
+        let y = self.chrome_height() as f64 + 2.0;
         self.show_popup(
             event_loop,
             KEY.to_string(),

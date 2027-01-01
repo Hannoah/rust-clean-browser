@@ -352,6 +352,8 @@ impl InnerWebView {
         accept_first_mouse: Bool::new(attributes.accept_first_mouse),
         #[cfg(target_os = "macos")]
         context_menu_item: attributes.context_menu_item,
+        #[cfg(target_os = "macos")]
+        key_equivalent_handler: attributes.key_equivalent_handler,
         #[cfg(target_os = "ios")]
         input_accessory_view_builder: pl_attrs.input_accessory_view_builder,
         custom_protocol_task_ids: Default::default(),
@@ -880,6 +882,13 @@ impl InnerWebView {
   pub fn reload(&self) -> crate::Result<()> {
     // Safety: objc runtime calls are unsafe
     unsafe { self.webview.reload() };
+    Ok(())
+  }
+
+  /// Reloads the current page from the origin server, bypassing caches.
+  pub fn reload_from_origin(&self) -> crate::Result<()> {
+    // Safety: objc runtime calls are unsafe
+    unsafe { self.webview.reloadFromOrigin() };
     Ok(())
   }
 

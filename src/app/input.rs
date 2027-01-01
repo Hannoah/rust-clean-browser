@@ -623,7 +623,7 @@ impl BrowserApp {
             || self.plain_key(code, !ctrl && !alt, shift)
     }
 
-    fn ctrl_shortcut(&mut self, code: KeyCode, shift: bool, event_loop: &dyn ActiveEventLoop) -> bool {
+    pub(super) fn ctrl_shortcut(&mut self, code: KeyCode, shift: bool, event_loop: &dyn ActiveEventLoop) -> bool {
         let n = self.tabs.len();
         if n == 0 {
             return false;
@@ -668,7 +668,9 @@ impl BrowserApp {
             }
             KeyCode::KeyW | KeyCode::F4 => self.close_tab(self.active_tab, Some(event_loop)),
             KeyCode::KeyL => self.focus_url_bar(),
+            KeyCode::KeyR if shift => self.hard_reload_active_tab(),
             KeyCode::KeyR => self.reload_active_tab(),
+            KeyCode::F5 => self.hard_reload_active_tab(),
             KeyCode::Equal | KeyCode::NumpadAdd => self.set_zoom(self.tabs[self.active_tab].zoom + 0.1),
             KeyCode::Minus | KeyCode::NumpadSubtract => self.set_zoom(self.tabs[self.active_tab].zoom - 0.1),
             KeyCode::Digit0 | KeyCode::Numpad0 => self.set_zoom(1.0),
@@ -741,7 +743,11 @@ impl BrowserApp {
             return true;
         }
         if code == KeyCode::F5 {
-            self.reload_active_tab();
+            if shift {
+                self.hard_reload_active_tab();
+            } else {
+                self.reload_active_tab();
+            }
             return true;
         }
         if code == KeyCode::F6 {

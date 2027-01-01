@@ -82,6 +82,8 @@ fn ipc_event(tab_id: u64, body: &str) -> Option<AppEvent> {
         Some(("zoomkey", "in")) => Some(AppEvent::ZoomBy(1.0)),
         Some(("zoomkey", "out")) => Some(AppEvent::ZoomBy(-1.0)),
         Some(("zoomkey", "reset")) => Some(AppEvent::ZoomReset),
+        Some(("reload", "hard")) => Some(AppEvent::Reload { hard: true }),
+        Some(("reload", "normal")) => Some(AppEvent::Reload { hard: false }),
         Some(("chatdrop", json)) => {
             let v: serde_json::Value = serde_json::from_str(json).ok()?;
             Some(AppEvent::ChatDroppedFile {
@@ -181,7 +183,18 @@ const ZOOM_SCRIPT: &str = r#"(function () {
     post('zoomwheel:' + (e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY));
   }
   function onKeydown(e) {
-    if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.defaultPrevented) return;
+    if (e.key === 'F5') {
+      e.preventDefault();
+      post((e.ctrlKey || e.metaKey || e.shiftKey) ? 'reload:hard' : 'reload:normal');
+      return;
+    }
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      post(e.shiftKey ? 'reload:hard' : 'reload:normal');
+      return;
+    }
     var k = e.key === '=' || e.key === '+' ? 'in' : e.key === '-' || e.key === '_' ? 'out' : e.key === '0' ? 'reset' : '';
     if (!k) return;
     e.preventDefault();
@@ -387,6 +400,7 @@ impl BrowserApp {
         let bus_dl = self.bus.clone();
         let bus_done = self.bus.clone();
         let bus_zoom = self.bus.clone();
+        let bus_key = self.bus.clone();
         let popup_hosts = Arc::clone(&self.popup_hosts);
         let page_url = Arc::new(std::sync::Mutex::new(load.clone()));
         let page_url_w = Arc::clone(&page_url);
@@ -444,6 +458,15 @@ impl BrowserApp {
                 },
                 move || bus_menu.send(AppEvent::TranslateTab { tab_id }),
             )
+            .with_key_equivalent_handler(move |key_code, shift| {
+                #[cfg(target_os = "macos")]
+                if let Some(code) = macos_shortcut_key(key_code, shift) {
+                    bus_key.send(AppEvent::WebViewShortcut { code, shift });
+                    return true;
+                }
+                let _ = (&bus_key, key_code, shift);
+                false
+            })
             .with_on_page_load_handler(move |ev, loaded_url| {
                 let finished = matches!(ev, PageLoadEvent::Finished);
                 if let Ok(mut u) = page_url_w.lock() {
@@ -769,7 +792,7 @@ impl BrowserApp {
         let fail_url = url.clone();
         let fail_url_2 = url;
         let strip_iframes = self.net_provider.is_filter_enabled();
-        let cacheable = pending_request.is_none();
+        let cacheable = pending_request.as_ref().is_none_or(|r| r.method == http::Method::GET);
         let request = pending_request.unwrap_or_else(|| Request::get(parsed_url));
         self.net_provider.fetch_document(
             request,
@@ -1259,19 +1282,61 @@ impl BrowserApp {
     }
 
     pub(super) fn reload_active_tab(&mut self) {
+        self.reload_active_tab_mode(false);
+    }
+
+    pub(super) fn hard_reload_active_tab(&mut self) {
+        self.reload_active_tab_mode(true);
+    }
+
+    pub(super) fn reload_active_tab_mode(&mut self, hard: bool) {
         self.focus_region = super::UiRegion::Content;
         self.chrome_doc.clear_focus();
         let idx = self.active_tab;
         if self.tabs[idx].js_mode {
             if let Some(wv) = &self.active_webview {
-                let _ = wv.evaluate_script("window.location.reload();");
+                if hard {
+                    #[cfg(target_os = "macos")]
+                    let _ = wv.reload_from_origin();
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let url = self.tabs[idx].url.clone();
+                        if url.starts_with("http://") || url.starts_with("https://") {
+                            let mut headers = http::HeaderMap::new();
+                            headers.insert(http::header::CACHE_CONTROL, http::HeaderValue::from_static("no-cache"));
+                            headers.insert(http::header::PRAGMA, http::HeaderValue::from_static("no-cache"));
+                            let _ = wv.load_url_with_headers(&url, headers);
+                        } else {
+                            let _ = wv.reload();
+                        }
+                    }
+                } else {
+                    let _ = wv.reload();
+                }
             } else {
                 self.mount_or_navigate_webview(idx);
             }
-        } else if self.tabs[idx].is_loading {
+        } else if !hard && self.tabs[idx].is_loading {
             self.tabs[idx].cancel_inflight();
             self.rebuild_chrome();
         } else {
+            if hard {
+                self.tabs[idx].cancel_inflight();
+                let url = self.tabs[idx].url.clone();
+                let cache_key = url.split('#').next().unwrap_or(&url);
+                self.html_cache.remove(cache_key);
+                self.page_cache.remove(cache_key);
+                if let Ok(parsed) = Url::parse(&url)
+                    && matches!(parsed.scheme(), "http" | "https")
+                {
+                    let mut req = Request::get(parsed);
+                    req.headers
+                        .insert(http::header::CACHE_CONTROL, http::HeaderValue::from_static("no-cache"));
+                    req.headers
+                        .insert(http::header::PRAGMA, http::HeaderValue::from_static("no-cache"));
+                    self.tabs[idx].pending_request = Some(req);
+                }
+            }
             self.load_active_tab(true, None);
         }
     }
@@ -1411,6 +1476,14 @@ mod tests {
         ));
         assert!(ipc_event(7, "media:yes").is_none());
         assert!(matches!(ipc_event(1, "zoomkey:in"), Some(AppEvent::ZoomBy(_))));
+        assert!(matches!(
+            ipc_event(1, "reload:hard"),
+            Some(AppEvent::Reload { hard: true })
+        ));
+        assert!(matches!(
+            ipc_event(1, "reload:normal"),
+            Some(AppEvent::Reload { hard: false })
+        ));
         assert!(ipc_event(1, "rust://evil").is_none());
     }
 
@@ -1436,5 +1509,58 @@ mod tests {
         assert!(matches!(att.kind, crate::chat::AttachKind::Text(ref t) if t == "hi"));
         assert!(ipc_event(3, "chatdrop:not json").is_none());
         assert!(crate::chat::attachment_from_bytes("a.bin", vec![0, 159, 146, 150]).is_err());
+    }
+
+    #[test]
+    fn macos_shortcut_key_maps_browser_cmds_and_skips_editing() {
+        use winit::keyboard::KeyCode;
+        assert_eq!(macos_shortcut_key(15, false), Some(KeyCode::KeyR));
+        assert_eq!(macos_shortcut_key(15, true), Some(KeyCode::KeyR));
+        assert_eq!(macos_shortcut_key(40, false), Some(KeyCode::KeyK));
+        assert_eq!(macos_shortcut_key(17, true), Some(KeyCode::KeyT));
+        assert_eq!(macos_shortcut_key(35, false), None); // Cmd+P only with Shift
+        assert_eq!(macos_shortcut_key(35, true), Some(KeyCode::KeyP));
+        // Native editing keys must pass through to WebView.
+        assert_eq!(macos_shortcut_key(8, false), None); // Cmd+C
+        assert_eq!(macos_shortcut_key(9, false), None); // Cmd+V
+        assert_eq!(macos_shortcut_key(0, false), None); // Cmd+A
+        assert_eq!(macos_shortcut_key(6, false), None); // Cmd+Z
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn macos_shortcut_key(key_code: u16, shift: bool) -> Option<winit::keyboard::KeyCode> {
+    use winit::keyboard::KeyCode;
+    match key_code {
+        15 => Some(KeyCode::KeyR),
+        17 => Some(KeyCode::KeyT),
+        13 => Some(KeyCode::KeyW),
+        45 => Some(KeyCode::KeyN),
+        37 => Some(KeyCode::KeyL),
+        40 => Some(KeyCode::KeyK),
+        35 if shift => Some(KeyCode::KeyP),
+        3 => Some(KeyCode::KeyF),
+        38 => Some(KeyCode::KeyJ),
+        4 => Some(KeyCode::KeyH),
+        2 => Some(KeyCode::KeyD),
+        11 if shift => Some(KeyCode::KeyB),
+        34 if shift => Some(KeyCode::KeyI),
+        31 if shift => Some(KeyCode::KeyO),
+        12 => Some(KeyCode::KeyQ),
+        33 => Some(KeyCode::BracketLeft),
+        30 => Some(KeyCode::BracketRight),
+        24 => Some(KeyCode::Equal),
+        27 => Some(KeyCode::Minus),
+        29 => Some(KeyCode::Digit0),
+        18 => Some(KeyCode::Digit1),
+        19 => Some(KeyCode::Digit2),
+        20 => Some(KeyCode::Digit3),
+        21 => Some(KeyCode::Digit4),
+        23 => Some(KeyCode::Digit5),
+        22 => Some(KeyCode::Digit6),
+        26 => Some(KeyCode::Digit7),
+        28 => Some(KeyCode::Digit8),
+        25 => Some(KeyCode::Digit9),
+        _ => None,
     }
 }

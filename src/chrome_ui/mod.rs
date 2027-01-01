@@ -280,19 +280,6 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 .newtab:hover { background: var(--frame-hover); color: var(--text); }
 .newtab:active { background: var(--press); }
 .drag { flex: 1 1 0; min-width: 28px; height: 40px; }
-.title-tools {
-  display: flex; align-items: center; gap: 2px;
-  height: 40px; padding-right: 6px; flex-shrink: 0;
-}
-.tchip {
-  display: inline-flex; align-items: center; gap: 4px;
-  height: 26px; padding: 0 8px; border-radius: 7px;
-  font-size: 11px; font-weight: 500; color: var(--text-3);
-  background: transparent;
-}
-.tchip:hover { background: var(--frame-hover); color: var(--text); }
-.tchip:active { background: var(--press); }
-.tchip.icon-only { width: 28px; padding: 0; justify-content: center; }
 .winctl { display: flex; align-self: flex-start; height: 40px; flex-shrink: 0; }
 .wbtn {
   display: flex; align-items: center; justify-content: center;
@@ -423,11 +410,11 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 .progress-bar.done { background: var(--accent); animation: rb-progress-done 220ms var(--ease-out) both; }
 
 /* ── Press feedback: everything clickable gives under the finger, then snaps back ── */
-.tab, .newtab, .tchip, .ib, .omni-btn, .ai-btn, .pill, .chip, .tab-close, .wbtn {
+.tab, .newtab, .ib, .omni-btn, .ai-btn, .pill, .chip, .tab-close, .wbtn {
   transition: background 60ms ease, color 60ms ease, border-color 60ms ease, opacity 60ms ease,
     transform 80ms var(--ease-out);
 }
-.newtab:active, .tchip:active, .ib:active, .omni-btn:active, .ai-btn:active,
+.newtab:active, .ib:active, .omni-btn:active, .ai-btn:active,
 .pill:active, .chip:active, .tab-close:active { transform: scale(0.9); }
 .tab:active { transform: scale(0.97); }
 .ib.off:active { transform: none; }
@@ -656,13 +643,8 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
     let palette_label = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" };
     let _ = write!(
         h,
-        r#"</div><div class="newtab" data-action="new-tab" title="{t_newtab}">{plus_svg}</div><div class="drag" data-drag="1"></div>
-<div class="title-tools">
-  <div class="tchip" data-action="open-settings" title="{t_settings}">{set_svg}<span>⟦설정⟧</span></div>
-</div>"#,
-        set_svg = svg(Icon::Settings, 13),
+        r#"</div><div class="newtab" data-action="new-tab" title="{t_newtab}">{plus_svg}</div><div class="drag" data-drag="1"></div>"#,
         t_newtab = tr!("새 탭 (Ctrl+T)"),
-        t_settings = tr!("설정 ({palette})", palette = palette_label),
     );
     if CUSTOM_WINDOW_CONTROLS {
         let max_svg = svg(if state.maximized { Icon::Restore } else { Icon::Maximize }, 11);
@@ -837,11 +819,14 @@ pub fn render_chrome_html(state: &ChromeRenderState<'_>) -> String {
         h,
         r#"{popup_btn}{update_btn}<div class="{dl_cls}" data-action="open-downloads" title="{t_dl}">{dl_svg}{dl_dot}</div>
   <div class="{ai_cls}" data-action="toggle-sidebar" title="{t_ai}">{ai_svg}<span class="hide-narrow">AI</span></div>
+  <div class="ib" data-action="open-settings" title="{t_settings}">{set_svg}</div>
 </div>"#,
         dl_svg = svg(Icon::Download, 14),
         ai_svg = svg(Icon::Sparkles, 14),
+        set_svg = svg(Icon::Settings, 14),
         t_dl = tr!("다운로드 목록 (Ctrl+J)"),
         t_ai = tr!("AI 어시스턴트 (Ctrl+Shift+I)"),
+        t_settings = tr!("설정 ({palette})", palette = palette_label),
     );
 
     if active.is_loading {

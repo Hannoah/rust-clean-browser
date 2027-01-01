@@ -1,7 +1,13 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.52)
+## 이번 버전 (v0.5.53)
+
+- **강력 새로고침**(`Cmd/Ctrl+Shift+R`, `Cmd/Ctrl+F5`, `Shift+F5`)이 정상 동작하도록 수정했습니다. (Clean 모드: 캐시 제거 + `no-cache` 재요청, JS 모드: macOS `WKWebView` 네이티브 `reloadFromOrigin()`)
+- **macOS JS 모드(WebView) 포커스 시 `Cmd` 단축키 미동작 수정**: `WryWebView::performKeyEquivalent:`에서 `keyCode()` 기준으로 브라우저 단축키(`Cmd+R`/`Cmd+Shift+R`/`Cmd+K`/`Cmd+T`/`Cmd+W`/`Cmd+L`/`Cmd+F` 등)를 앱으로 직접 전달합니다. 한글 입력 상태에서도 동작하며 `Cmd+C/V/X/A/Z` 등 편집 단축키는 기존대로 유지됩니다.
+- **설정 버튼 위치 이동**: 타이틀바 우측에 혼자 있던 `설정` 버튼을 툴바 우측(`다운로드` · `AI` · `⚙`)으로 옮기고 팝업 위치를 툴바 기준(`chrome_height + 2`)으로 맞췄습니다.
+
+## v0.5.52
 
 - 아이콘과 버튼에 마우스를 올리면 설명이 보이도록 **플로팅 `title` 툴팁** 창을 추가했습니다. (Blitz가 네이티브 HTML 툴팁을 그리지 않던 문제 해결; JS 모드 WebView 및 팝업 위에도 표시, 380ms 지연, 모니터 경계 보정, 이동·클릭·스크롤·포커스 이탈 시 자동 숨김)
 - 설명이 빠져 있던 아이콘 버튼(`탭 닫기`, `최소화`/`최대화`/`복원`/`닫기`, `북마크 더보기`, `뒤로`, `이전 찾기`/`다음 찾기`, 방문 기록 `삭제` 등)에 툴팁을 추가했습니다.

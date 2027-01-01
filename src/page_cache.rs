@@ -108,6 +108,12 @@ impl DiskPageCache {
         }
     }
 
+    pub fn remove(&self, url: &str) {
+        if let Some(path) = self.path_for(url) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
     /// Drops expired files, then the oldest ones until the cache fits `MAX_TOTAL_BYTES`.
     fn prune(&self) {
         let Some(dir) = &self.dir else {

@@ -751,6 +751,9 @@ struct WebViewAttributes<'a> {
   /// - **macOS:** Supported. Other platforms ignore it.
   pub context_menu_item: Option<(Box<dyn Fn() -> String>, Box<dyn Fn()>)>,
 
+  /// rust-browser patch: handle macOS Cmd+key equivalents on a child WKWebView (keyCode, shift) -> handled.
+  pub key_equivalent_handler: Option<Box<dyn Fn(u16, bool) -> bool>>,
+
   /// Run the WebView with incognito mode. Note that WebContext will be ignored if incognito is
   /// enabled.
   ///
@@ -886,6 +889,7 @@ impl Default for WebViewAttributes<'_> {
       back_forward_navigation_gestures: false,
       document_title_changed_handler: None,
       context_menu_item: None,
+      key_equivalent_handler: None,
       incognito: false,
       autoplay: true,
       on_page_load_handler: None,
@@ -1447,6 +1451,15 @@ impl<'a> WebViewBuilder<'a> {
     on_select: impl Fn() + 'static,
   ) -> Self {
     self.attrs.context_menu_item = Some((Box::new(label), Box::new(on_select)));
+    self
+  }
+
+  /// rust-browser patch: see [`WebViewAttributes::key_equivalent_handler`] (macOS only).
+  pub fn with_key_equivalent_handler(
+    mut self,
+    handler: impl Fn(u16, bool) -> bool + 'static,
+  ) -> Self {
+    self.attrs.key_equivalent_handler = Some(Box::new(handler));
     self
   }
 
@@ -2239,6 +2252,11 @@ impl WebView {
   /// Reloads the current page.
   pub fn reload(&self) -> crate::Result<()> {
     self.webview.reload()
+  }
+
+  /// Reloads the current page, bypassing caches where supported (macOS WKWebView `reloadFromOrigin`).
+  pub fn reload_from_origin(&self) -> crate::Result<()> {
+    self.webview.reload_from_origin()
   }
 
   /// Go to the next page.

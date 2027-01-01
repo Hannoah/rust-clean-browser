@@ -32,6 +32,9 @@ pub struct WryWebViewIvars {
   /// rust-browser patch: extra right-click menu item (label, action).
   #[cfg(target_os = "macos")]
   pub(crate) context_menu_item: Option<(Box<dyn Fn() -> String>, Box<dyn Fn()>)>,
+  /// rust-browser patch: intercept Cmd+key browser shortcuts on child WKWebViews.
+  #[cfg(target_os = "macos")]
+  pub(crate) key_equivalent_handler: Option<Box<dyn Fn(u16, bool) -> bool>>,
   #[cfg(target_os = "ios")]
   pub(crate) input_accessory_view_builder: Option<Box<crate::InputAccessoryViewBuilder>>,
   pub(crate) custom_protocol_task_ids: Mutex<HashMap<usize, Retained<NSUUID>>>,
@@ -46,11 +49,19 @@ define_class!(
   impl WryWebView {
     #[unsafe(method(performKeyEquivalent:))]
     fn perform_key_equivalent(&self, event: &NSEvent) -> Bool {
-      // This is a temporary workaround for https://github.com/tauri-apps/tauri/issues/9426
-      // FIXME: When the webview is a child webview, performKeyEquivalent always return YES
-      // and stop propagating the event to the window, hence the menu shortcut won't be
-      // triggered. However, overriding this method also means the cmd+key event won't be
-      // handled in webview, which means the key cannot be listened by JavaScript.
+      #[cfg(target_os = "macos")]
+      if let Some(handler) = &self.ivars().key_equivalent_handler {
+        let flags = event.modifierFlags();
+        let cmd = flags.contains(objc2_app_kit::NSEventModifierFlags::Command);
+        let ctrl = flags.contains(objc2_app_kit::NSEventModifierFlags::Control);
+        let alt = flags.contains(objc2_app_kit::NSEventModifierFlags::Option);
+        if cmd && !ctrl && !alt {
+          let shift = flags.contains(objc2_app_kit::NSEventModifierFlags::Shift);
+          if handler(event.keyCode(), shift) {
+            return Bool::YES;
+          }
+        }
+      }
       if self.ivars().is_child {
         Bool::NO
       } else {

@@ -1577,6 +1577,10 @@ impl InnerWebView {
     unsafe { self.webview.Reload() }.map_err(Into::into)
   }
 
+  pub fn reload_from_origin(&self) -> Result<()> {
+    self.reload()
+  }
+
   pub fn go_forward(&self) -> Result<()> {
     unsafe { self.webview.GoForward() }.map_err(Into::into)
   }
