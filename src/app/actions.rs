@@ -294,7 +294,8 @@ impl BrowserApp {
                 };
                 let sel_js = serde_json::to_string(&selector).unwrap_or_else(|_| "\"\"".into());
                 let js = format!(
-                    "(function(){{try{{var el=document.querySelector({sel_js});if(!el)return JSON.stringify({{ok:false,msg:'not found'}});el.scrollIntoView({{block:'center'}});el.click();return JSON.stringify({{ok:true,msg:'clicked '+(el.tagName||'element')}});}}catch(e){{return JSON.stringify({{ok:false,msg:String(e)}});}}}})()"
+                    "(function(){{try{{{hl}var el=document.querySelector({sel_js});if(!el)return JSON.stringify({{ok:false,msg:'not found'}});hi(el);el.click();return JSON.stringify({{ok:true,msg:'clicked '+(el.tagName||'element')}});}}catch(e){{return JSON.stringify({{ok:false,msg:String(e)}});}}}})()",
+                    hl = crate::chat::AGENT_HIGHLIGHT_FN,
                 );
                 let reply_cb = reply.clone();
                 if let Err(e) = wv.evaluate_script_with_callback(&js, move |raw| {

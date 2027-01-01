@@ -1,7 +1,11 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.61)
+## 이번 버전 (v0.5.62)
+
+- **전용 Agent 마우스 커서 표시**: 내장 AI 에이전트와 외부 MCP 에이전트가 페이지 요소를 클릭·입력·호버·검색할 때, 사용자 마우스와 분리된 전용 `AI` 커서(`#__rb-agent-cursor`, 부드러운 이동 애니메이션 + 클릭 파문 링 + 3.5초 후 자동 페이드아웃)가 표시됩니다. `createElementNS` 기반이라 엄격한 Trusted Types CSP 환경에서도 안전하게 동작합니다.
+
+## v0.5.61
 
 - **닫기(`×`) 버튼 클릭 범위 확대**: 탭 닫기 버튼(`.tab-close`)을 `18×18px → 24×24px`(클릭 면적 약 78% 확대)로 키우고, 설정·북마크 편집 팝업의 닫기 버튼(`.set-close`, `.ed-close`)도 `24×24px → 28×28px`로 넓혔습니다.
 
