@@ -405,7 +405,10 @@ impl BrowserApp {
         tokio::task::spawn_blocking(move || {
             let result = run_local_command(&cmd_str, &dir, timeout);
             let (ok, extracted) = match result {
-                Ok((code, out)) => (code == Some(0), format!("[exit {code:?}]\n{out}")),
+                Ok((code, out)) => (code == Some(0), {
+                    let code_text = code.map_or("unknown".to_string(), |c| c.to_string());
+                    format!("[exit code {code_text}]\n{out}")
+                }),
                 Err(e) => (false, e),
             };
             bus.send(AppEvent::AgentExtractDone {
@@ -493,7 +496,10 @@ fn run_local_command(command: &str, cwd: &std::path::Path, timeout: Duration) ->
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let mut c = Command::new("powershell.exe");
-        c.args(["-NoProfile", "-Command", command])
+        // `-Command` turns every failure into exit code 1: pass the program's own code on.
+        let script =
+            format!("{command}\nif (-not $?) {{ if ($LASTEXITCODE) {{ exit $LASTEXITCODE }} else {{ exit 1 }} }}");
+        c.args(["-NoProfile", "-Command", &script])
             .creation_flags(CREATE_NO_WINDOW);
         c
     };
@@ -549,6 +555,16 @@ fn run_local_command(command: &str, cwd: &std::path::Path, timeout: Duration) ->
 #[cfg(test)]
 mod pc_tool_tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn command_keeps_its_exit_code_and_error_output() {
+        let run =
+            |c: &str| super::run_local_command(c, &std::env::temp_dir(), std::time::Duration::from_secs(60)).unwrap();
+        let (code, out) = run("cmd /c 'echo oops 1>&2 & exit 3'");
+        assert!(code == Some(3) && out.contains("oops"), "{code:?} {out}");
+        assert_eq!(run("echo hi").0, Some(0));
+    }
 
     #[test]
     fn resolve_agent_local_path_handles_workspace_tilde_and_traversal() {

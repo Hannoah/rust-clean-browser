@@ -1692,7 +1692,8 @@ mod tests {
         assert!(doc.get_element_by_id("chat-input").is_some());
         let set = doc.get_element_by_id("chat-settings").expect("chat-settings");
         let sz = doc.get_node(set).unwrap().final_layout().size;
-        assert!(sz.width > 300.0 && sz.height > 400.0, "chat-settings={sz:?}");
+        // The open model list above it may take up to its 220px cap.
+        assert!(sz.width > 300.0 && sz.height > 300.0, "chat-settings={sz:?}");
 
         let live_steps = [
             crate::chat::ActivityStep {

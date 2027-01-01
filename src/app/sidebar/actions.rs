@@ -2,7 +2,7 @@ use super::agent::{format_agent_final_message, normalize_agent_host, user_text_f
 use super::{AgentRun, MAX_CHAT_FONT, MIN_CHAT_FONT};
 use crate::app::{AppEvent, BrowserApp};
 use crate::chat::{
-    AgentContext, AgentPreset, ChatHistory, ChatMessage, ChatProvider, ChatRole, PageContext,
+    AgentAction, AgentContext, AgentPreset, ChatHistory, ChatMessage, ChatProvider, ChatRole, PageContext,
     build_page_context_from_text, display_model_label, extract_page_context_from_html, is_loopback_endpoint,
     open_cli_login_terminal_and_wait, parse_agent_response, run_chat,
 };
@@ -724,7 +724,7 @@ impl BrowserApp {
                 target_tab_id,
                 goal: user_text,
                 step: 0,
-                max_steps: 10,
+                max_steps: crate::chat::MAX_AGENT_STEPS,
                 action_log: Vec::new(),
                 notes: Vec::new(),
                 status: tr!("생각 중…").to_string(),
@@ -734,6 +734,9 @@ impl BrowserApp {
                 finish_summary: String::new(),
                 provider_label: String::new(),
                 last_action: None,
+                page_hash: 0,
+                acted_hash: 0,
+                repeats: 0,
                 consecutive_errors: 0,
                 awaiting_load: None,
                 awaiting_text: None,
@@ -877,6 +880,12 @@ impl BrowserApp {
         page: Option<PageContext>,
         cancel: Arc<AtomicBool>,
     ) {
+        if let (Some(run), Some(page)) = (self.agent_run.as_mut().filter(|r| r.req_id == req_id), &page) {
+            use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+            let mut h = DefaultHasher::new();
+            (&page.url, &page.text).hash(&mut h);
+            run.page_hash = h.finish();
+        }
         let config = self.chat_config.clone();
         let history_len = self.chat_messages.len().saturating_sub(1);
         let history = self.chat_messages[..history_len].to_vec();
@@ -937,18 +946,53 @@ impl BrowserApp {
         let progress: crate::chat::ProgressCb =
             Arc::new(move |progress| bus_p.send(AppEvent::ChatProgress { req_id, progress }));
         let handle = tokio::spawn(async move {
-            let result = run_chat(
+            // A control run is many calls long: one failed or unreadable reply is asked again here
+            // (page data and screenshot are still at hand) instead of ending the whole run.
+            let retry = agent_ctx.is_some().then(|| {
+                (
+                    config.clone(),
+                    history.clone(),
+                    prompt.clone(),
+                    page.clone(),
+                    agent_ctx.clone(),
+                    images.clone(),
+                    progress.clone(),
+                )
+            });
+            let mut result = run_chat(
                 config,
                 history,
                 prompt,
                 page,
                 agent_ctx,
                 images,
-                cancel_task,
+                Arc::clone(&cancel_task),
                 stream_cb,
                 Some(progress),
             )
             .await;
+            if let Some((config, history, mut prompt, page, agent_ctx, images, progress)) = retry
+                && !cancel_task.load(std::sync::atomic::Ordering::Acquire)
+                && result
+                    .as_ref()
+                    .map_or(true, |r| crate::chat::is_malformed_agent_reply(r))
+            {
+                if result.is_ok() {
+                    prompt.push_str("\n\n(Your previous reply had an unreadable browser-action block. Send one block of valid JSON.)");
+                }
+                result = run_chat(
+                    config,
+                    history,
+                    prompt,
+                    page,
+                    agent_ctx,
+                    images,
+                    cancel_task,
+                    None,
+                    Some(progress),
+                )
+                .await;
+            }
             bus.send(AppEvent::ChatFinished {
                 req_id,
                 provider_label,
@@ -1034,8 +1078,9 @@ impl BrowserApp {
             if !plan.note.is_empty()
                 && let Some(run) = self.agent_run.as_mut()
             {
-                if run.notes.len() >= 10 {
-                    run.notes.remove(0);
+                if run.notes.len() >= crate::chat::MAX_AGENT_NOTES {
+                    // Keep the first note: it usually holds the plan.
+                    run.notes.remove(1);
                 }
                 run.notes.push(plan.note);
             }
@@ -1050,11 +1095,48 @@ impl BrowserApp {
                 return;
             }
 
-            // Duplicate-action loop guard: stop instead of repeating the same step forever.
-            let is_duplicate = self.agent_run.as_ref().is_some_and(|run| {
-                plan.actions.len() == 1 && !plan.finish_after && run.last_action.as_ref() == Some(&plan.actions[0])
+            // The answer-only round still asked for actions: stop, keeping what it said.
+            let reached_cap = self.agent_run.as_ref().is_some_and(|r| r.step >= r.max_steps);
+            if reached_cap {
+                if let Some(run) = self.agent_run.as_mut() {
+                    run.finish_cleaned = cleaned;
+                    run.provider_label = provider_label;
+                }
+                let mut note = tr!("최대 실행 라운드에 도달했습니다.").to_string();
+                if !plan.summary.is_empty() {
+                    note = format!("{note}\n\n{}", plan.summary);
+                }
+                self.finish_agent_run(Some(note));
+                return;
+            }
+
+            // Loop guard: the same single action on a page that did not change since. Tell the
+            // model once instead of running it again; stop if it insists. (Repeating a scroll or
+            // "next" click that does change the page is fine.)
+            let repeats = self.agent_run.as_mut().map_or(0, |run| {
+                let same = plan.actions.len() == 1
+                    && !plan.finish_after
+                    && run.last_action.as_ref() == Some(&plan.actions[0])
+                    && run.page_hash == run.acted_hash
+                    && !matches!(
+                        plan.actions[0],
+                        AgentAction::Wait { .. } | AgentAction::WaitFor { .. } | AgentAction::WaitForNetworkIdle { .. }
+                    );
+                run.repeats = if same { run.repeats + 1 } else { 0 };
+                run.repeats
             });
-            if is_duplicate {
+            if repeats == 1 {
+                if let Some(run) = self.agent_run.as_mut() {
+                    run.step += 1;
+                    run.action_log.push(format!(
+                        "ERR: {} (skipped: same action again and the page did not change; try another way)",
+                        plan.actions[0].describe()
+                    ));
+                }
+                self.capture_agent_snapshot_and_run(req_id, true);
+                return;
+            }
+            if repeats > 1 {
                 if let Some(run) = self.agent_run.as_mut() {
                     run.finish_cleaned = cleaned;
                     run.provider_label = provider_label;
@@ -1063,20 +1145,11 @@ impl BrowserApp {
                 return;
             }
 
-            let reached_cap = self.agent_run.as_ref().is_some_and(|r| r.step >= r.max_steps);
-            if reached_cap {
-                if let Some(run) = self.agent_run.as_mut() {
-                    run.finish_cleaned = cleaned;
-                    run.provider_label = provider_label;
-                }
-                self.finish_agent_run(Some(tr!("최대 실행 라운드에 도달했습니다.").to_string()));
-                return;
-            }
-
             if let Some(run) = self.agent_run.as_mut() {
                 run.step += 1;
                 run.pending_actions = plan.actions.into();
-                run.finish_after_queue = plan.finish_after || run.step >= run.max_steps;
+                run.finish_after_queue = plan.finish_after;
+                run.acted_hash = run.page_hash;
                 run.finish_cleaned = cleaned;
                 run.finish_summary = plan.summary;
                 run.provider_label = provider_label;

@@ -754,7 +754,7 @@ fn render_settings_card(h: &mut String, state: &SidebarRenderState<'_>) {
     if state.provider.is_cli()
         && matches!(
             state.provider,
-            crate::chat::ChatProvider::Claude | crate::chat::ChatProvider::Muse
+            crate::chat::ChatProvider::Claude | crate::chat::ChatProvider::Codex | crate::chat::ChatProvider::Muse
         )
     {
         h.push_str(r#"<div class="set-sec"><div class="set-lbl">⟦추론 강도⟧</div><div class="set-chips">"#);

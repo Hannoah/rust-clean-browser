@@ -86,6 +86,50 @@ pub(super) fn fetch_agy_models_blocking() -> Vec<ModelOption> {
     parse_agy_models_output(&stdout)
 }
 
+/// Models listed in Codex's own catalog (`models_cache.json`), best first.
+pub(super) fn parse_codex_models(raw: &str) -> Vec<ModelOption> {
+    let val: Value = serde_json::from_str(raw).unwrap_or_default();
+    let mut models: Vec<&Value> = val["models"].as_array().into_iter().flatten().collect();
+    models.sort_by_key(|m| m["priority"].as_i64().unwrap_or(i64::MAX));
+    models
+        .into_iter()
+        .filter(|m| m["visibility"].as_str() == Some("list"))
+        .filter_map(|m| {
+            let id = m["slug"].as_str().filter(|id| is_valid_model_id(id))?;
+            Some(ModelOption {
+                id: id.to_string(),
+                label: m["display_name"].as_str().unwrap_or(id).to_string(),
+            })
+        })
+        .collect()
+}
+
+/// The models this Codex login can use. Codex refreshes the file itself on every run, so it is
+/// never older than the last use; empty when Codex has not run yet. Re-parsed only when it changes.
+pub(super) fn codex_models() -> Vec<ModelOption> {
+    type Cache = Option<(std::time::SystemTime, Vec<ModelOption>)>;
+    static CACHE: Mutex<Cache> = Mutex::new(None);
+    let home = std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| {
+        let user = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+        Some(PathBuf::from(user).join(".codex"))
+    });
+    let Some(path) = home.map(|h| h.join("models_cache.json")) else {
+        return Vec::new();
+    };
+    let Ok(modified) = std::fs::metadata(&path).and_then(|m| m.modified()) else {
+        return Vec::new();
+    };
+    let mut cache = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((at, models)) = cache.as_ref()
+        && *at == modified
+    {
+        return models.clone();
+    }
+    let models = parse_codex_models(&std::fs::read_to_string(&path).unwrap_or_default());
+    *cache = Some((modified, models.clone()));
+    models
+}
+
 /// Empty working directory for a CLI agent, so it never starts inside the user's files.
 pub(super) fn empty_cwd(name: &str) -> PathBuf {
     let dir = app_data_dir()
@@ -264,6 +308,12 @@ pub(super) fn spawn_lossy_line_reader(stdout: std::process::ChildStdout, tx: std
 /// Reads stay allowed: attached images are opened with `read_file`.
 pub(super) const AGY_READ_ONLY_SETTINGS: &str = r#"{"toolPermission":"request-review","allowNonWorkspaceAccess":false,"permissions":{"deny":["write_file(*)","command(*)","mcp(*)"]}}"#;
 
+/// Start agy with its own settings folder. With the user's folder it first starts all of their MCP
+/// servers and holds the first answer until they are up (30-90 s), though MCP is denied here anyway.
+/// `--gemini_dir` is not in agy's help and the login must be readable from the system credential
+/// store, so it is Windows-only (where it was tested) and switched off if the first turn fails.
+static AGY_OWN_DIR: AtomicBool = AtomicBool::new(cfg!(windows));
+
 pub(super) struct AgyStreamWorker {
     /// `AGY_WORKER_GEN` at spawn; a reset bumps the generation so stale workers are never reused.
     generation: u64,
@@ -312,6 +362,10 @@ impl AgyStreamWorker {
             AGY_READ_ONLY_SETTINGS.to_string(),
             "--sandbox".to_string(),
         ];
+        if AGY_OWN_DIR.load(Ordering::Acquire) {
+            args.push("--gemini_dir".to_string());
+            args.push(empty_cwd("agy-home").display().to_string());
+        }
         let effort_trimmed = effort.trim().to_string();
         if !effort_trimmed.is_empty() && !is_valid_effort(&effort_trimmed) {
             return Err(tr!("유효하지 않은 effort 값입니다.").to_string());
@@ -361,11 +415,12 @@ impl AgyStreamWorker {
         })
     }
 
-    fn is_alive_for(&mut self, model: &str, effort: &str) -> bool {
+    /// `keep`: ignore the turn cap (mid agent run, where a new worker would lose the context).
+    fn is_alive_for(&mut self, model: &str, effort: &str, keep: bool) -> bool {
         self.generation == AGY_WORKER_GEN.load(Ordering::Acquire)
             && self.model == model.trim()
             && self.effort == effort.trim()
-            && self.turns < MAX_CLAUDE_WORKER_TURNS
+            && (keep || self.turns < MAX_CLAUDE_WORKER_TURNS)
             && matches!(self.child.try_wait(), Ok(None))
     }
 
@@ -473,7 +528,7 @@ pub fn warm_agy_worker(model: String, effort: String) {
             return;
         }
         if let Some(w) = guard.as_mut()
-            && w.is_alive_for(&model, &effort)
+            && w.is_alive_for(&model, &effort, true)
         {
             w.last_used = Instant::now();
             return;
@@ -514,14 +569,17 @@ pub(super) fn run_agy_persistent(
     progress: Option<&super::ProgressCb>,
 ) -> Result<String, String> {
     let effort = effort.trim();
+    let mid_run = agent.is_some_and(|a| a.step > 0);
     let mut guard = agy_worker_lock()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let was_reused = guard.as_mut().is_some_and(|w| w.is_alive_for(model, effort));
+    let was_reused = guard.as_mut().is_some_and(|w| w.is_alive_for(model, effort, mid_run));
     if !was_reused {
         *guard = Some(AgyStreamWorker::spawn(model, effort)?);
     }
     let include_history = guard.as_ref().is_none_or(|w| w.turns == 0);
+    let first_turn = include_history;
+    let started = Instant::now();
     let image_note = agy_image_note(images);
     let prompt = build_cli_prompt(history, user_text, page, agent, include_history) + &image_note;
     let res = match guard.as_mut() {
@@ -533,7 +591,7 @@ pub(super) fn run_agy_persistent(
             let needs_rotate = if let Some(w) = guard.as_mut() {
                 w.turns += 1;
                 w.last_used = Instant::now();
-                w.turns >= MAX_CLAUDE_WORKER_TURNS
+                agent.is_none() && w.turns >= MAX_CLAUDE_WORKER_TURNS
             } else {
                 false
             };
@@ -547,7 +605,12 @@ pub(super) fn run_agy_persistent(
         Err(err) => {
             *guard = None;
             let broken = err.contains(tr!("입력 전송 실패")) || err.contains(tr!("세션이 종료되었습니다"));
-            if was_reused && broken && !cancel.load(Ordering::Acquire) {
+            // Failed before any answer with our own settings folder: try the user's folder once.
+            let try_user_dir = first_turn && started.elapsed() < CLI_TIMEOUT && AGY_OWN_DIR.load(Ordering::Acquire);
+            if (was_reused && broken || try_user_dir) && !cancel.load(Ordering::Acquire) {
+                if try_user_dir {
+                    AGY_OWN_DIR.store(false, Ordering::Release);
+                }
                 let fresh_prompt = build_cli_prompt(history, user_text, page, agent, true) + &image_note;
                 let mut fresh = AgyStreamWorker::spawn(model, effort)?;
                 let retry = fresh.send_turn(&fresh_prompt, cancel, progress);
@@ -555,6 +618,9 @@ pub(super) fn run_agy_persistent(
                     fresh.turns = 1;
                     fresh.last_used = Instant::now();
                     *guard = Some(fresh);
+                } else if try_user_dir {
+                    // The folder was not the problem (quota, network, ...).
+                    AGY_OWN_DIR.store(true, Ordering::Release);
                 }
                 retry
             } else {
@@ -735,12 +801,13 @@ impl ClaudeStreamWorker {
         })
     }
 
-    fn is_alive_for(&mut self, model: &str, effort: &str, agent_mode: bool) -> bool {
+    /// `keep`: see `AgyStreamWorker::is_alive_for`.
+    fn is_alive_for(&mut self, model: &str, effort: &str, agent_mode: bool, keep: bool) -> bool {
         self.generation == CLAUDE_WORKER_GEN.load(Ordering::Acquire)
             && self.model == model.trim()
             && self.effort == effort.trim()
             && self.agent_mode == agent_mode
-            && self.turns < MAX_CLAUDE_WORKER_TURNS
+            && (keep || self.turns < MAX_CLAUDE_WORKER_TURNS)
             && matches!(self.child.try_wait(), Ok(None))
     }
 
@@ -873,7 +940,7 @@ pub fn warm_claude_worker(model: String, effort: String, agent_mode: bool) {
             return;
         }
         if let Some(w) = guard.as_mut()
-            && w.is_alive_for(&model, &effort, agent_mode)
+            && w.is_alive_for(&model, &effort, agent_mode, true)
         {
             w.last_used = Instant::now();
             return;
@@ -956,12 +1023,13 @@ pub(super) fn run_claude_persistent(
 ) -> Result<String, String> {
     let effort = effort.trim();
     let agent_mode = agent.is_some();
+    let mid_run = agent.is_some_and(|a| a.step > 0);
     let mut guard = claude_worker_lock()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let was_reused = guard
         .as_mut()
-        .is_some_and(|w| w.is_alive_for(model, effort, agent_mode));
+        .is_some_and(|w| w.is_alive_for(model, effort, agent_mode, mid_run));
     if !was_reused {
         *guard = Some(ClaudeStreamWorker::spawn(model, effort, agent_mode)?);
     }
@@ -976,7 +1044,7 @@ pub(super) fn run_claude_persistent(
             let needs_rotate = if let Some(w) = guard.as_mut() {
                 w.turns += 1;
                 w.last_used = Instant::now();
-                w.turns >= MAX_CLAUDE_WORKER_TURNS
+                agent.is_none() && w.turns >= MAX_CLAUDE_WORKER_TURNS
             } else {
                 false
             };
@@ -1159,6 +1227,15 @@ pub(super) fn build_cli_command(bin_path: &Path, args: &[String]) -> Result<Comm
     Ok(cmd)
 }
 
+/// No `key=value` arguments: npm installs Codex as `codex.cmd`, and `=` is refused there.
+pub(super) fn codex_args(effort: &str) -> Vec<String> {
+    let mut args = vec!["exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only"];
+    if is_valid_effort(effort) {
+        args.extend(["--effort", effort]);
+    }
+    args.into_iter().map(String::from).collect()
+}
+
 pub(super) fn run_cli_agent(
     provider: ChatProvider,
     model: &str,
@@ -1187,7 +1264,9 @@ pub(super) fn run_cli_agent(
     }
     let mut args: Vec<String> = match provider {
         ChatProvider::Gemini => vec!["-p".into(), "".into(), "--approval-mode".into(), "plan".into()],
-        ChatProvider::Codex => vec!["exec".into(), "--sandbox".into(), "read-only".into()],
+        // The working folder is an empty app folder, not a git repository the user trusted:
+        // without `--skip-git-repo-check` Codex exits before it answers.
+        ChatProvider::Codex => codex_args(effort),
         // `--preset empty`: plain chat, no workspace tools. Effort defaults to low: Muse's
         // own default (high) makes a short browser question take tens of seconds.
         ChatProvider::Muse => vec![

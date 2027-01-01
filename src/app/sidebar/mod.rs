@@ -82,6 +82,11 @@ pub(in crate::app) struct AgentRun {
     pub finish_summary: String,
     pub provider_label: String,
     pub last_action: Option<AgentAction>,
+    /// Hash of the page the model was shown this round / when `last_action` was planned.
+    pub page_hash: u64,
+    pub acted_hash: u64,
+    /// Same action planned again on an unchanged page.
+    pub repeats: usize,
     pub consecutive_errors: usize,
     pub awaiting_load: Option<AgentLoadWait>,
     pub awaiting_text: Option<AgentTextWait>,
