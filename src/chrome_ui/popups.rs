@@ -257,7 +257,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .ed-shell { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: inset 0 1px 0 var(--tab-specular); }
 .ed-hdr { display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--divider); background: var(--surface-2); flex-shrink: 0; }
 .ed-title { font-size: 13px; font-weight: 700; color: var(--text); }
-.ed-close { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; color: var(--text-2); transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
+.ed-close { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 999px; color: var(--text-2); transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out); }
 .ed-close:hover { background: var(--hover); color: var(--text); }
 .ed-close:active { transform: scale(0.9); }
 .ed-body { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px; }
@@ -1143,7 +1143,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 }
 .set-close {
   display: flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px; border-radius: 999px; color: var(--text-2);
+  width: 28px; height: 28px; border-radius: 999px; color: var(--text-2);
   transition: background 70ms ease, color 70ms ease, transform 70ms var(--ease-out);
 }
 .set-close:hover { background: var(--hover); color: var(--text); }

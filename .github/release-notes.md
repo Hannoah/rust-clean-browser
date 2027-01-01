@@ -1,7 +1,11 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.5.60)
+## 이번 버전 (v0.5.61)
+
+- **닫기(`×`) 버튼 클릭 범위 확대**: 탭 닫기 버튼(`.tab-close`)을 `18×18px → 24×24px`(클릭 면적 약 78% 확대)로 키우고, 설정·북마크 편집 팝업의 닫기 버튼(`.set-close`, `.ed-close`)도 `24×24px → 28×28px`로 넓혔습니다.
+
+## v0.5.60
 
 - **외부 에이전트용 내장 MCP 브리지 추가** (기본 OFF, `설정 → 에이전트 제어 (MCP)` 토글):
   - `rust-browser --mcp` 명령으로 stdio MCP 서버(JSON-RPC 2.0)를 실행해, Claude Code·Codex·Antigravity·Cursor 등 외부 에이전트가 현재 로그인된 브라우저 세션·쿠키를 그대로 활용할 수 있습니다.

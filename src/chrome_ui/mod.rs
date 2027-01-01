@@ -215,7 +215,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 .tab {
   position: relative; display: flex; align-items: center; gap: 7px;
   width: 204px; flex: 0 1 auto; min-width: 68px; height: 32px; margin-bottom: 4px;
-  padding: 0 8px 0 10px; border-radius: 9px;
+  padding: 0 6px 0 10px; border-radius: 9px;
   border: 1px solid transparent;
   color: var(--text-2); font-size: 12px;
   transition: background 60ms ease, color 60ms ease;
@@ -268,7 +268,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 .tab-badge.live { background: var(--danger-bg); color: var(--danger); }
 .tab-close {
   display: flex; align-items: center; justify-content: center;
-  width: 18px; height: 18px; border-radius: 999px;
+  width: 24px; height: 24px; margin-left: 2px; border-radius: 999px;
   color: var(--text-2); flex-shrink: 0; opacity: 0;
 }
 .tab.active .tab-close { opacity: 0.55; }
