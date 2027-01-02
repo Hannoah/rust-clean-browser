@@ -4,3 +4,4 @@
 .env.*
 
 .wrangler/
+/pdf-reader/node_modules/

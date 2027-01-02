@@ -21,6 +21,7 @@ const ORIGIN: &str = "http://rcbpdf.localhost";
 #[cfg(not(target_os = "windows"))]
 const ORIGIN: &str = "rcbpdf://localhost";
 const MAX_PDF_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_ANN_BYTES: usize = 16 * 1024 * 1024;
 
 /// `true` when the URL path names a PDF (`.pdf`, any case; query/fragment ignored).
 pub fn is_pdf_url(url: &str) -> bool {
@@ -51,7 +52,8 @@ impl PdfSources {
         };
         drop(tokens);
         let path = format!("/pdf/{token}/{}", enc(&file_name(src)));
-        format!("{ORIGIN}/web/viewer.html?file={}", enc(&path))
+        let lang = crate::i18n::current().code();
+        format!("{ORIGIN}/reader/index.html?file={}&lang={lang}", enc(&path))
     }
 
     fn get(&self, token: &str) -> Option<String> {
@@ -88,6 +90,26 @@ fn write_pdf_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
         let _ = std::fs::remove_file(&tmp);
     }
     std::fs::write(path, bytes).map_err(|e| e.to_string())
+}
+
+fn annotation_path(src: &str) -> Option<std::path::PathBuf> {
+    use sha2::{Digest, Sha256};
+    let key: String = Sha256::digest(src.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Some(
+        crate::bookmarks::app_data_dir()?
+            .join("pdf_annotations")
+            .join(format!("{key}.json")),
+    )
+}
+
+fn write_annotation_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    write_pdf_file(path, bytes)
 }
 
 fn enc(s: &str) -> String {
@@ -281,6 +303,61 @@ pub fn handle(
                 "fileName": file_name(&src),
             }),
         ));
+    }
+    if let Some(rest) = path.strip_prefix("/ann/") {
+        let token = rest.split('/').next().unwrap_or("").to_string();
+        let Some(src) = sources.get(&token) else {
+            return responder.respond(json_reply(404, serde_json::json!({ "error": "unknown PDF token" })));
+        };
+        let Some(ann_path) = annotation_path(&src) else {
+            return responder.respond(json_reply(
+                500,
+                serde_json::json!({ "error": "annotation directory unavailable" }),
+            ));
+        };
+        match *req.method() {
+            wry::http::Method::GET => {
+                rt.spawn(async move {
+                    let body = tokio::task::spawn_blocking(move || {
+                        std::fs::read(&ann_path)
+                            .ok()
+                            .filter(|b| !b.is_empty() && b.len() <= MAX_ANN_BYTES)
+                            .unwrap_or_else(|| b"{}".to_vec())
+                    })
+                    .await
+                    .unwrap_or_else(|_| b"{}".to_vec());
+                    responder.respond(reply(200, "application/json; charset=utf-8", "no-store", body));
+                });
+            }
+            wry::http::Method::PUT | wry::http::Method::POST => {
+                let body = req.into_body();
+                if body.len() > MAX_ANN_BYTES
+                    || serde_json::from_slice::<serde_json::Value>(&body)
+                        .ok()
+                        .is_none_or(|v| !v.is_object())
+                {
+                    return responder.respond(json_reply(
+                        400,
+                        serde_json::json!({ "status": "error", "message": "invalid annotation payload" }),
+                    ));
+                }
+                rt.spawn(async move {
+                    let res = tokio::task::spawn_blocking(move || write_annotation_file(&ann_path, &body)).await;
+                    responder.respond(match res {
+                        Ok(Ok(())) => json_reply(200, serde_json::json!({ "status": "saved" })),
+                        Ok(Err(e)) => json_reply(500, serde_json::json!({ "status": "error", "message": e })),
+                        Err(e) => json_reply(500, serde_json::json!({ "status": "error", "message": e.to_string() })),
+                    });
+                });
+            }
+            _ => {
+                responder.respond(json_reply(
+                    405,
+                    serde_json::json!({ "status": "error", "message": "method not allowed" }),
+                ));
+            }
+        }
+        return;
     }
     if let Some(rest) = path.strip_prefix("/save/") {
         if req.method() != wry::http::Method::POST {
@@ -540,6 +617,7 @@ html.rcb-laser-mode #viewerContainer{cursor:none !important;user-select:none !im
 /// floating quick pill with note-app keyboard shortcuts.
 pub const INIT_SCRIPT: &str = r#"(function () {
   if (location.hostname !== 'rcbpdf.localhost' && location.protocol !== 'rcbpdf:') return;
+  if (location.pathname.indexOf('/reader/') === 0) return;
   try {
     var k = 'pdfjs.preferences', p = JSON.parse(localStorage.getItem(k) || '{}');
     var want = {
@@ -1842,7 +1920,7 @@ mod tests {
         assert!(is_pdf_url("https://e.test/A.PDF?dl=1#p=2") && !is_pdf_url("https://e.test/pdf.html"));
         let s = PdfSources::default();
         let u = s.editor_url("file:///C:/a%20b.pdf");
-        assert!(u.starts_with(&format!("{ORIGIN}/web/viewer.html?file=%2Fpdf%2F")));
+        assert!(u.starts_with(&format!("{ORIGIN}/reader/index.html?file=%2Fpdf%2F")));
         let token = u.split("%2Fpdf%2F").nth(1).and_then(|t| t.split("%2F").next()).unwrap();
         assert_eq!(s.get(token).as_deref(), Some("file:///C:/a%20b.pdf"));
         assert_eq!(s.get("nope"), None);
@@ -1862,6 +1940,14 @@ mod tests {
 
     #[test]
     fn assets_are_embedded_and_inflate() {
+        let (_, r_html_z) = FILES
+            .iter()
+            .find(|(n, _)| *n == "reader/index.html")
+            .expect("reader/index.html embedded");
+        let r_html = miniz_oxide::inflate::decompress_to_vec(r_html_z).unwrap();
+        assert!(String::from_utf8_lossy(&r_html).contains("/reader/assets/index.js"));
+        assert!(FILES.iter().any(|(n, _)| *n == "reader/assets/index.js"));
+        assert!(FILES.iter().any(|(n, _)| *n == "reader/assets/index.css"));
         let (_, z) = FILES
             .iter()
             .find(|(n, _)| *n == "web/viewer.html")
@@ -1987,6 +2073,12 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.4\nfirst");
         write_pdf_file(&target, b"%PDF-1.4\nsecond").unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.4\nsecond");
+
+        let ann_file = dir.join("nested").join("ann.json");
+        write_annotation_file(&ann_file, br#"{"lastPage":3}"#).unwrap();
+        assert_eq!(std::fs::read(&ann_file).unwrap(), br#"{"lastPage":3}"#);
+        assert_ne!(annotation_path("file:///a.pdf"), annotation_path("file:///b.pdf"));
+        assert_eq!(annotation_path("file:///a.pdf"), annotation_path("file:///a.pdf"));
 
         assert!(has_pdf_header(b"%PDF-1.7\n"));
         let mut with_prefix = vec![b' '; 128];

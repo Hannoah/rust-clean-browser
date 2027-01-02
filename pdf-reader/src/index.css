@@ -1,0 +1,332 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-page: #F7F5F0;
+  --bg-surface: #FCFBF8;
+  --bg-subtle: #EAE6DD;
+  --border-color: rgba(17, 17, 17, 0.14);
+  --ink-strong: #111111;
+  --text-primary: #111111;
+  --text-secondary: #4A4A4F;
+  --text-muted: #76767B;
+  --accent: #8B1E1E;
+  --accent-soft: rgba(139, 30, 30, 0.08);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", "Noto Sans KR", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.dark {
+  --bg-page: #0E0E10;
+  --bg-surface: #151518;
+  --bg-subtle: #1D1D22;
+  --border-color: rgba(255, 255, 255, 0.14);
+  --ink-strong: #F5F4F0;
+  --text-primary: #F5F4F0;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+  --accent: #DC6B6B;
+  --accent-soft: rgba(220, 107, 107, 0.14);
+}
+
+.sepia {
+  --bg-page: #F4EFE6;
+  --bg-surface: #FBF7F0;
+  --bg-subtle: #EBE3D5;
+  --border-color: #DFD5C3;
+  --ink-strong: #2C221E;
+  --text-primary: #2C221E;
+  --text-secondary: #5C4B43;
+  --text-muted: #847269;
+  --accent: #9A3412;
+  --accent-soft: rgba(154, 52, 18, 0.08);
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body, button, input, select, textarea {
+  font-family: var(--font-sans);
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.3);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(113, 113, 122, 0.5);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* PDF.js TextLayer alignment */
+.pdf-text-layer {
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 0.26;
+  mix-blend-mode: multiply;
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 2;
+}
+
+.dark .pdf-text-layer {
+  opacity: 0.35;
+  mix-blend-mode: normal;
+}
+
+.pdf-text-layer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.pdf-text-layer > :not(.markedContent),
+.pdf-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+}
+
+.pdf-text-layer span.markedContent {
+  top: 0;
+  height: 0;
+}
+
+.pdf-text-layer span[role="img"] {
+  user-select: none;
+  cursor: default;
+}
+
+.pdf-text-layer::selection,
+.pdf-text-layer ::selection {
+  background: #2563EB;
+  color: transparent;
+}
+
+.dark .pdf-text-layer::selection,
+.dark .pdf-text-layer ::selection {
+  background: #60A5FA;
+  color: transparent;
+}
+
+.pdf-text-layer br::selection {
+  background: transparent;
+}
+
+.pdf-text-layer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.pdf-text-layer.selecting .endOfContent {
+  top: 0;
+}
+
+.pdf-stage {
+  user-select: none;
+}
+
+.pdf-stage .pdf-text-layer,
+.pdf-stage :is(input, textarea) {
+  user-select: text;
+}
+
+.pdf-stage .pdf-ink-mode {
+  -webkit-touch-callout: none;
+}
+
+.pdf-stage .pdf-ink-mode .pdf-text-layer {
+  user-select: none;
+}
+
+.pdf-reader-root:fullscreen {
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  max-height: none !important;
+  background-color: var(--bg-page);
+}
+
+.pdf-link-hotspot {
+  cursor: pointer;
+  border-radius: 2px;
+  transition: background-color 140ms ease;
+}
+
+.pdf-link-hotspot:hover {
+  background-color: rgba(37, 99, 235, 0.12);
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Rich Study Notes (Tiptap) */
+.editorial-prose {
+  font-size: 0.95rem;
+  line-height: 1.72;
+  color: var(--text-primary);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+.editorial-prose > *:first-child { margin-top: 0; }
+.editorial-prose p { margin-top: 0; margin-bottom: 0.85rem; }
+.editorial-prose ul { list-style-type: disc; padding-left: 1.35rem; margin-bottom: 0.85rem; }
+.editorial-prose ol { list-style-type: decimal; padding-left: 1.35rem; margin-bottom: 0.85rem; }
+.editorial-prose li { margin-bottom: 0.25rem; }
+.editorial-prose ul[data-type="taskList"] { list-style: none; padding-left: 0.15rem; }
+.editorial-prose ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.35rem; }
+.editorial-prose ul[data-type="taskList"] li > label { margin-top: 0.2rem; user-select: none; }
+.editorial-prose ul[data-type="taskList"] li > div { flex: 1; }
+.editorial-prose ul[data-type="taskList"] li > div > p { margin-bottom: 0; }
+.editorial-prose blockquote {
+  border-left: 3px solid var(--accent);
+  padding: 0.25rem 0 0.25rem 0.9rem;
+  margin: 0.85rem 0;
+  color: var(--text-secondary);
+}
+.editorial-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background-color: var(--bg-subtle);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  border: 1px solid var(--border-color);
+}
+.editorial-prose pre {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  background-color: #18181B;
+  color: #F4F4F0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 0.85rem 0;
+}
+.editorial-prose pre code { background: transparent; border: none; padding: 0; color: inherit; }
+.editorial-prose mark { background: #FDE047; color: #111111; border-radius: 2px; padding: 0 2px; }
+.tiptap p.is-editor-empty:first-child::before {
+  color: var(--text-muted);
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+.tiptap:focus { outline: none; }
+
+@layer components {
+  @media (pointer: coarse) {
+    .touch-extend { position: relative; }
+    .touch-extend::after { content: ''; position: absolute; inset: -12px -8px; }
+    .touch-target { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 40px; }
+  }
+  @media (pointer: coarse) and (max-width: 639px) {
+    .pdf-reader-root .touch-target { min-width: 36px; }
+  }
+}
+
+@media (pointer: coarse) {
+  .pdf-ink-bar button { min-width: 40px; min-height: 40px; }
+  .pdf-ink-bar button svg { width: 18px; height: 18px; }
+  .pdf-ink-bar .pdf-ink-custom { width: 26px; height: 26px; margin: 0 4px; }
+  .pdf-ink-bar button.pdf-ink-swatch { min-width: 26px; min-height: 26px; margin: 0 4px; }
+}
+
+@keyframes npShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--bg-subtle) 25%, var(--bg-surface) 50%, var(--bg-subtle) 75%);
+  background-size: 200% 100%;
+  animation: npShimmer 1.4s ease-in-out infinite;
+  border-radius: 4px;
+}
+
+@keyframes npFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes npPopIn {
+  from { opacity: 0; transform: scale(0.96) translateY(6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes npSlideInLeft {
+  from { opacity: 0; transform: translateX(-24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes npSlideInRight {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes npDockUp {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes npPageNext {
+  from { opacity: 0.45; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes npPagePrev {
+  from { opacity: 0.45; transform: translateX(-18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.animate-fade-in { animation: npFadeIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-pop-in { animation: npPopIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-slide-in-left { animation: npSlideInLeft 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-slide-in-right { animation: npSlideInRight 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-dock-up { animation: npDockUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-page-next { animation: npPageNext 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-page-prev { animation: npPagePrev 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+.tactile {
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease, background-color 0.15s ease;
+}
+.tactile:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
