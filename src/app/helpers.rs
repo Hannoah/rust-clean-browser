@@ -39,6 +39,19 @@ pub(super) fn primary_modifier(state: winit::keyboard::ModifiersState) -> bool {
 pub(super) fn focus_main_window(win: &dyn winit::window::Window, activate: bool) {
     if activate {
         win.focus_window();
+        #[cfg(target_os = "macos")]
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+            use objc2_app_kit::NSApplication;
+            use objc2_foundation::NSObjectProtocol;
+            let app = NSApplication::sharedApplication(mtm);
+            // macOS 14+ ignores deprecated activateIgnoringOtherApps when another app is frontmost.
+            if app.respondsToSelector(objc2::sel!(activate)) {
+                app.activate();
+            } else {
+                #[allow(deprecated)]
+                app.activateIgnoringOtherApps(true);
+            }
+        }
     }
     #[cfg(target_os = "windows")]
     {

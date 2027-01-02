@@ -1,7 +1,18 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.7.1)
+## 이번 버전 (v0.7.2)
+
+- **웹·AI 번역 누락 및 엄격한 CSP 차단 수정**:
+  - `web_apply_range_js()`에서 `tpl.innerHTML`을 제거하고 순수 DOM 토크나이저(`createTextNode`·`createComment`·`createDocumentFragment`)로 교체해 GitHub·Google·YouTube·X·Notion 같은 **Trusted Types CSP** 사이트에서도 번역이 정상 반영됩니다.
+  - 단일 패스 엔티티 디코딩(`&amp;lt;` 이중 디코딩 방지), 단독 `<` 보존, 깨진 응답 시 원본 DOM 노드 보존을 함께 적용했습니다.
+  - `serializeBlock`이 글자 없는 아이콘·기호 `<span>`의 자식을 먼저 순회해 고아 `atomic` 인덱스를 남기던 버그를 수정해, 아이콘이 포함된 버튼·링크·메뉴 블록도 정상 번역됩니다.
+  - `<div>텍스트<div>하위 블록</div></div>` 같은 혼합 컨테이너의 직접 텍스트 노드와 독립 인라인 요소(`<span>` 등)도 번역 대상에 포함하고, `MutationObserver` 증분 번역(`collectMore`)의 `pendingStart` 덮어쓰기 레이스를 `inFlight`/`queued` 직렬화로 해결했습니다.
+  - Haiku AI 번역의 최대 처리량을 `HAIKU_MAX_ITEMS` `30 → 40`, `HAIKU_MAX_CHUNKS` `12 → 24`로 확장하고 `claude` CLI 동시 실행을 `Semaphore::new(3)`으로 제한했으며, 공통 UI 라벨(`Click`, `Save`, `Home`, `Actions`, `Issues` 등)도 번역하도록 프롬프트를 보완했습니다.
+- **macOS 실행 시 창이 다른 앱 뒤에서 뜨던 문제 수정**:
+  - `focus_main_window()`에서 macOS 14+의 `NSApplication::activate()`를 호출하고(`respondsToSelector`로 macOS 11~13 호환 유지), `can_create_surfaces` 최초 창 생성 직후 포커스·활성화를 호출하도록 수정했습니다.
+
+## v0.7.1
 
 - **번역 품질 대폭 개선 & `AI 번역 (Haiku)` 옵션 추가**:
   - Clean·JS 모드 모두 텍스트 노드 대신 **문장·블록 단위(`format=html`)**로 묶어 번역하고 인라인 태그(`<a>`, `<b>`, `<strong>`, `<em>`, `<span>`)와 `<code>`/`translate="no"`/`.notranslate`를 보존·재배치해 어순과 조사를 크게 개선했습니다.

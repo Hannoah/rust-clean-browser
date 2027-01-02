@@ -1529,6 +1529,14 @@ impl BrowserApp {
                                 result,
                             });
                         });
+                    } else if let Some(wv) = self
+                        .active_webview
+                        .as_ref()
+                        .filter(|_| self.tabs.get(self.active_tab).is_some_and(|t| t.id == tab_id))
+                    {
+                        let _ = wv.evaluate_script(
+                            "if (window.__rbTr) { window.__rbTr.inFlight = false; if (window.__rbTr.queued) { window.__rbTr.queued = false; setTimeout(function(){ window.__rbTr.collectMore(); }, 100); } }",
+                        );
                     }
                 }
                 AppEvent::WebTranslated {
@@ -1562,7 +1570,11 @@ impl BrowserApp {
                             }
                         }
                         Err(e) if !incremental => self.set_status_note(&e),
-                        Err(_) => {}
+                        Err(_) => {
+                            let _ = wv.evaluate_script(
+                                "if (window.__rbTr) { window.__rbTr.inFlight = false; if (window.__rbTr.queued) { window.__rbTr.queued = false; setTimeout(function(){ window.__rbTr.collectMore(); }, 100); } }",
+                            );
+                        }
                     }
                     if !incremental {
                         self.rebuild_chrome();

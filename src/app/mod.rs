@@ -2163,6 +2163,9 @@ impl ApplicationHandler for BrowserApp {
                 self.rebuild_chrome();
             }
             self.update_window_title();
+            if let Some(win) = &self.window {
+                helpers::focus_main_window(&**win, true);
+            }
         }
 
         if self.tabs[self.active_tab].js_mode && self.active_webview.is_none() {

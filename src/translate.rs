@@ -8,7 +8,7 @@ use crate::i18n::Lang;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 /// Elements whose text is code/data, never prose (or hidden templates).
@@ -41,8 +41,8 @@ fn should_skip_text(t: &str) -> bool {
 type CacheKey = (bool, &'static str, &'static str, bool, String);
 
 const HAIKU_CHUNK_CHARS: usize = 3000;
-const HAIKU_MAX_ITEMS: usize = 30;
-const HAIKU_MAX_CHUNKS: usize = 12;
+const HAIKU_MAX_ITEMS: usize = 40;
+const HAIKU_MAX_CHUNKS: usize = 24;
 
 fn haiku_model_override() -> &'static Mutex<Option<String>> {
     static OVERRIDE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
@@ -679,6 +679,10 @@ pub const WEB_TOGGLE_JS: &str = r#"(function () {
     if (s.timer) { clearTimeout(s.timer); }
     for (var i = s.blocks.length - 1; i >= 0; i--) {
       var b = s.blocks[i];
+      if (b.textNode) {
+        if (b.textNode.isConnected) b.textNode.nodeValue = b.origText;
+        continue;
+      }
       if (!b.el || !b.el.isConnected) continue;
       for (var t = 0; t < b.tags.length; t++) {
         var tn = b.tags[t];
@@ -757,13 +761,14 @@ pub const WEB_TOGGLE_JS: &str = r#"(function () {
         return '<span translate="no" data-a="' + ai + '"></span>';
       }
       if (INLINE[tag]) {
-        var inner = '';
-        for (var j = 0; j < node.childNodes.length; j++) inner += ser(node.childNodes[j]);
+        // Check before recursing so nested icons/punctuation never leak orphan atomic/tag indices.
         if (!/\p{L}/u.test(node.textContent || '')) {
           var ai2 = atomic.length;
           atomic.push(node);
           return '<span translate="no" data-a="' + ai2 + '"></span>';
         }
+        var inner = '';
+        for (var j = 0; j < node.childNodes.length; j++) inner += ser(node.childNodes[j]);
         var ti = tags.length;
         tags.push({ el: node, orig: Array.prototype.slice.call(node.childNodes) });
         return '<span data-t="' + ti + '">' + inner + '</span>';
@@ -798,7 +803,37 @@ pub const WEB_TOGGLE_JS: &str = r#"(function () {
         }
         return;
       }
-      for (var i = 0; i < el.children.length; i++) walk(el.children[i]);
+      // For mixed containers (e.g. <div>Intro<div>child</div></div>), also collect direct text nodes
+      // and standalone inline elements without mutating layout wrappers.
+      for (var i = 0; i < el.childNodes.length; i++) {
+        var c = el.childNodes[i];
+        if (blocks.length >= limit || total >= maxChars) break;
+        if (c.nodeType === 3) {
+          if (seen.has(c)) continue;
+          var tv = c.nodeValue || '';
+          var tt = tv.replace(/\s+/g, ' ').trim();
+          if (/\p{L}/u.test(tt) && !(!/\s/.test(tt) && (/^(https?:\/\/|www\.)/i.test(tt) || tt.indexOf('@') !== -1))) {
+            if (total + tt.length <= maxChars) {
+              seen.add(c);
+              total += tt.length;
+              blocks.push({ textNode: c, origText: tv, lead: /^\s/.test(tv) ? ' ' : '', trail: /\s$/.test(tv) ? ' ' : '' });
+              out.push(tt);
+            }
+          }
+        } else if (c.nodeType === 1) {
+          if (INLINE[c.tagName.toUpperCase()] && !BLOCK[c.tagName.toUpperCase()] && !noTr(c) && !seen.has(c) && isInlineOnly(c)) {
+            var ib = serializeBlock(c);
+            if (ib && total + ib.payload.length <= maxChars) {
+              seen.add(c);
+              total += ib.payload.length;
+              blocks.push(ib);
+              out.push(ib.payload);
+            }
+          } else {
+            walk(c);
+          }
+        }
+      }
     }
     walk(root);
     return { blocks: blocks, out: out };
@@ -811,17 +846,21 @@ pub const WEB_TOGGLE_JS: &str = r#"(function () {
     seen: seen,
     on: false,
     applying: false,
+    inFlight: false,
+    queued: false,
     pendingStart: 0,
     obs: null,
     timer: null
   };
   state.collectMore = function () {
     if (!state.on || state.applying) return;
+    if (state.inFlight) { state.queued = true; return; }
     var more = collect(document.body || document.documentElement, state.seen, 400, 20000);
     if (!more.out.length) return;
+    state.inFlight = true;
     state.pendingStart = state.blocks.length;
     for (var i = 0; i < more.blocks.length; i++) state.blocks.push(more.blocks[i]);
-    try { window.ipc.postMessage('webtr_more:' + JSON.stringify(more.out)); } catch (e) {}
+    try { window.ipc.postMessage('webtr_more:' + JSON.stringify(more.out)); } catch (e) { state.inFlight = false; }
   };
   window.__rbTr = state;
   return res.out;
@@ -847,53 +886,116 @@ fn web_apply_range_js(translated: &[String], incremental: bool) -> String {
   var s = window.__rbTr;
   if (!s) return;
   s.applying = true;
+  function decodeEnt(str) {{
+    return str.replace(/&(?:lt|gt|quot|#39|amp|#x([0-9a-fA-F]+)|#([0-9]+));/g, function (ent, hex, dec) {{
+      if (hex) return String.fromCharCode(parseInt(hex, 16));
+      if (dec) return String.fromCharCode(parseInt(dec, 10));
+      return ent === '&lt;' ? '<' : ent === '&gt;' ? '>' : ent === '&quot;' ? '"' : ent === '&#39;' ? "'" : '&';
+    }});
+  }}
+  function getAttr(attrs, name) {{
+    var re = new RegExp('\\b' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i');
+    var m = re.exec(attrs || '');
+    return m ? (m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]) : null;
+  }}
+  // Pure DOM tokenizer: avoids Trusted Types CSP rejections on strict sites.
+  // Live nodes are only mutated/moved once every tag and atomic placeholder is accounted for.
+  function parseBlock(html, b) {{
+    var root = document.createDocumentFragment();
+    var stack = [root];
+    var moves = [];
+    var skipDepth = 0;
+    var usedT = new Array(b.tags.length).fill(false);
+    var usedA = new Array(b.atomic.length).fill(false);
+    var re = /<(\/?)span\b([^>]*)>|<\/?[a-zA-Z][^>]*>|([^<]+|<)/gi;
+    var m;
+    while ((m = re.exec(html)) !== null) {{
+      if (m[3] !== undefined) {{
+        if (!skipDepth) stack[stack.length - 1].appendChild(document.createTextNode(decodeEnt(m[3])));
+        continue;
+      }}
+      if (m[1] === undefined) continue; // ignore unexpected non-span tags safely
+      var isClose = m[1] === '/';
+      var attrs = m[2] || '';
+      var selfClose = /\/\s*$/.test(attrs);
+      if (isClose) {{
+        if (skipDepth > 0) {{
+          skipDepth--;
+        }} else if (stack.length > 1) {{
+          stack.pop();
+        }}
+        continue;
+      }}
+      if (skipDepth > 0) {{
+        if (!selfClose) skipDepth++;
+        continue;
+      }}
+      var ai = getAttr(attrs, 'data-a');
+      if (ai !== null) {{
+        var aIdx = parseInt(ai, 10);
+        if (b.atomic[aIdx]) {{
+          usedA[aIdx] = true;
+          var aPh = document.createComment('');
+          stack[stack.length - 1].appendChild(aPh);
+          moves.push({{ ph: aPh, node: b.atomic[aIdx], frag: null }});
+        }}
+        if (!selfClose) skipDepth = 1;
+        continue;
+      }}
+      var ti = getAttr(attrs, 'data-t');
+      if (ti !== null) {{
+        var tIdx = parseInt(ti, 10);
+        var live = b.tags[tIdx] && b.tags[tIdx].el;
+        if (live) {{
+          usedT[tIdx] = true;
+          var tPh = document.createComment('');
+          var tFrag = document.createDocumentFragment();
+          stack[stack.length - 1].appendChild(tPh);
+          moves.push({{ ph: tPh, node: live, frag: tFrag }});
+          if (!selfClose) stack.push(tFrag);
+          continue;
+        }}
+      }}
+      // Unknown <span> wrapper: keep descending without pushing a live node.
+      if (!selfClose) stack.push(stack[stack.length - 1]);
+    }}
+    if (!usedT.every(Boolean) || !usedA.every(Boolean)) {{
+      return {{ frag: null, ok: false }};
+    }}
+    for (var k = moves.length - 1; k >= 0; k--) {{
+      var mv = moves[k];
+      if (mv.frag) {{
+        while (mv.node.firstChild) mv.node.removeChild(mv.node.firstChild);
+        mv.node.appendChild(mv.frag);
+      }}
+      mv.ph.parentNode.replaceChild(mv.node, mv.ph);
+    }}
+    return {{ frag: root, ok: true }};
+  }}
   try {{
     var start = incremental ? (s.pendingStart || 0) : 0;
     for (var i = 0; i < t.length && (start + i) < s.blocks.length; i++) {{
       var b = s.blocks[start + i];
-      if (!b || !b.el || !b.el.isConnected) continue;
-      var tpl = document.createElement('template');
-      tpl.innerHTML = t[i];
-      var usedT = new Array(b.tags.length).fill(false);
-      var usedA = new Array(b.atomic.length).fill(false);
-      function build(parent) {{
-        var frag = document.createDocumentFragment();
-        for (var j = 0; j < parent.childNodes.length; j++) {{
-          var n = parent.childNodes[j];
-          if (n.nodeType === 3) {{
-            frag.appendChild(document.createTextNode(n.nodeValue));
-          }} else if (n.nodeType === 1) {{
-            var ai = n.getAttribute('data-a');
-            var ti = n.getAttribute('data-t');
-            if (ai !== null) {{
-              var aIdx = parseInt(ai, 10);
-              if (b.atomic[aIdx]) {{
-                usedA[aIdx] = true;
-                frag.appendChild(b.atomic[aIdx]);
-              }}
-            }} else if (ti !== null) {{
-              var tIdx = parseInt(ti, 10);
-              var live = b.tags[tIdx] && b.tags[tIdx].el;
-              if (live) {{
-                usedT[tIdx] = true;
-                var inner = build(n);
-                while (live.firstChild) live.removeChild(live.firstChild);
-                live.appendChild(inner);
-                frag.appendChild(live);
-              }} else {{
-                frag.appendChild(build(n));
-              }}
-            }} else {{
-              frag.appendChild(build(n));
-            }}
-          }}
-        }}
-        return frag;
+      if (!b) continue;
+      if (b.textNode) {{
+        if (!b.textNode.isConnected) continue;
+        var pt = decodeEnt(String(t[i] || '').replace(/<[^>]*>/g, '')).trim();
+        if (pt) b.textNode.nodeValue = b.lead + pt + b.trail;
+        continue;
       }}
-      var nextFrag = build(tpl.content);
-      if (usedT.every(Boolean) && usedA.every(Boolean)) {{
+      if (!b.el || !b.el.isConnected) continue;
+      if (b.tags.length === 0 && b.atomic.length === 0) {{
+        var plain = decodeEnt(String(t[i] || '').replace(/<[^>]*>/g, ''));
+        if (plain) {{
+          while (b.el.firstChild) b.el.removeChild(b.el.firstChild);
+          b.el.appendChild(document.createTextNode(plain));
+        }}
+        continue;
+      }}
+      var parsed = parseBlock(String(t[i] || ''), b);
+      if (parsed.ok) {{
         while (b.el.firstChild) b.el.removeChild(b.el.firstChild);
-        b.el.appendChild(nextFrag);
+        b.el.appendChild(parsed.frag);
       }}
     }}
     s.on = true;
@@ -907,6 +1009,13 @@ fn web_apply_range_js(translated: &[String], incremental: bool) -> String {
     }}
   }} finally {{
     s.applying = false;
+    if (incremental) {{
+      s.inFlight = false;
+      if (s.queued) {{
+        s.queued = false;
+        setTimeout(function () {{ s.collectMore(); }}, 100);
+      }}
+    }}
   }}
 }})({json}, {inc})"#
     )
@@ -1090,7 +1199,7 @@ fn haiku_prompt(batch: &[String], sl: &str, tl: &str, html_mode: bool) -> String
     let input = serde_json::to_string(batch).unwrap_or_else(|_| "[]".into());
     format!(
         "You are a fast, accurate web page translator. Translate every string in the JSON array below from {sl} to {tl}. \
-Use natural, idiomatic phrasing suitable for reading (do not leave untranslated words like UI verbs). \
+Use natural, idiomatic phrasing suitable for reading (translate common UI labels like Click, Save, Home, Actions, and Issues too). \
 {tag_rule} \
 Return ONLY a valid JSON array of strings with the EXACT same length ({len}) — no markdown code fences, no explanation.\n\n{input}",
         len = batch.len()
@@ -1313,6 +1422,7 @@ pub async fn translate_with_engine(
             return Err(tr!("AI 번역(Haiku)을 쓰려면 Anthropic API 키 또는 Claude CLI가 필요합니다").to_string());
         }
         let client = api.as_ref().map(|_| translate_client().cloned()).transpose()?;
+        let cli_sem = Arc::new(tokio::sync::Semaphore::new(3));
         haiku_chunks(&unique)
             .into_iter()
             .take(HAIKU_MAX_CHUNKS)
@@ -1321,12 +1431,19 @@ pub async fn translate_with_engine(
                 let api_c = api.clone();
                 let client_c = client.clone();
                 let cli_c = cli_bin.clone();
+                let sem_c = cli_sem.clone();
                 tokio::spawn(async move {
                     let res = match (api_c, client_c, cli_c) {
                         (Some((ep, key, model)), Some(c), _) => {
                             post_haiku_api(c, ep, key, model, batch, sl, tl, html_mode).await
                         }
-                        (_, _, Some(bin)) => run_haiku_cli(bin, batch, sl, tl, html_mode).await,
+                        (_, _, Some(bin)) => {
+                            let _permit = sem_c.acquire().await.map_err(|e| e.to_string());
+                            match _permit {
+                                Ok(_) => run_haiku_cli(bin, batch, sl, tl, html_mode).await,
+                                Err(e) => Err(e),
+                            }
+                        }
                         _ => Err(
                             tr!("AI 번역(Haiku)을 쓰려면 Anthropic API 키 또는 Claude CLI가 필요합니다").to_string(),
                         ),
@@ -1393,7 +1510,11 @@ mod tests {
         assert!(!js.contains("a\"b'"));
         assert!(WEB_TOGGLE_JS.contains("notranslate"));
         assert!(js.contains("MutationObserver"));
-        assert!(WEB_TOGGLE_JS.contains("data-t"));
+        assert!(!js.contains("innerHTML") && !js.contains("DOMParser"), "{js}");
+        assert!(
+            WEB_TOGGLE_JS.find("!/\\p{L}/u.test(node.textContent")
+                < WEB_TOGGLE_JS.find("for (var j = 0; j < node.childNodes.length")
+        );
         assert!(web_apply_more_js(&["hi".into()]).contains(", true)"));
         assert_eq!(
             target_lang_for_texts(&["안녕하세요 반갑습니다".into()], Lang::Ko),
@@ -1498,7 +1619,7 @@ mod tests {
         assert!(parse_haiku_json(fenced, 3).is_err());
         let prompt = haiku_prompt(&["Hi".into()], "en", "ko", true);
         assert!(prompt.contains("data-t") && prompt.contains("data-a"));
-        assert_eq!(haiku_chunks(&vec!["x".into(); 35]).len(), 2);
+        assert_eq!(haiku_chunks(&vec!["x".into(); 45]).len(), 2);
         assert_eq!(
             crate::chat::pick_haiku_model([
                 "claude-sonnet-6-0".into(),
