@@ -1,7 +1,18 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.7.2)
+## 이번 버전 (v0.7.3)
+
+- **GitHub 다크모드 흰색 파비콘 캐시 오염 완전 수정**:
+  - `is_white_silhouette()` 검사를 `store_from_webview()`뿐 아니라 공통 저장 함수 `store()`로 이동해 정적 HTML/`webicons:` 경로에서도 `favicon-dark.png`(순백 실루엣) 저장을 거부하고 자동으로 어두운 `/favicon.ico`로 폴백합니다.
+- **macOS `WKWebView` Safari `User-Agent` 적용**:
+  - 기본 `WKWebView` UA에 빠져 있던 `Version/... Safari/605.1.15`를 시스템 `Safari.app/Contents/Info.plist`에서 동적으로 읽어 설정함으로써, Google 검색 등 주요 사이트가 축소된 구형 WebView UI 대신 정상 데스크톱 UI(사이트 아이콘 등)를 내려주도록 개선했습니다.
+- **전반적 UI 간격·정렬·히트타깃 정리**:
+  - 상단 크롬(탭·새 탭 버튼·툴바·주소창 내부 버튼·유틸리티 그룹·북마크 바), 팝업(설정 너비 `344 → 376px`·다운로드·북마크·명령 팔레트), AI 사이드바, 내장 페이지(`rust://home`/`bookmarks`/`history`/`reading-list`)의 버튼 간격·패딩·높이 리듬을 일관되게 다듬고 관련 높이 계산식을 동기화했습니다.
+- **CI `clippy -D warnings` 경고 5건 정리**:
+  - `src/translate.rs`, `src/chat/mod.rs`의 `question_mark`, `collapsible_if`, `too_many_arguments`, `field_reassign_with_default` 경고를 제거했습니다.
+
+## v0.7.2
 
 - **웹·AI 번역 누락 및 엄격한 CSP 차단 수정**:
   - `web_apply_range_js()`에서 `tpl.innerHTML`을 제거하고 순수 DOM 토크나이저(`createTextNode`·`createComment`·`createDocumentFragment`)로 교체해 GitHub·Google·YouTube·X·Notion 같은 **Trusted Types CSP** 사이트에서도 번역이 정상 반영됩니다.

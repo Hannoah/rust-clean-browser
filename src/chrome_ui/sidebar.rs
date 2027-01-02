@@ -106,7 +106,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 }
 .sb-hdr {
   display: flex; align-items: center; justify-content: space-between;
-  height: 46px; padding: 0 8px 0 14px;
+  height: 46px; padding: 0 10px 0 12px;
   border-bottom: 1px solid var(--divider);
   background: var(--surface); flex-shrink: 0;
   box-shadow: inset 0 1px 0 var(--tab-specular), var(--shadow-xs);
@@ -127,7 +127,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
   background: var(--accent-bg); color: var(--accent-text);
   font-size: 10px; font-weight: 600; flex-shrink: 0;
 }
-.sb-acts { display: flex; align-items: center; gap: 1px; flex-shrink: 0; }
+.sb-acts { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
 .sb-hbtn {
   display: inline-flex; align-items: center; justify-content: center;
   width: 30px; height: 30px; border-radius: 9px;
@@ -183,11 +183,11 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .set-sec:last-child { border-bottom: none; padding-bottom: 2px; }
 .set-lbl { font-size: 10.5px; font-weight: 700; color: var(--text-2); letter-spacing: 0.01em; }
 .set-lbl-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.set-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.set-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .set-chip {
-  display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px;
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 11px;
   border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2);
-  font-size: 11px; font-weight: 500; color: var(--text-2); white-space: nowrap;
+  font-size: 11.5px; font-weight: 500; color: var(--text-2); white-space: nowrap;
 }
 .set-chip:hover { background: var(--hover); color: var(--text); border-color: var(--border-strong); }
 .set-chip.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
@@ -336,10 +336,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
   font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; line-height: 1.55;
 }
 .chat-code pre code { padding: 0; background: transparent; font-size: 1em; }
-.msg-a-ftr { display: flex; align-items: center; gap: 2px; padding-left: 26px; margin-top: 6px; }
+.msg-a-ftr { display: flex; align-items: center; gap: 4px; padding-left: 28px; margin-top: 8px; }
 .chat-copy {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--text-3);
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--text-3);
 }
 .chat-copy:hover { background: var(--hover); color: var(--text); }
 
@@ -450,7 +450,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .sheet-ftr:hover { background: var(--hover); color: var(--text); }
 
 /* ── Composer ── */
-.sb-comp { padding: 6px 12px 10px; background: var(--surface-2); flex-shrink: 0; position: relative; z-index: 2; }
+.sb-comp { padding: 8px 12px 12px; background: var(--surface-2); flex-shrink: 0; position: relative; z-index: 2; }
 .composer {
   display: flex; flex-direction: column; gap: 8px;
   padding: 10px 10px 9px 14px; border-radius: 16px;
@@ -478,11 +478,11 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .msg-u .att-row { margin-top: 6px; }
 .msg-u .att-chip { background: var(--surface); padding-right: 8px; }
 .cpill.att { padding: 0 7px; }
-.comp-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.comp-left { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; overflow: hidden; }
+.comp-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.comp-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; overflow: hidden; }
 .cpill {
   display: inline-flex; align-items: center; gap: 5px;
-  height: 26px; padding: 0 9px; border-radius: 999px;
+  height: 28px; padding: 0 10px; border-radius: 999px;
   background: var(--surface-2);
   font-size: 11px; font-weight: 600; color: var(--text-2);
   white-space: nowrap; min-width: 0;
@@ -503,7 +503,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--surf
 .cpill.ctrl.on .cpill-dot { background: var(--accent); opacity: 1; }
 .send-btn {
   display: flex; align-items: center; justify-content: center;
-  width: 30px; height: 30px; border-radius: 999px;
+  width: 32px; height: 32px; border-radius: 999px;
   background: var(--accent-grad); color: #ffffff; flex-shrink: 0;
   box-shadow: var(--shadow-xs);
 }

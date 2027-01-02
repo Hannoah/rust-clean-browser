@@ -151,16 +151,12 @@ fn find_matching_close(lower: &str, name: &str, start: usize) -> Option<(usize, 
     let mut depth = 1usize;
     let mut i = start;
     while i < lower.len() {
-        let Some(lt) = lower[i..].find('<').map(|p| p + i) else {
-            return None;
-        };
+        let lt = lower[i..].find('<').map(|p| p + i)?;
         if lower[lt..].starts_with("<!--") {
             i = crate::cleaner::comment_end(lower, lt);
             continue;
         }
-        let Some(gt) = crate::cleaner::tag_end(b, lt + 1) else {
-            return None;
-        };
+        let gt = crate::cleaner::tag_end(b, lt + 1)?;
         if lower[lt..].starts_with(&close_pat)
             && b.get(lt + close_pat.len())
                 .is_some_and(|c| c.is_ascii_whitespace() || *c == b'>' || *c == b'/')
@@ -573,10 +569,11 @@ fn restore_html_block(translated: &str, block: &HtmlBlock, original: &str) -> St
                 continue;
             }
             stack.push(None);
-        } else if name == "span" && is_close {
-            if let Some(Some(t_idx)) = stack.pop() {
-                out.push_str(&block.tags[t_idx].1);
-            }
+        } else if name == "span"
+            && is_close
+            && let Some(Some(t_idx)) = stack.pop()
+        {
+            out.push_str(&block.tags[t_idx].1);
         }
         i = gt + 1;
     }
@@ -1274,12 +1271,9 @@ async fn post_haiku_api(
     endpoint: String,
     api_key: String,
     model: String,
-    batch: Vec<String>,
-    sl: &str,
-    tl: &str,
-    html_mode: bool,
+    prompt: String,
+    expected: usize,
 ) -> Result<Vec<String>, String> {
-    let prompt = haiku_prompt(&batch, sl, tl, html_mode);
     let active_model = haiku_model_override()
         .lock()
         .ok()
@@ -1315,7 +1309,7 @@ async fn post_haiku_api(
                 .and_then(Value::as_str)
         })
         .ok_or_else(|| tr!("AI 번역 응답이 비어 있습니다.").to_string())?;
-    parse_haiku_json(text, batch.len())
+    parse_haiku_json(text, expected)
 }
 
 async fn run_haiku_cli(
@@ -1435,7 +1429,9 @@ pub async fn translate_with_engine(
                 tokio::spawn(async move {
                     let res = match (api_c, client_c, cli_c) {
                         (Some((ep, key, model)), Some(c), _) => {
-                            post_haiku_api(c, ep, key, model, batch, sl, tl, html_mode).await
+                            let expected = batch.len();
+                            let prompt = haiku_prompt(&batch, sl, tl, html_mode);
+                            post_haiku_api(c, ep, key, model, prompt, expected).await
                         }
                         (_, _, Some(bin)) => {
                             let _permit = sem_c.acquire().await.map_err(|e| e.to_string());

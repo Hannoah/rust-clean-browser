@@ -73,8 +73,10 @@ pub fn haiku_api_credentials() -> Option<(String, String, String)> {
 
 /// Queries the Anthropic `/v1/models` endpoint to discover the latest available Haiku model id.
 pub async fn refresh_haiku_api_model(endpoint: &str, api_key: &str) -> Option<String> {
-    let mut cfg = ChatConfig::default();
-    cfg.provider = ChatProvider::AnthropicApi;
+    let mut cfg = ChatConfig {
+        provider: ChatProvider::AnthropicApi,
+        ..Default::default()
+    };
     cfg.api_endpoints.insert("anthropic_api".into(), endpoint.to_string());
     cfg.api_keys.insert("anthropic_api".into(), api_key.to_string());
     let models = fetch_api_models(&cfg).await.ok()?;

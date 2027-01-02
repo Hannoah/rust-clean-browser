@@ -22,6 +22,33 @@ use wry::{NewWindowResponse, PageLoadEvent, Rect as WryRect, WebContext, WebView
 /// ponytail: fixed count, not a memory budget; make it size-based if heavy pages bloat RAM.
 const KEPT_CLEAN_DOCS: usize = 3;
 
+#[cfg(any(target_os = "macos", test))]
+fn parse_safari_version(plist: &str) -> Option<&str> {
+    let (_, after_key) = plist.split_once("<key>CFBundleShortVersionString</key>")?;
+    let (_, after_open) = after_key.split_once("<string>")?;
+    let (ver, _) = after_open.split_once("</string>")?;
+    let ver = ver.trim();
+    (!ver.is_empty() && ver.bytes().all(|b| b.is_ascii_digit() || b == b'.')).then_some(ver)
+}
+
+#[cfg(target_os = "macos")]
+fn macos_safari_user_agent() -> &'static str {
+    static UA: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    UA.get_or_init(|| {
+        let ver = [
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/Info.plist",
+            "/Applications/Safari.app/Contents/Info.plist",
+        ]
+        .into_iter()
+        .find_map(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| parse_safari_version(&s).map(str::to_string))
+        .unwrap_or_else(|| "18.4".to_string());
+        format!(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/{ver} Safari/605.1.15"
+        )
+    })
+}
+
 /// Reports (via IPC `media:1` / `media:0`) whether the page holds a live camera/mic/screen track
 /// or is playing audible media, so a video call or music keeps running when its tab is left.
 /// Polled every 3 s as well: `track.stop()` fires no event.
@@ -581,6 +608,8 @@ impl BrowserApp {
         }
         .with_incognito(self.incognito)
         .with_general_autofill_enabled(false);
+        #[cfg(target_os = "macos")]
+        let builder = builder.with_user_agent(macos_safari_user_agent());
 
         struct WinHandle<'a>(&'a dyn Window);
         impl wry::raw_window_handle::HasWindowHandle for WinHandle<'_> {
@@ -1927,5 +1956,8 @@ mod tests {
         assert_eq!(macos_pdf_shortcut_key(1, false, false), None);
         assert_eq!(macos_pdf_shortcut_key(6, false, false), None);
         assert_eq!(macos_pdf_shortcut_key(8, false, true), None); // Cmd+C stays native
+        let plist = "<dict><key>CFBundleShortVersionString</key>\n  <string>27.2</string></dict>";
+        assert_eq!(parse_safari_version(plist), Some("27.2"));
+        assert_eq!(parse_safari_version("<dict></dict>"), None);
     }
 }

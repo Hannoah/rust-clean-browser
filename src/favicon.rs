@@ -336,29 +336,14 @@ pub fn store_from_webview(page_url: &str, data_url: &str) -> bool {
     let Some(bytes) = decode_data_uri(data_url) else {
         return false;
     };
-    // Sites like GitHub swap `<link rel="icon">` to an all-white transparent PNG when the OS
-    // is in dark mode; caching it makes the icon invisible on light chrome. Let static HTML
-    // fetch (`begin_fetch`) grab the standard dark icon instead.
-    if is_white_silhouette_bytes(&bytes) {
+    let Some(changed) = store(&key, &bytes) else {
         return false;
-    }
+    };
     if let Ok(mut st) = state().lock() {
         st.attempted.insert(key.clone());
         st.failed.remove(&key);
     }
-    store(&key, &bytes).unwrap_or(false)
-}
-
-fn is_white_silhouette_bytes(bytes: &[u8]) -> bool {
-    let Ok(mut reader) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format() else {
-        return false;
-    };
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(2048);
-    limits.max_image_height = Some(2048);
-    limits.max_alloc = Some(16 * 1024 * 1024);
-    reader.limits(limits);
-    reader.decode().is_ok_and(|img| is_white_silhouette(&img))
+    changed
 }
 
 /// True when a raster icon is mostly transparent and its visible pixels are nearly pure white
@@ -716,6 +701,11 @@ fn store(key: &str, bytes: &[u8]) -> Option<bool> {
         limits.max_alloc = Some(16 * 1024 * 1024);
         reader.limits(limits);
         let img = reader.decode().ok()?;
+        // Sites like GitHub serve an all-white transparent PNG in dark mode (`favicon-dark.png`);
+        // reject it across every fetch path so `icon_fetched` falls back to `/favicon.ico`.
+        if is_white_silhouette(&img) {
+            return None;
+        }
         let img = if img.width() > ICON_PX || img.height() > ICON_PX {
             img.resize(ICON_PX, ICON_PX, image::imageops::FilterType::Triangle)
         } else {
@@ -926,7 +916,16 @@ mod tests {
             crate::screenshot::base64(white_png.get_ref())
         );
         let dark_key_url = format!("https://white-icon-{}.test/", std::process::id());
-        assert!(is_white_silhouette_bytes(white_png.get_ref()));
+        let ico = url("https://github.com/favicon.ico");
+        match icon_fetched(
+            "github-white-test".into(),
+            Some(ico.clone()),
+            true,
+            Some(white_png.get_ref()),
+        ) {
+            Next::Then(Job::Icon { url, .. }) => assert_eq!(url, ico),
+            _ => panic!("expected fallback to /favicon.ico after rejecting white silhouette"),
+        }
         assert!(!store_from_webview(&dark_key_url, &white_url));
         assert!(cached_icon_url(&dark_key_url).is_none());
     }

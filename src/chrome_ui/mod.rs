@@ -269,7 +269,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 .tab {
   position: relative; display: flex; align-items: center; gap: 7px;
   width: 204px; flex: 0 1 auto; min-width: 68px; height: 32px; margin-bottom: 4px;
-  padding: 0 6px 0 10px; border-radius: 9px;
+  padding: 0 6px 0 11px; border-radius: 9px;
   border: 1px solid transparent;
   color: var(--text-2); font-size: 12px;
   transition: background 60ms ease, color 60ms ease;
@@ -281,7 +281,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
   border-radius: 10px 10px 0 0;
   background: var(--surface); border-color: var(--border); border-bottom-color: transparent;
   color: var(--text); font-weight: 600;
-  box-shadow: inset 0 1px 0 var(--tab-specular);
+  box-shadow: inset 0 1px 0 var(--tab-specular), 0 -1px 4px rgba(0, 0, 0, 0.03);
 }
 .tab.pinned { width: 38px; min-width: 38px; padding: 0; justify-content: center; gap: 0; }
 .tab.pinned .tab-title, .tab.pinned .tab-close, .tab.pinned .tab-badge, .tab.pinned .tab-dot { display: none; }
@@ -331,7 +331,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 .tab-mute.live { color: var(--accent); background: var(--accent-bg); }
 .tab-grp {
   display: inline-flex; align-items: center; gap: 5px;
-  height: 24px; margin: 0 3px 8px 4px; padding: 0 9px; border-radius: 8px;
+  height: 26px; margin: 0 4px 7px 4px; padding: 0 10px; border-radius: 8px;
   font-size: 11px; font-weight: 700; flex-shrink: 0; white-space: nowrap;
   border: 1px solid transparent; cursor: pointer;
   transition: opacity 70ms ease, transform 80ms var(--ease-out), background 70ms ease;
@@ -376,7 +376,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 .tab-close:hover { background: var(--press); color: var(--text); }
 .newtab {
   display: flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px; margin-left: 4px;
+  width: 28px; height: 28px; margin-left: 5px; margin-bottom: 2px;
   border-radius: 999px; color: var(--text-2); flex-shrink: 0;
 }
 .newtab:hover { background: var(--frame-hover); color: var(--text); }
@@ -393,15 +393,15 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 
 /* ── Main Toolbar ── */
 .toolbar {
-  position: relative; display: flex; align-items: center; gap: 6px;
-  height: 46px; padding: 0 10px; background: var(--surface);
+  position: relative; display: flex; align-items: center; gap: 8px;
+  height: 46px; padding: 0 12px; background: var(--surface);
   border-bottom: 1px solid var(--divider);
 }
 .toolbar.no-bm { border-bottom-color: var(--border); }
-.nav-group { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.nav-group { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
 .ib {
   position: relative; display: flex; align-items: center; justify-content: center;
-  width: 29px; height: 29px; border-radius: 999px;
+  width: 30px; height: 30px; border-radius: 999px;
   color: var(--text-2); flex-shrink: 0;
 }
 .ib:hover { background: var(--hover); color: var(--text); }
@@ -420,9 +420,9 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 
 /* ── Pill Omnibox ── */
 .omni {
-  display: flex; align-items: center; gap: 6px;
-  flex: 1; min-width: 160px; height: 34px; margin: 0 6px;
-  padding: 0 6px 0 8px; border-radius: 999px;
+  display: flex; align-items: center; gap: 7px;
+  flex: 1; min-width: 160px; height: 34px; margin: 0 4px;
+  padding: 0 6px 0 9px; border-radius: 999px;
   border: 1px solid transparent; background: var(--omni);
   transition: background 80ms ease, border-color 80ms ease, box-shadow 80ms ease;
 }
@@ -443,10 +443,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
   flex: 1; min-width: 40px; height: 100%; border: none;
   background: transparent; color: var(--text); font-size: 13px; outline: none;
 }
-.omni-end { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.omni-end { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
 .omni-btn {
   display: flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px; border-radius: 999px;
+  width: 26px; height: 26px; border-radius: 999px;
   color: var(--text-2); flex-shrink: 0;
 }
 .omni-btn:hover { background: var(--hover); color: var(--text); }
@@ -460,10 +460,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 }
 
 /* ── Right Utility Controls ── */
-.util-group { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.util-group { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .ai-btn {
-  display: inline-flex; align-items: center; gap: 5px;
-  height: 28px; padding: 0 11px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 12px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--surface);
   font-size: 11.5px; font-weight: 600; color: var(--text);
   white-space: nowrap; flex-shrink: 0;
@@ -476,7 +476,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 .ai-btn.on:hover { opacity: 0.88; color: var(--ink-fg); }
 .pill {
   display: inline-flex; align-items: center; gap: 5px;
-  height: 26px; padding: 0 9px; border-radius: 999px;
+  height: 28px; padding: 0 10px; border-radius: 999px;
   background: var(--surface-2); border: 1px solid var(--border);
   font-size: 11px; font-weight: 600; color: var(--text-2);
   white-space: nowrap; flex-shrink: 0;
@@ -487,7 +487,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
   background: var(--surface-3); color: var(--text);
   border-color: transparent; font-weight: 500;
 }
-.vsep { width: 1px; height: 14px; margin: 0 2px; background: var(--divider); flex-shrink: 0; }
+.vsep { width: 1px; height: 16px; margin: 0 3px; background: var(--divider); flex-shrink: 0; }
 
 /* ── Animated 2px Loading Progress Bar ── */
 .progress-track {
@@ -554,14 +554,14 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fram
 
 /* ── Bookmark Bar ── */
 .bmbar {
-  display: flex; align-items: center; gap: 4px; height: 32px;
-  padding: 0 10px; background: var(--surface);
+  display: flex; align-items: center; gap: 6px; height: 32px;
+  padding: 0 12px; background: var(--surface);
   border-bottom: 1px solid var(--border); overflow: hidden;
 }
-.bm-items { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow: hidden; }
+.bm-items { display: flex; align-items: center; gap: 3px; flex: 1; min-width: 0; overflow: hidden; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px;
-  height: 24px; padding: 0 9px; border-radius: 999px;
+  height: 25px; padding: 0 10px; border-radius: 999px;
   color: var(--text-2); font-size: 12px; white-space: nowrap; flex-shrink: 0;
 }
 .chip:hover { background: var(--hover); color: var(--text); }
