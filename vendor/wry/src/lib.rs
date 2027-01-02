@@ -2496,6 +2496,10 @@ impl WebViewExtUnix for WebView {
 /// Additional methods on `WebView` that are specific to macOS or iOS.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub trait WebViewExtDarwin {
+  /// rust-browser patch: non-blocking session-cookie persistence.
+  fn persist_session_cookies(&self, max_age: cookie::time::Duration);
+  /// rust-browser patch: wait for the above. Call only outside the window event loop.
+  fn flush_session_cookies();
   /// Prints with extra options
   fn print_with_options(&self, options: &PrintOptions) -> Result<()>;
   /// Fetches all Data Store Identifiers of this application
@@ -2512,6 +2516,14 @@ pub trait WebViewExtDarwin {
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 impl WebViewExtDarwin for WebView {
+  fn persist_session_cookies(&self, max_age: cookie::time::Duration) {
+    self.webview.persist_session_cookies(max_age)
+  }
+
+  fn flush_session_cookies() {
+    wkwebview::flush_session_cookies()
+  }
+
   fn print_with_options(&self, options: &PrintOptions) -> Result<()> {
     self.webview.print_with_options(options)
   }

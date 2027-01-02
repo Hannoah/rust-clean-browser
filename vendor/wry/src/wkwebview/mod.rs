@@ -43,6 +43,7 @@ use objc2_app_kit::{NSApplication, NSAutoresizingMaskOptions, NSTitlebarSeparato
 use objc2_core_foundation::CGSize;
 use objc2_core_foundation::{CGPoint, CGRect};
 use objc2_foundation::{
+  NSDefaultRunLoopMode, NSRunLoop,
   MainThreadMarker, NSArray, NSBundle, NSDate, NSError, NSHTTPCookie, NSHTTPCookieDomain,
   NSHTTPCookieExpires, NSHTTPCookieMaximumAge, NSHTTPCookieName, NSHTTPCookiePath,
   NSHTTPCookiePropertyKey, NSHTTPCookieSecure, NSHTTPCookieValue, NSHTTPCookieVersion,
@@ -75,6 +76,7 @@ use objc2_web_kit::{
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use std::{
+  sync::atomic::{AtomicUsize, Ordering},
   cell::RefCell,
   collections::HashMap,
   ffi::CString,
@@ -1305,6 +1307,37 @@ impl InnerWebView {
     })
   }
 
+  /// rust-browser patch: give session cookies an expiry without waiting. `cookies()` and
+  /// `set_cookie()` pump the main run loop, which panics winit when called from its handler.
+  pub fn persist_session_cookies(&self, max_age: cookie::time::Duration) {
+    PENDING_COOKIE_OPS.fetch_add(1, Ordering::SeqCst);
+    unsafe {
+      // The block keeps both alive: the WebView is usually dropped right after this call.
+      let data_store = self.data_store.clone();
+      data_store
+        .httpCookieStore()
+        .getAllCookies(&block2::RcBlock::new(
+          move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
+            for cookie in cookies.as_ref().to_vec() {
+              let mut cookie = Self::cookie_from_wkwebview(&cookie);
+              if cookie.expires_datetime().is_some() || cookie.max_age().is_some() {
+                continue;
+              }
+              cookie.set_max_age(max_age);
+              PENDING_COOKIE_OPS.fetch_add(1, Ordering::SeqCst);
+              data_store.httpCookieStore().setCookie_completionHandler(
+                &Self::cookie_into_wkwebview(&cookie),
+                Some(&block2::RcBlock::new(|| {
+                  PENDING_COOKIE_OPS.fetch_sub(1, Ordering::SeqCst);
+                })),
+              );
+            }
+            PENDING_COOKIE_OPS.fetch_sub(1, Ordering::SeqCst);
+          },
+        ));
+    }
+  }
+
   pub fn cookies(&self) -> Result<Vec<cookie::Cookie<'static>>> {
     let (tx, rx) = std::sync::mpsc::channel();
 
@@ -1562,6 +1595,19 @@ unsafe fn window_position(view: &NSView, x: i32, y: i32, height: f64) -> CGPoint
 }
 
 /// Wait synchronously for the NSRunLoop to run until a receiver has a message.
+static PENDING_COOKIE_OPS: AtomicUsize = AtomicUsize::new(0);
+
+/// rust-browser patch: wait (at most 2s) for `persist_session_cookies` before the process exits.
+/// Pumps the main run loop, so call it only outside the window event loop.
+pub(crate) fn flush_session_cookies() {
+  let start = std::time::Instant::now();
+  while PENDING_COOKIE_OPS.load(Ordering::SeqCst) > 0 && start.elapsed().as_secs() < 2 {
+    let limit_date = NSDate::dateWithTimeIntervalSinceNow(0.01);
+    NSRunLoop::mainRunLoop()
+      .acceptInputForMode_beforeDate(unsafe { NSDefaultRunLoopMode }, &limit_date);
+  }
+}
+
 unsafe fn wait_for_blocking_operation<T>(rx: std::sync::mpsc::Receiver<T>) -> Result<T> {
   let interval = Duration::from_millis(2);
   let interval_as_secs = interval.as_secs_f64();

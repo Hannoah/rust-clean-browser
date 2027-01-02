@@ -444,6 +444,13 @@ pub(super) fn is_primary_mouse_button_down() -> bool {
 /// The JS-mode WebView is destroyed when evicted from the parked LRU pool, which would drop its
 /// session cookies (i.e. log the user out). Promote them to 30-day persistent cookies first so
 /// logins survive tab eviction and restarts.
+#[cfg(target_os = "macos")]
+pub(super) fn persist_session_cookies(wv: &WebView) {
+    use wry::WebViewExtDarwin;
+    wv.persist_session_cookies(wry::cookie::time::Duration::days(30));
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(super) fn persist_session_cookies(wv: &WebView) {
     let Ok(cookies) = wv.cookies() else {
         return;

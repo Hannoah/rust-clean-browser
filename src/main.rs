@@ -76,4 +76,7 @@ fn main() {
     let proxy = event_loop.create_proxy();
     let app = BrowserApp::new(proxy, launch, bookmarks, ask_first_run);
     event_loop.run_app(app).expect("event loop error");
+    // Cookie writes started during exit finish here, outside winit's event handler.
+    #[cfg(target_os = "macos")]
+    <wry::WebView as wry::WebViewExtDarwin>::flush_session_cookies();
 }
