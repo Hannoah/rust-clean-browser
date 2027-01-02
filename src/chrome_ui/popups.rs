@@ -650,7 +650,8 @@ pub fn render_bookmark_waterfall_html(columns: &[BookmarkPopupColumn<'_>]) -> St
         };
         let _ = write!(
             h,
-            r#"<div class="{col_cls}"><div class="hdr"><span class="hdr-ico">{folder_svg}</span><div class="hdr-title">{}</div>{add_btn}<span class="hdr-cnt num">{}</span></div><div class="list">"#,
+            r#"<div class="{col_cls}" data-bm-col="{}"><div class="hdr"><span class="hdr-ico">{folder_svg}</span><div class="hdr-title">{}</div>{add_btn}<span class="hdr-cnt num">{}</span></div><div class="list">"#,
+            html_escape(col.parent_spec),
             html_escape(col.title),
             col.nodes.len(),
         );

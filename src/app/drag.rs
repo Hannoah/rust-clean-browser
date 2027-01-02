@@ -292,7 +292,7 @@ impl BrowserApp {
     }
 
     /// Drop target inside the open bookmark popup: `(folder spec, hovered subfolder row)`.
-    fn popup_drop_target(&self, pos: PhysicalPosition<f64>) -> Option<(String, Option<usize>)> {
+    fn popup_drop_target(&self, pos: PhysicalPosition<f64>) -> Option<(String, Option<String>)> {
         let popup = self.popup.as_ref()?;
         let PopupKind::Bookmarks { root, path, .. } = &popup.kind else {
             return None;
@@ -308,28 +308,36 @@ impl BrowserApp {
         }
         let scale = popup.window.scale_factor().max(1.0);
         let (lx, ly) = ((px / scale) as f32, (py / scale) as f32);
+        // A folder row's own spec is the full path, whichever waterfall column it is in.
         let mut row = None;
+        let mut column = None;
         let mut node_id = popup.doc.element_from_point(lx, ly);
         while let Some(id) = node_id {
             let Some(node) = popup.doc.get_node(id) else { break };
-            if let Some(abs) = node
-                .element_data()
-                .and_then(|el| el.attr(LocalName::from("data-action")))
-                .and_then(|a| a.strip_prefix("popup-enter:"))
-                .and_then(|v| v.parse::<usize>().ok())
+            if let Some(el) = node.element_data()
+                && el
+                    .attr(LocalName::from("data-action"))
+                    .is_some_and(|a| a.starts_with("popup-enter:"))
+                && let Some(spec) = el.attr(LocalName::from("data-bm-spec"))
             {
-                row = Some(abs);
+                row = Some(spec.to_string());
                 break;
+            }
+            if let Some(spec) = node
+                .element_data()
+                .and_then(|el| el.attr(LocalName::from("data-bm-col")))
+            {
+                column = Some(spec.to_string());
             }
             node_id = node.parent;
         }
-        let mut full = path.clone();
-        full.extend(row);
-        Some((folder_spec(*root, &full), row))
+        // Not on a folder row: the drop goes into the column's own folder.
+        let spec = row.clone().or(column).unwrap_or_else(|| folder_spec(*root, path));
+        Some((spec, row))
     }
 
     /// `(bar slot, folder spec, popup row)` the dragged bookmark would land in at `pos`.
-    fn bm_drop_target_at(&self, pos: PhysicalPosition<f64>) -> (Option<usize>, Option<String>, Option<usize>) {
+    fn bm_drop_target_at(&self, pos: PhysicalPosition<f64>) -> (Option<usize>, Option<String>, Option<String>) {
         if let Some((spec, row)) = self.popup_drop_target(pos) {
             return (None, Some(spec), row);
         }
@@ -436,7 +444,12 @@ impl BrowserApp {
         if let Some(row) = d.popup_row.take() {
             d.hover_folder = None;
             if let Some(PopupKind::Bookmarks { path, selected, .. }) = self.popup.as_mut().map(|p| &mut p.kind) {
-                path.push(row);
+                let target = parse_folder_spec(&row).1;
+                // The hovered row stays under the pointer: don't rebuild when nothing changes.
+                if *path == target {
+                    return;
+                }
+                *path = target;
                 *selected = None;
             }
             self.refresh_popup();

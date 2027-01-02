@@ -15,6 +15,8 @@ mod events;
 mod favicon;
 mod history;
 mod icons;
+#[cfg(target_os = "macos")]
+mod macos_open;
 mod mcp;
 mod memory;
 mod net;

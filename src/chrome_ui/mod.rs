@@ -2347,6 +2347,10 @@ mod motion_tests {
         assert!(wf.contains("wf-col wf-new"));
         assert!(wf.contains("popup-enter:0:0"));
         assert!(wf.contains("row expanded"));
+        // Drag-and-drop reads the target folder from these specs, in every column.
+        assert!(wf.contains(r#"data-bm-col="bar""#) && wf.contains(r#"data-bm-col="bar-0""#));
+        assert!(wf.contains(r#"data-bm-spec="bar-0""#));
+        assert_eq!(crate::bookmarks::parse_folder_spec("bar-0").1, vec![0]);
         assert!(wf.contains("https://docs.rs/"));
         for e in SearchEngine::ALL {
             let u = e.search_url("rust+browser");

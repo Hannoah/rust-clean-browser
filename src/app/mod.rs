@@ -376,8 +376,8 @@ pub(super) struct BookmarkDrag {
     pub gap: Option<usize>,
     /// When the pointer settled on `hover_folder` (hovering a while opens it).
     pub hover_since: Option<Instant>,
-    /// Folder row (absolute index) hovered inside the open bookmark popup.
-    pub popup_row: Option<usize>,
+    /// Spec of the folder row hovered inside the open bookmark popup.
+    pub popup_row: Option<String>,
     /// The label window could not be created; don't retry on every move of this drag.
     pub ghost_failed: bool,
 }
@@ -407,6 +407,8 @@ pub(super) enum UiRegion {
 }
 
 pub struct BrowserApp {
+    #[cfg(target_os = "macos")]
+    _app_delegate: Option<objc2::rc::Retained<crate::macos_open::AppDelegate>>,
     window: Option<Arc<dyn Window>>,
     renderer: VelloCpuWindowRenderer,
     bus: AppBus,
@@ -642,6 +644,17 @@ impl BrowserApp {
                 }
             });
         }
+        // Opened files and links: same route as a second launch (the primary window takes them),
+        // or a tab here when no primary is listening.
+        #[cfg(target_os = "macos")]
+        let app_delegate = {
+            let opened = bus.clone();
+            crate::macos_open::install(move |arg| {
+                if !crate::single::forward(&arg) {
+                    opened.send(AppEvent::OpenUrl(arg));
+                }
+            })
+        };
         let initial_prefs = crate::prefs::UiPrefs::load();
         if !launch.new_window && !launch.popup && !launch.incognito && initial_prefs.mcp_enabled {
             let mcp_bus = bus.clone();
@@ -790,6 +803,8 @@ impl BrowserApp {
             _ => ColorScheme::Light,
         };
         let mut app = Self {
+            #[cfg(target_os = "macos")]
+            _app_delegate: app_delegate,
             pdf_sources: Arc::default(),
             window: None,
             renderer: VelloCpuWindowRenderer::new(),
