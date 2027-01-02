@@ -888,5 +888,11 @@ pub static ROWS: &[(&str, &str, &str, &str)] = &[
     ("북마크 삭제: {u}", "Delete bookmark: {u}", "删除书签：{u}", "ブックマークを削除：{u}"),
     ("브라우저 설정 조회", "Read browser settings", "读取浏览器设置", "ブラウザ設定を取得"),
     ("브라우저 설정 변경", "Update browser settings", "更新浏览器设置", "ブラウザ設定を変更"),
+    ("AI 번역 (Haiku)", "AI Translate (Haiku)", "AI 翻译 (Haiku)", "AI 翻訳 (Haiku)"),
+    ("AI 번역 (Haiku) 켜짐", "AI Translate (Haiku) on", "已开启 AI 翻译 (Haiku)", "AI 翻訳 (Haiku) オン"),
+    ("기본 번역 (Google)으로 전환됨", "Switched to Google Translate", "已切换回 Google 翻译", "Google 翻訳に切り替えました"),
+    ("AI 번역 응답 형식이 올바르지 않습니다.", "Invalid AI translation response format.", "AI 翻译响应格式无效。", "AI 翻訳レスポンスの形式が正しくありません。"),
+    ("AI 번역 응답이 비어 있습니다.", "AI translation response was empty.", "AI 翻译响应为空。", "AI 翻訳レスポンスが空です。"),
+    ("AI 번역(Haiku)을 쓰려면 Anthropic API 키 또는 Claude CLI가 필요합니다", "AI Translate (Haiku) needs an Anthropic API key or Claude CLI", "使用 AI 翻译 (Haiku) 需要 Anthropic API 密钥或 Claude CLI", "AI 翻訳 (Haiku) には Anthropic API キーまたは Claude CLI が必要です"),
     // @@END
 ];

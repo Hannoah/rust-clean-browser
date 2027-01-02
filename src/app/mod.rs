@@ -205,10 +205,16 @@ pub enum AppEvent {
         tab_id: u64,
         json: String,
     },
+    /// Incremental `MutationObserver` batch while a JS-mode page is actively translated.
+    WebTranslateMore {
+        tab_id: u64,
+        json: String,
+    },
     /// Translation of a JS-mode page's texts finished.
     WebTranslated {
         tab_id: u64,
         tl: &'static str,
+        incremental: bool,
         result: Result<Vec<String>, String>,
     },
     /// "Translate" picked in a JS-mode page's right-click menu (`helpers::add_translate_menu`

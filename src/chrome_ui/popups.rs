@@ -1349,6 +1349,7 @@ pub struct SettingsPopupState<'a> {
     pub theme: crate::prefs::ThemePreference,
     pub search_engine: crate::prefs::SearchEngine,
     pub mcp_enabled: bool,
+    pub ai_translate: bool,
     pub lang: crate::i18n::Lang,
     pub show_bookmarks_bar: bool,
     pub filter_enabled: bool,
@@ -1681,6 +1682,7 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
       <div class="tg-row" data-action="set:toggle-filter"><span class="tg-l"><span class="tg-ico">{sh_ico}</span><span>⟦트래커·광고 차단⟧</span></span><span class="tg-r">{blocked_badge}{sw_flt}</span></div>
       <div class="tg-row" data-action="set:toggle-https-only"><span class="tg-l"><span class="tg-ico">{lk_ico}</span><span>⟦HTTPS-Only 모드⟧</span></span>{sw_https}</div>
       <div class="tg-row" data-action="set:toggle-mcp"><span class="tg-l"><span class="tg-ico">{mcp_ico}</span><span>⟦에이전트 제어 (MCP)⟧</span></span>{sw_mcp}</div>
+      <div class="tg-row" data-action="set:toggle-ai-translate"><span class="tg-l"><span class="tg-ico">{aitr_ico}</span><span>⟦AI 번역 (Haiku)⟧</span></span>{sw_aitr}</div>
     </div>
   </div>
   <div class="set-sec">
@@ -1723,6 +1725,8 @@ pub fn render_settings_popup_html(s: &SettingsPopupState<'_>) -> String {
         sw_https = toggle("toggle-https-only", s.https_only),
         mcp_ico = svg(Icon::Command, 13),
         sw_mcp = toggle("toggle-mcp", s.mcp_enabled),
+        aitr_ico = svg(Icon::Translate, 13),
+        sw_aitr = toggle("toggle-ai-translate", s.ai_translate),
         cpu_ico = svg(Icon::Cpu, 13),
         cmd_ico = svg(Icon::Command, 13),
     );

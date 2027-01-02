@@ -654,7 +654,8 @@ impl BrowserApp {
             return self.rebuild_chrome();
         };
         let segs = crate::translate::segments(&raw);
-        if segs.is_empty() {
+        let blocks = crate::translate::html_blocks(&raw);
+        if segs.is_empty() || blocks.is_empty() {
             self.set_status_note(tr!("번역할 텍스트가 없음"));
             return self.rebuild_chrome();
         }
@@ -662,14 +663,16 @@ impl BrowserApp {
             self.set_status_note(tr!("이미 사용 중인 언어로 된 페이지입니다"));
             return self.rebuild_chrome();
         };
+        let sl = crate::translate::source_lang(&segs);
+        let use_haiku = self.prefs.ai_translate;
         self.set_status_note(&tr!("{lang}로 번역 중…", lang = crate::translate::lang_name(tl)));
         self.rebuild_chrome();
         let bus = self.bus.clone();
-        let texts = segs.iter().map(|s| s.text.clone()).collect();
+        let payloads = blocks.iter().map(|b| b.payload.clone()).collect();
         tokio::spawn(async move {
-            let result = crate::translate::translate(texts, tl)
+            let result = crate::translate::translate_with_engine(payloads, sl, tl, true, use_haiku)
                 .await
-                .map(|tr| Arc::<str>::from(crate::translate::apply(&raw, &segs, &tr)));
+                .map(|tr| Arc::<str>::from(crate::translate::apply_html_blocks(&raw, &blocks, &tr)));
             bus.send(AppEvent::Translated {
                 tab_id,
                 source: raw,
@@ -1041,6 +1044,17 @@ impl BrowserApp {
                     });
                     self.rebuild_chrome();
                 }
+                "toggle-ai-translate" => {
+                    self.prefs.ai_translate = !self.prefs.ai_translate;
+                    self.prefs.save();
+                    let on = self.prefs.ai_translate;
+                    self.set_status_note(if on {
+                        tr!("AI 번역 (Haiku) 켜짐")
+                    } else {
+                        tr!("기본 번역 (Google)으로 전환됨")
+                    });
+                    self.rebuild_chrome();
+                }
                 "toggle-mcp" => {
                     self.prefs.mcp_enabled = !self.prefs.mcp_enabled;
                     self.prefs.save();
@@ -1188,7 +1202,11 @@ impl BrowserApp {
                 }
                 AppEvent::WebViewFavicon { page_url, data_url } => {
                     if !self.incognito {
-                        favicons_changed |= favicon::store_from_webview(&page_url, &data_url);
+                        let changed = favicon::store_from_webview(&page_url, &data_url);
+                        favicons_changed |= changed;
+                        if !changed && favicon::cached_icon_url(&page_url).is_none() {
+                            self.request_favicon(&page_url);
+                        }
                     }
                 }
                 AppEvent::WebViewIcons { page_url, links } => {
@@ -1460,11 +1478,19 @@ impl BrowserApp {
                             } else if let Some(tl) =
                                 crate::translate::target_lang_for_texts(&texts, crate::i18n::current())
                             {
+                                let sl = crate::translate::source_lang_for_texts(&texts);
+                                let use_haiku = self.prefs.ai_translate;
                                 self.set_status_note(&tr!("{lang}로 번역 중…", lang = crate::translate::lang_name(tl)));
                                 let bus = self.bus.clone();
                                 tokio::spawn(async move {
-                                    let result = crate::translate::translate(texts, tl).await;
-                                    bus.send(AppEvent::WebTranslated { tab_id, tl, result });
+                                    let result =
+                                        crate::translate::translate_with_engine(texts, sl, tl, true, use_haiku).await;
+                                    bus.send(AppEvent::WebTranslated {
+                                        tab_id,
+                                        tl,
+                                        incremental: false,
+                                        result,
+                                    });
                                 });
                             } else {
                                 self.set_status_note(tr!("이미 사용 중인 언어로 된 페이지입니다"));
@@ -1474,7 +1500,43 @@ impl BrowserApp {
                     }
                     self.rebuild_chrome();
                 }
-                AppEvent::WebTranslated { tab_id, tl, result } => {
+                AppEvent::WebTranslateMore { tab_id, json } => {
+                    // Ignore unsolicited IPC from pages the user did not translate.
+                    let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
+                        continue;
+                    };
+                    if !self.tabs[idx].web_translated.load(std::sync::atomic::Ordering::Relaxed)
+                        || json.len() > 64 * 1024
+                    {
+                        continue;
+                    }
+                    let Ok(texts) = serde_json::from_str::<Vec<String>>(&json) else {
+                        continue;
+                    };
+                    if texts.is_empty() {
+                        continue;
+                    }
+                    if let Some(tl) = crate::translate::target_lang_for_texts(&texts, crate::i18n::current()) {
+                        let sl = crate::translate::source_lang_for_texts(&texts);
+                        let use_haiku = self.prefs.ai_translate;
+                        let bus = self.bus.clone();
+                        tokio::spawn(async move {
+                            let result = crate::translate::translate_with_engine(texts, sl, tl, true, use_haiku).await;
+                            bus.send(AppEvent::WebTranslated {
+                                tab_id,
+                                tl,
+                                incremental: true,
+                                result,
+                            });
+                        });
+                    }
+                }
+                AppEvent::WebTranslated {
+                    tab_id,
+                    tl,
+                    incremental,
+                    result,
+                } => {
                     // Only the WebView on screen still holds the collected nodes.
                     let Some(wv) = self
                         .active_webview
@@ -1485,16 +1547,26 @@ impl BrowserApp {
                     };
                     match result {
                         Ok(texts) => {
-                            let _ = wv.evaluate_script(&crate::translate::web_apply_js(&texts));
-                            self.tabs[self.active_tab]
-                                .web_translated
-                                .store(true, std::sync::atomic::Ordering::Relaxed);
-                            let to = crate::translate::lang_name(tl);
-                            self.set_status_note(&tr!("{to}로 번역됨 · Alt+T로 원문 보기", to = to));
+                            let js = if incremental {
+                                crate::translate::web_apply_more_js(&texts)
+                            } else {
+                                crate::translate::web_apply_js(&texts)
+                            };
+                            let _ = wv.evaluate_script(&js);
+                            if !incremental {
+                                self.tabs[self.active_tab]
+                                    .web_translated
+                                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                                let to = crate::translate::lang_name(tl);
+                                self.set_status_note(&tr!("{to}로 번역됨 · Alt+T로 원문 보기", to = to));
+                            }
                         }
-                        Err(e) => self.set_status_note(&e),
+                        Err(e) if !incremental => self.set_status_note(&e),
+                        Err(_) => {}
                     }
-                    self.rebuild_chrome();
+                    if !incremental {
+                        self.rebuild_chrome();
+                    }
                 }
                 AppEvent::WebViewFullscreen { tab_id, on } => {
                     // Only the WebView on screen may take over the window.
@@ -1561,6 +1633,13 @@ impl BrowserApp {
                             if idx == self.active_tab {
                                 self.query_webview_icons();
                                 self.rebuild_sidebar(false);
+                                if self.tabs[idx].editing_pdf()
+                                    && self.popup.is_none()
+                                    && self.focus_region == super::UiRegion::Content
+                                    && let Some(wv) = &self.active_webview
+                                {
+                                    let _ = wv.focus();
+                                }
                             }
                             self.on_agent_webview_loaded(tab_id);
                         }
@@ -1593,7 +1672,28 @@ impl BrowserApp {
                 AppEvent::ZoomReset => self.set_zoom(1.0),
                 AppEvent::Reload { hard } => self.reload_active_tab_mode(hard),
                 AppEvent::WebViewShortcut { code, shift } => {
-                    self.ctrl_shortcut(code, shift, event_loop);
+                    let pdf_code = match code {
+                        winit::keyboard::KeyCode::KeyS => Some("KeyS"),
+                        winit::keyboard::KeyCode::KeyF => Some("KeyF"),
+                        winit::keyboard::KeyCode::KeyZ => Some("KeyZ"),
+                        winit::keyboard::KeyCode::KeyY => Some("KeyY"),
+                        winit::keyboard::KeyCode::Equal => Some("Equal"),
+                        winit::keyboard::KeyCode::Minus => Some("Minus"),
+                        winit::keyboard::KeyCode::Digit0 => Some("Digit0"),
+                        _ => None,
+                    };
+                    if let Some(js_code) = pdf_code
+                        && self.tabs.get(self.active_tab).is_some_and(|t| t.editing_pdf())
+                        && let Some(wv) = &self.active_webview
+                    {
+                        let js = format!(
+                            "window.__rcbPdfShortcut && window.__rcbPdfShortcut('{js_code}', {})",
+                            if shift { "true" } else { "false" }
+                        );
+                        let _ = wv.evaluate_script(&js);
+                    } else {
+                        self.ctrl_shortcut(code, shift, event_loop);
+                    }
                 }
                 AppEvent::DownloadStarted { url, path } => {
                     let filename = super::helpers::download_display_name(Some(path.as_path()), &url);

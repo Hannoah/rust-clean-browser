@@ -368,6 +368,7 @@ impl BrowserApp {
                     theme: self.prefs.theme,
                     search_engine: self.prefs.search_engine,
                     mcp_enabled: self.prefs.mcp_enabled,
+                    ai_translate: self.prefs.ai_translate,
                     lang: crate::i18n::current(),
                     show_bookmarks_bar: self.prefs.show_bookmarks_bar,
                     filter_enabled: self.net_provider.is_filter_enabled(),
@@ -1636,6 +1637,7 @@ impl BrowserApp {
                             | "toggle-filter"
                             | "toggle-https-only"
                             | "toggle-mcp"
+                            | "toggle-ai-translate"
                             | "toggle-popups"
                             | "toggle-js"
                     );

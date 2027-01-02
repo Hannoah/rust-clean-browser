@@ -336,11 +336,51 @@ pub fn store_from_webview(page_url: &str, data_url: &str) -> bool {
     let Some(bytes) = decode_data_uri(data_url) else {
         return false;
     };
+    // Sites like GitHub swap `<link rel="icon">` to an all-white transparent PNG when the OS
+    // is in dark mode; caching it makes the icon invisible on light chrome. Let static HTML
+    // fetch (`begin_fetch`) grab the standard dark icon instead.
+    if is_white_silhouette_bytes(&bytes) {
+        return false;
+    }
     if let Ok(mut st) = state().lock() {
         st.attempted.insert(key.clone());
         st.failed.remove(&key);
     }
     store(&key, &bytes).unwrap_or(false)
+}
+
+fn is_white_silhouette_bytes(bytes: &[u8]) -> bool {
+    let Ok(mut reader) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format() else {
+        return false;
+    };
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(2048);
+    limits.max_image_height = Some(2048);
+    limits.max_alloc = Some(16 * 1024 * 1024);
+    reader.limits(limits);
+    reader.decode().is_ok_and(|img| is_white_silhouette(&img))
+}
+
+/// True when a raster icon is mostly transparent and its visible pixels are nearly pure white
+/// (typical of dark-mode-only `<link rel="icon">` swaps like GitHub's `favicon-dark.png`).
+fn is_white_silhouette(img: &image::DynamicImage) -> bool {
+    let rgba = img.to_rgba8();
+    let total = (rgba.width() as usize) * (rgba.height() as usize);
+    if total == 0 {
+        return false;
+    }
+    let mut transparent = 0usize;
+    let mut opaque = 0usize;
+    let mut luma_sum = 0.0f64;
+    for p in rgba.pixels() {
+        if p[3] < 64 {
+            transparent += 1;
+        } else {
+            opaque += 1;
+            luma_sum += 0.299 * f64::from(p[0]) + 0.587 * f64::from(p[1]) + 0.114 * f64::from(p[2]);
+        }
+    }
+    opaque > 0 && (transparent as f64 / total as f64) >= 0.20 && (luma_sum / opaque as f64) >= 240.0
 }
 
 /// Decodes a `data:image/...` URI (either `;base64,` or percent-encoded text like SVG).
@@ -871,6 +911,24 @@ mod tests {
         assert!(cached.ends_with(".png"));
         let path = Url::parse(&cached).unwrap().to_file_path().unwrap();
         let _ = std::fs::remove_file(path);
+
+        // Transparent pure-white dark-mode silhouette (e.g. GitHub's favicon-dark.png) is rejected.
+        let mut white_img = image::RgbaImage::new(16, 16);
+        for y in 4..12 {
+            for x in 4..12 {
+                white_img.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
+            }
+        }
+        let mut white_png = std::io::Cursor::new(Vec::new());
+        white_img.write_to(&mut white_png, image::ImageFormat::Png).unwrap();
+        let white_url = format!(
+            "data:image/png;base64,{}",
+            crate::screenshot::base64(white_png.get_ref())
+        );
+        let dark_key_url = format!("https://white-icon-{}.test/", std::process::id());
+        assert!(is_white_silhouette_bytes(white_png.get_ref()));
+        assert!(!store_from_webview(&dark_key_url, &white_url));
+        assert!(cached_icon_url(&dark_key_url).is_none());
     }
 
     #[test]

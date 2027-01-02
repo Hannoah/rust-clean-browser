@@ -1610,6 +1610,7 @@ mod tests {
             theme: ThemePreference::Dark,
             search_engine: crate::prefs::SearchEngine::Google,
             mcp_enabled: false,
+            ai_translate: false,
             lang: crate::i18n::Lang::Ko,
             show_bookmarks_bar: true,
             filter_enabled: true,
@@ -1630,6 +1631,7 @@ mod tests {
         assert!(settings_html.contains("set:theme:dark"));
         assert!(settings_html.contains("set:search-engine:naver"));
         assert!(settings_html.contains("set:toggle-mcp"));
+        assert!(settings_html.contains("set:toggle-ai-translate"));
         assert!(settings_html.contains("set:toggle-bm-bar"));
         assert!(settings_html.contains("set:toggle-js"));
         assert!(settings_html.contains("set:nav:rust://history"));

@@ -130,6 +130,10 @@ fn ipc_event(tab_id: u64, body: &str) -> Option<AppEvent> {
                 links,
             })
         }
+        Some(("webtr_more", json)) => Some(AppEvent::WebTranslateMore {
+            tab_id,
+            json: json.to_string(),
+        }),
         _ => None,
     }
 }
@@ -526,6 +530,10 @@ impl BrowserApp {
             let _ = wv.set_bounds(self.webview_bounds());
             let _ = wv.set_visible(true);
             let _ = wv.zoom(self.tabs[tab_idx].zoom as f64);
+            if self.tabs[tab_idx].editing_pdf() && self.popup.is_none() && self.focus_region == super::UiRegion::Content
+            {
+                let _ = wv.focus();
+            }
             self.active_webview = Some(wv);
             return;
         }
@@ -564,6 +572,7 @@ impl BrowserApp {
         let popup_hosts = Arc::clone(&self.popup_hosts);
         let page_url = Arc::new(std::sync::Mutex::new(load.clone()));
         let page_url_w = Arc::clone(&page_url);
+        let page_url_k = Arc::clone(&page_url);
 
         let builder = if let Some(ctx) = self.web_context.as_mut() {
             WebViewBuilder::new_with_web_context(ctx)
@@ -621,11 +630,14 @@ impl BrowserApp {
             )
             .with_key_equivalent_handler(move |key_code, shift| {
                 #[cfg(target_os = "macos")]
-                if let Some(code) = macos_shortcut_key(key_code, shift) {
-                    bus_key.send(AppEvent::WebViewShortcut { code, shift });
-                    return true;
+                {
+                    let is_pdf = page_url_k.lock().is_ok_and(|u| is_pdf_reader_url(&u));
+                    if let Some(code) = macos_pdf_shortcut_key(key_code, shift, is_pdf) {
+                        bus_key.send(AppEvent::WebViewShortcut { code, shift });
+                        return true;
+                    }
                 }
-                let _ = (&bus_key, key_code, shift);
+                let _ = (&bus_key, &page_url_k, key_code, shift);
                 false
             })
             .with_on_page_load_handler(move |ev, loaded_url| {
@@ -725,6 +737,13 @@ impl BrowserApp {
                     super::helpers::add_translate_menu(&wv, tab.id, tab.web_translated.clone(), self.bus.clone());
                 }
                 self.tabs[tab_idx].is_loading = true;
+                if self.tabs[tab_idx].editing_pdf()
+                    && self.popup.is_none()
+                    && self.focus_region != super::UiRegion::Sidebar
+                {
+                    self.focus_region = super::UiRegion::Content;
+                    let _ = wv.focus();
+                }
                 self.active_webview = Some(wv);
             }
             Err(e) => {
@@ -1769,6 +1788,25 @@ impl BrowserApp {
 }
 
 #[cfg(any(target_os = "macos", test))]
+fn is_pdf_reader_url(url: &str) -> bool {
+    url.starts_with("rcbpdf://") || url.starts_with("http://rcbpdf.localhost")
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn macos_pdf_shortcut_key(key_code: u16, shift: bool, is_pdf: bool) -> Option<winit::keyboard::KeyCode> {
+    use winit::keyboard::KeyCode;
+    if is_pdf {
+        match key_code {
+            1 => return Some(KeyCode::KeyS),
+            6 => return Some(KeyCode::KeyZ),
+            16 => return Some(KeyCode::KeyY),
+            _ => {}
+        }
+    }
+    macos_shortcut_key(key_code, shift)
+}
+
+#[cfg(any(target_os = "macos", test))]
 fn macos_shortcut_key(key_code: u16, shift: bool) -> Option<winit::keyboard::KeyCode> {
     use winit::keyboard::KeyCode;
     // High bit 0x8000 marks Cmd+Ctrl+F forwarded by `vendor/wry`.
@@ -1880,5 +1918,14 @@ mod tests {
         assert_eq!(macos_shortcut_key(9, false), None); // Cmd+V
         assert_eq!(macos_shortcut_key(0, false), None); // Cmd+A
         assert_eq!(macos_shortcut_key(6, false), None); // Cmd+Z
+        // PDF reader forwards Cmd+S / Cmd+Z / Cmd+Y so SVG ink undo & save work on macOS.
+        assert!(is_pdf_reader_url("rcbpdf://localhost/reader/index.html?file=x"));
+        assert!(!is_pdf_reader_url("https://example.com/a.pdf"));
+        assert_eq!(macos_pdf_shortcut_key(1, false, true), Some(KeyCode::KeyS));
+        assert_eq!(macos_pdf_shortcut_key(6, false, true), Some(KeyCode::KeyZ));
+        assert_eq!(macos_pdf_shortcut_key(16, false, true), Some(KeyCode::KeyY));
+        assert_eq!(macos_pdf_shortcut_key(1, false, false), None);
+        assert_eq!(macos_pdf_shortcut_key(6, false, false), None);
+        assert_eq!(macos_pdf_shortcut_key(8, false, true), None); // Cmd+C stays native
     }
 }

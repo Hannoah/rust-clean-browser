@@ -1309,7 +1309,7 @@ export function App() {
           else if (audiobook.state.open) audiobook.player?.close();
           return;
         }
-        if (e.key === '?') { e.preventDefault(); setHelpOpen((v) => !v); return; }
+        if (e.key === '?' || (e.shiftKey && e.code === 'Slash')) { e.preventDefault(); setHelpOpen((v) => !v); return; }
         if (helpOpen || gridOpen) return;
 
         if (e.code === 'Space') {
@@ -1353,6 +1353,28 @@ export function App() {
         else stepSpread(e.shiftKey ? -1 : 1);
       },
     };
+    (window as any).__rcbPdfShortcut = (code: string, shift: boolean) => {
+      if (code === 'KeyS') {
+        void handleSavePdf(shift ? 'saveas' : 'overwrite');
+      } else if (code === 'KeyF') {
+        setSearchOpen(true);
+      } else if (code === 'Equal') {
+        applyScale((v) => v + 0.05);
+      } else if (code === 'Minus') {
+        applyScale((v) => v - 0.05);
+      } else if (code === 'Digit0') {
+        applyScale(1.0);
+      } else if (code === 'KeyZ' || code === 'KeyY') {
+        const el = document.activeElement as HTMLElement | null;
+        if (el && (el.isContentEditable || /^(INPUT|TEXTAREA)$/.test(el.tagName))) {
+          document.execCommand(shift || code === 'KeyY' ? 'redo' : 'undo');
+        } else if (shift || code === 'KeyY') {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+      }
+    };
   });
 
   useEffect(() => {
@@ -1363,6 +1385,7 @@ export function App() {
     return () => {
       window.removeEventListener('keydown', down, { capture: true });
       window.removeEventListener('keyup', up);
+      delete (window as any).__rcbPdfShortcut;
     };
   }, []);
 

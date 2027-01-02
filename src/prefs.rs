@@ -121,6 +121,8 @@ pub struct UiPrefs {
     pub palette_recent: Vec<String>,
     /// Enable the local loopback MCP bridge for external AI agents (default OFF).
     pub mcp_enabled: bool,
+    /// Use Claude Haiku (Anthropic API if configured, else local `claude` CLI) for page translation.
+    pub ai_translate: bool,
 }
 
 pub const DEFAULT_CHAT_FONT: u32 = 13;
@@ -143,6 +145,7 @@ impl Default for UiPrefs {
             popup_hosts: BTreeSet::new(),
             palette_recent: Vec::new(),
             mcp_enabled: false,
+            ai_translate: false,
         }
     }
 }

@@ -1,7 +1,19 @@
 초경량 순수 Rust 웹 브라우저 — 적은 메모리, 빠른 로딩, Chrome 북마크 연동.
 *Ultra-lightweight pure-Rust web browser — low memory, instant page loads, Chrome bookmark import.*
 
-## 이번 버전 (v0.7.0)
+## 이번 버전 (v0.7.1)
+
+- **번역 품질 대폭 개선 & `AI 번역 (Haiku)` 옵션 추가**:
+  - Clean·JS 모드 모두 텍스트 노드 대신 **문장·블록 단위(`format=html`)**로 묶어 번역하고 인라인 태그(`<a>`, `<b>`, `<strong>`, `<em>`, `<span>`)와 `<code>`/`translate="no"`/`.notranslate`를 보존·재배치해 어순과 조사를 크게 개선했습니다.
+  - 페이지 언어(`page_lang`)를 `sl=`로 명시해 짧은 UI 단어 오감지를 줄이고, JS 모드에서는 `<template>` 재조립으로 이벤트 리스너를 보존하며 `MutationObserver`로 동적 로딩 콘텐츠도 자동 번역합니다.
+  - 설정 팝업에 **`AI 번역 (Haiku)`** 토글을 추가했습니다(기본 OFF = Google 번역). Anthropic API 키가 있으면 API로, 없으면 로컬 `claude --model haiku` CLI로 실행하며, 모델 버전이 바뀌거나 구버전이 `404`를 반환하면 `ChatConfig` 프리셋 및 `/v1/models`에서 최신 Haiku 모델을 자동 탐색해 재시도합니다.
+- **PDF 리더 단축키 자동 포커스 및 macOS `Cmd` 포워딩**:
+  - PDF WebView 마운트/복귀/로드 완료 시 자동 포커스(`wv.focus()`)를 호출해 클릭 전에도 단일 키 단축키가 동작하도록 했습니다.
+  - macOS에서 `Cmd+S` / `Cmd+Shift+S` / `Cmd+F` / `Cmd+Z` / `Cmd+Shift+Z` / `Cmd+Y` / `Cmd+=` / `Cmd+-` / `Cmd+0`을 PDF 리더로 전달하고, 한글 IME `Shift+/`(`?`)도 지원합니다.
+- **GitHub 등 다크모드 흰색 파비콘 캐시 오염 수정**:
+  - `store_from_webview()`에서 투명 배경 순백 실루엣(예: macOS 다크 모드에서 GitHub JS가 교체한 `favicon-dark.png`)을 거부하고 정적 HTML 아이콘 fetch로 폴백하도록 수정했습니다.
+
+## v0.7.0
 
 - **차세대 PDF 리더 & 필기 엔진 업그레이드 (`noahs-press` 전체 이식)**:
   - 기존 뷰어 위에 스크립트를 덧씌우던 방식을 벗어나, 독립 React/Vite PDF 리더(`pdf-reader/` → `vendor/pdfjs/reader/`)를 내장해 기존 `/build/pdf.mjs`·`/build/pdf.worker.mjs`와 함께 동작합니다(Rust/CI 빌드에 Node 불필요).

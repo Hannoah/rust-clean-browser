@@ -27,6 +27,64 @@ pub use cli::{
     fetch_agy_models, reset_agy_worker, reset_all_cli_workers, reset_claude_worker, shutdown_cli_workers,
     warm_agy_worker, warm_claude_worker,
 };
+
+/// Picks the newest model id containing `"haiku"` using numeric tuple comparison.
+pub fn pick_haiku_model(ids: impl IntoIterator<Item = String>) -> Option<String> {
+    fn version_key(id: &str) -> Vec<u64> {
+        id.split(|c: char| !c.is_ascii_digit())
+            .filter_map(|s| s.parse::<u64>().ok())
+            .collect()
+    }
+    ids.into_iter()
+        .filter(|id| id.to_ascii_lowercase().contains("haiku"))
+        .max_by(|a, b| version_key(a).cmp(&version_key(b)).then_with(|| a.cmp(b)))
+}
+
+/// Returns `(endpoint, api_key, model)` when an Anthropic API key is configured for fast Haiku calls.
+/// Prefers a user-selected/custom Haiku model, then the newest preset Haiku (no hardcoded version).
+pub fn haiku_api_credentials() -> Option<(String, String, String)> {
+    let cfg = ChatConfig::load_with_avail(CliAvailability::default());
+    let key = cfg.api_keys.get("anthropic_api")?.trim().to_string();
+    if key.is_empty() {
+        return None;
+    }
+    let endpoint = cfg
+        .api_endpoints
+        .get("anthropic_api")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| ChatProvider::AnthropicApi.default_endpoint())
+        .to_string();
+    let selected = cfg.selected_model(ChatProvider::AnthropicApi);
+    let model = if selected.to_ascii_lowercase().contains("haiku") {
+        selected
+    } else if let Some(custom) = cfg
+        .custom_models
+        .get("anthropic_api")
+        .and_then(|v| pick_haiku_model(v.iter().cloned()))
+    {
+        custom
+    } else {
+        pick_haiku_model(preset_models(ChatProvider::AnthropicApi, &[]).into_iter().map(|m| m.id))
+            .unwrap_or_else(|| ChatProvider::AnthropicApi.default_model().to_string())
+    };
+    Some((endpoint, key, model))
+}
+
+/// Queries the Anthropic `/v1/models` endpoint to discover the latest available Haiku model id.
+pub async fn refresh_haiku_api_model(endpoint: &str, api_key: &str) -> Option<String> {
+    let mut cfg = ChatConfig::default();
+    cfg.provider = ChatProvider::AnthropicApi;
+    cfg.api_endpoints.insert("anthropic_api".into(), endpoint.to_string());
+    cfg.api_keys.insert("anthropic_api".into(), api_key.to_string());
+    let models = fetch_api_models(&cfg).await.ok()?;
+    pick_haiku_model(models.into_iter().map(|m| m.id))
+}
+
+/// Returns the resolved local `claude` CLI binary path, if installed.
+pub fn claude_cli_binary() -> Option<std::path::PathBuf> {
+    cli::resolve_claude_binary()
+}
 pub use context::{
     AGENT_SNAPSHOT_JS, AgentContext, PageContext, build_page_context_from_text, extract_page_context_from_html,
     format_agent_snapshot,
